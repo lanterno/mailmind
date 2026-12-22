@@ -9,10 +9,10 @@ publish.workspace = true
 
 [dependencies]
 mm-app.workspace = true
-serde_json.workspace = true
 
 [dev-dependencies]
 mm-fixtures.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -32,12 +32,15 @@ mm-app.workspace = true
 mm-host = { workspace = true, optional = true }
 mm-kernel = { workspace = true, optional = true }
 mm-fixtures.workspace = true
+serde.workspace = true
 uniffi.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
 # The tests drive a host in the test world.
 mm-host = { workspace = true, features = ["test-world"] }
+# A refusal's problem document, read.
+serde_json.workspace = true
 
 [lints]
 workspace = true

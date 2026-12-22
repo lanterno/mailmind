@@ -20,7 +20,7 @@ getrandom.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 mm-accounts.workspace = true
-# The contract's list view, which the page holds the Mailbox's lists through (`views`).
+# The contract: the lists held as views (`views`) and the commands (`commands`), in its own types.
 mm-app.workspace = true
 mm-assistant.workspace = true
 mm-compose.workspace = true
@@ -52,6 +52,8 @@ mm-oneclick.workspace = true
 mm-stalwart.workspace = true
 # Each secret the install keeps where there is no Keychain, sealed with its key.
 ring.workspace = true
+# A call of the contract's, read and written by its types (`routes::contract`).
+serde.workspace = true
 # An answer's JSON in the order its fields were written, as Python's dicts keep theirs.
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
@@ -88,7 +90,6 @@ workspace = true
 
 [target.'cfg(any(target_os = "macos", target_os = "android"))'.dependencies]
 base64 = "0.22.1"
-serde.workspace = true
 mail-builder = "0.4"
 mail-parser.workspace = true
 

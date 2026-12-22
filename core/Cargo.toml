@@ -104,7 +104,7 @@ tempfile = "3"
 tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "net", "sync", "time"] }
 toml = "0.9"
 tower-service = "=0.3.3"
-ts-rs = "12"
+ts-rs = { version = "12", features = ["no-serde-warnings"] }
 uniffi = { version = "=0.32.2", features = ["cli"] }
 zeroize = "1"
 

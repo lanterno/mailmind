@@ -11,7 +11,6 @@ publish.workspace = true
 mm-app.workspace = true
 mm-fixtures.workspace = true
 mm-store.workspace = true
-serde.workspace = true
 tempfile.workspace = true
 toml.workspace = true
 

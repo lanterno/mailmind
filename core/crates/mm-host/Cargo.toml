@@ -17,6 +17,8 @@ mm-server.workspace = true
 # A test's home: the clock that stands until the test moves it, and the jobs paused until it pumps them, as mm-served
 # has them. Only with the `test-world` feature, which a release leaves out.
 mm-testworld = { workspace = true, optional = true }
+# A call of the contract's, written and read by its types.
+serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
