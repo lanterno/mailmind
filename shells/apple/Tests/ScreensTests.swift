@@ -107,7 +107,7 @@ final class ScreensTests: XCTestCase {
             open.append(composer)
             composer.commitChip(.to, "dee@example.test")
             composer.setBody("Here’s the plan, attached.", selection: NSRange(location: 26, length: 0))
-            try await Task.sleep(for: .milliseconds(300))   // the lookup marks Dee as new
+            await eventually("the lookup to mark Dee as new") { composer.isNew("dee@example.test") }
             composer.send()
             XCTAssertEqual(composer.check?.lines.map(\.key), ["subject", "attach", "new"])
             try await drawn("composer-guard", size: CGSize(width: 720, height: 560), dark: dark,

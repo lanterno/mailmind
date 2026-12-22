@@ -47,10 +47,11 @@ final class WakingTests: XCTestCase {
         waking.heard(otherWifi)
         waking.tell()
         XCTAssertEqual(told, 0, "the core hears it once the burst is over, not at its first")
-        try await Task.sleep(for: .milliseconds(300))
+        await until { told > 0 }
+        try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(told, 1, "a wake and a network that changed with it are told once")
         waking.heard(wired)
-        try await Task.sleep(for: .milliseconds(300))
+        await until { told > 1 }
         XCTAssertEqual(told, 2, "a change after the burst is told again")
         waking.heard(wired)
         try await Task.sleep(for: .milliseconds(200))
