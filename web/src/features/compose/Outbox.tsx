@@ -2,14 +2,14 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EMPTY } from "../../lib/emptyWords";
-import { ApiError, get, post, refusalOf } from "../../lib/api/client";
+import { get, post, refusalOf } from "../../lib/api/client";
 import type { GetAnswers } from "../../lib/api/types";
 import { readOnlyOr } from "../../lib/readOnly";
 import { toast } from "../../lib/toast";
 import { command, readAgain } from "../mailbox";
 import { composing } from "./compose";
 import { fmtWhen } from "./model";
-import { draftWhy, heldWhy, type Held, type Waiting } from "./tray";
+import { draftWhy, heldWhy, refusedWords, type Held, type Waiting } from "./tray";
 
 type Sent = GetAnswers["/api/outbox"]["items"][number];
 
@@ -104,7 +104,7 @@ export function OutboxButton({ readOnly }: { readOnly: boolean }) {
       await command({ command: what === "retry" ? "retry_change" : "discard_change", id });
       toast(what === "retry" ? "Trying again…" : "Discarded: it stays as it was");
     } catch (e) {
-      toast(readOnlyOr(e, e instanceof ApiError && e.status === 409 ? "It’s being tried now. Try again in a moment" : "It has already settled"));
+      toast(readOnlyOr(e, refusedWords(what, e)));
     }
     again();
     readAgain(qc);

@@ -1,5 +1,6 @@
 // What the tray says of each row, apart from the screen. Read only queues nothing a person asks for, so a row that waits while it
 // is on is one a full run queued earlier, and waits for the next; a draft saved read-only is kept on this Mac instead.
+import { ApiError } from "../../lib/api/client";
 import type { GetAnswers } from "../../lib/api/types";
 
 export type Held = GetAnswers["/api/pending"]["items"][number];
@@ -17,6 +18,15 @@ const WHY: Record<string, string> = {
 export function heldWhy(p: Pick<Held, "state" | "error" | "attempts">, readOnly: boolean): string {
   if (p.state === "error") return WHY[p.error ?? ""] ?? "couldn’t reach the server";
   return readOnly ? "waits for a full run" : p.attempts ? `tried ${p.attempts}×, trying again` : "once the server is back";
+}
+
+// What is said of a change's Retry or Discard the core refused: it is being tried now, or it settled before the tray was read
+// again; else it still waits, and the core may say why it couldn't.
+export function refusedWords(what: "retry" | "discard", e: unknown): string {
+  const no = e instanceof ApiError ? e : null;
+  if (no?.busy) return "It’s being tried now. Try again in a moment";
+  if (no?.status === 404) return "It has already settled";
+  return no?.detail ? `Couldn’t ${what} it: ${no.detail}` : `Couldn’t ${what} it`;
 }
 
 // What a change couldn't do, said when one is given back (the event stream's `given_back`).
