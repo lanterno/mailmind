@@ -5208,6 +5208,24 @@ export interface components {
             set: boolean;
         };
         /**
+         * KeptCopy
+         * @description The copy open in the reader, which a tab or a search holds where it stands. `account` and `thread` name the conversation
+         *     it is read in, both or neither, where the reader has it open as one: a list of conversations then holds that one's row
+         *     in a tab whichever of its messages the row shows, where that is in the copy's folder.
+         */
+        KeptCopy: {
+            /** Account */
+            account?: string | null;
+            /** Folder */
+            folder: string;
+            /** Key */
+            key: number;
+            /** Thread */
+            thread?: string | null;
+            /** Uid */
+            uid: number;
+        };
+        /**
          * KeyBody
          * @description An AI provider's API key, as typed or pasted.
          */
@@ -5878,7 +5896,7 @@ export interface components {
             folder?: string | null;
             /** Grouped */
             grouped?: boolean | null;
-            keep?: components["schemas"]["Copy"] | null;
+            keep?: components["schemas"]["KeptCopy"] | null;
             /** Label */
             label?: string | null;
             /** Lane */
@@ -7832,7 +7850,12 @@ export interface components {
         };
         /** @enum {string} */
         Theme: "auto" | "day" | "dusk" | "night";
-        /** Thread */
+        /**
+         * Thread
+         * @description A conversation's messages in an account, oldest first, each once, and the message a reply answers (`reply_key`).
+         *     Arriving mail can join a conversation to another, whose id it goes on under: asked with the `key` of a message of it,
+         *     it is answered under the id it has now (`thread_id`) where none is left under the one asked.
+         */
         Thread: {
             /** Account */
             account: string;
@@ -7854,6 +7877,8 @@ export interface components {
         ThreadMessage: {
             /** Answered */
             answered: boolean;
+            /** Draft */
+            draft: boolean;
             /** Flagged */
             flagged: boolean;
             /** Folder */
@@ -8150,7 +8175,7 @@ export interface components {
          *     Inbox's tabs, or of a search, holds where it stands whatever it is now. With no `keep`, no copy is open.
          */
         ViewChangedBody: {
-            keep?: components["schemas"]["Copy"] | null;
+            keep?: components["schemas"]["KeptCopy"] | null;
             /** View */
             view: number;
         };
@@ -26005,6 +26030,7 @@ export interface operations {
         parameters: {
             query?: {
                 account?: string | null;
+                key?: number | null;
                 thread_id?: string | null;
             };
             header?: never;
