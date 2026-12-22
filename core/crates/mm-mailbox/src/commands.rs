@@ -37,7 +37,7 @@ use crate::session::{MailServer, ServerError};
 use crate::sync_ports::{Events, GivenBack, MailboxEvent};
 use crate::workers::Kick;
 
-pub use taking_back::TakenBack;
+pub use taking_back::{TakenBack, ToRead};
 pub(crate) use tries::Told;
 
 const TAG: &str = "commands";

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use crate::command::{Accepted, Outcome};
 use crate::command_ports::{self, Tx};
-use crate::commands::{MailCommands, TakenBack, Told};
+use crate::commands::{MailCommands, Told};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::marks::By;
@@ -466,16 +466,22 @@ impl Filing {
         let until = Moment::from_micros(self.clock.now().micros().saturating_add(wait));
         let mut left = Vec::new();
         let mut nowhere: HashSet<String> = HashSet::new();
+        let mut forgone = false;
         for (i, (pk, accepted)) in accepted.iter().enumerate() {
             let tried = match accepted.as_ref().filter(|a| a.claimed.is_some()) {
                 Some(one) if nowhere.contains(&one.account) => {
+                    forgone = true;
                     self.commands.forgo(one).map(|()| self.became(one, Outcome::NoFolder))
                 }
                 Some(one) if i > 0 && self.clock.now() >= until => {
                     left.push(one);
                     Ok(One { went: Went::Queued, undoable: one.reversal.is_some() })
                 }
-                Some(one) => self.commands.try_accepted(one, told, std::mem::take(&mut first)).map(|tried| {
+                Some(one) => match told {
+                    Told::Now => self.commands.submit(one),
+                    Told::Later => self.commands.submit_after_answer(one, std::mem::take(&mut first)),
+                }
+                .map(|tried| {
                     if tried == Outcome::NoFolder {
                         nowhere.insert(one.account.clone());
                     }
@@ -497,8 +503,9 @@ impl Filing {
             }
             self.left_to_the_worker();
         }
-        // Once for them all; the worker tells of each it was left.
-        if kind != "flag" && out.values().any(|one| one.went == Went::Landed) {
+        // Once for them all; the worker tells of each it was left. The rest of those with nowhere to go came back after
+        // the first of them was told of.
+        if forgone || kind != "flag" && out.values().any(|one| one.went == Went::Landed) {
             self.lists_changed();
         }
         out
@@ -523,10 +530,8 @@ impl Filing {
             return Err(Problem::not_found("").into());
         };
         let job = || -> Result<bool, Failure> {
-            let Some(TakenBack { row, to_read }) = self.commands.discard(id)? else { return Ok(false) };
-            if to_read {
-                self.reads_back.read(&row.account, &row.src_folder, &[row.message_id]);
-            }
+            let Some(back) = self.commands.discard(id)? else { return Ok(false) };
+            self.reads_back.taken_back(back);
             Ok(true)
         };
         match on_gate(&*self.gates, &row.account, Priority::Interactive, Wait::For(Self::PENDING_WAIT), job) {

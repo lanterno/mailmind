@@ -37,9 +37,7 @@ impl Reversals {
         let Some(id) = reversed_by(entry) else { return Ok(false) };
         match self.commands.take_back(id) {
             Ok(Some(back)) => {
-                if back.to_read {
-                    self.reads_back.read(&back.row.account, &back.row.src_folder, &[back.row.message_id]);
-                }
+                self.reads_back.taken_back(back);
                 Ok(true)
             }
             // Where it is no one here knows, or its server wouldn't put it back.

@@ -13,20 +13,35 @@ use crate::undo;
 const NOT_PUT_BACK: &str = "the change may have reached the server, which couldn\u{2019}t put it back now";
 
 /// A change taken back: its message is where it was, with the marks it had.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TakenBack {
-    pub row: Command,
-    /// Whether it is to be read again there, as it came back to a place of its own, or no row of it was left.
-    pub to_read: bool,
+    /// What is to be read again there, its message having come back to a place of its own, or no row of it being left.
+    pub to_read: Option<ToRead>,
+}
+
+/// A message to be read again: its account, its folder and its Message-ID.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToRead {
+    pub account: String,
+    pub folder: String,
+    pub message_id: String,
+}
+
+impl TakenBack {
+    fn of(row: Command, read_again: bool) -> TakenBack {
+        let Command { account, src_folder: folder, message_id, .. } = row;
+        TakenBack { to_read: read_again.then_some(ToRead { account, folder, message_id }) }
+    }
 }
 
 impl MailCommands {
-    /// Take back the move `id`, whether it has landed or not, an Undo's way: whether its message is where it was. None
-    /// where it is in neither place, having left by no doing of ours, and where the command is gone.
+    /// Take back the move `id`, whether it has landed or not, an Undo's way. None where its message is in neither
+    /// place, having left by no doing of ours. A command that is gone gave its message back as it went, which leaves
+    /// nothing to do: it was given up on, or dropped, as the Undo waited for the gate.
     pub fn take_back(&self, id: i64) -> Result<Option<TakenBack>, TryFailed> {
         match command_ports::read(&*self.store, |tx| tx.command(id))? {
             Some(row) => self.back(row),
-            None => Ok(None),
+            None => Ok(Some(TakenBack::default())),
         }
     }
 
@@ -37,9 +52,9 @@ impl MailCommands {
     pub fn discard(&self, id: i64) -> Result<Option<TakenBack>, Failure> {
         let row = command_ports::read(&*self.store, |tx| tx.command(id))?;
         let Some(row) = row.filter(|row| !row.applied) else { return Ok(None) };
-        match self.back(row.clone()) {
+        match self.back(row) {
             // Gone where no one here knows: over, as its next try would have found it.
-            Ok(back) => Ok(Some(back.unwrap_or(TakenBack { row, to_read: false }))),
+            Ok(back) => Ok(Some(back.unwrap_or_default())),
             Err(TryFailed::Fault(fault)) => Err(fault.into()),
             Err(TryFailed::Server(ServerError::Refused(_))) => Err(Problem::new(Kind::Conflict, NOT_PUT_BACK).into()),
             Err(TryFailed::Server(_)) => Err(Problem::new(Kind::Unreachable, NOT_PUT_BACK).into()),
@@ -78,7 +93,7 @@ impl MailCommands {
         let (followed, undo_gone) = command_ports::write(&*self.store, |tx| self.came_back(tx, &row, &back))?;
         undo::tell_gone(&*self.events, undo_gone);
         self.kick();
-        Ok(Some(TakenBack { to_read: back.had_left || !followed, row }))
+        Ok(Some(TakenBack::of(row, back.had_left || !followed)))
     }
 
     /// The account whose server the change `row` may have reached: a try at it had a session. None for one never begun,
@@ -107,7 +122,7 @@ impl MailCommands {
             Ok((!listed, undo_gone))
         })?;
         undo::tell_gone(&*self.events, undo_gone);
-        Ok(TakenBack { row, to_read })
+        Ok(TakenBack::of(row, to_read))
     }
 
     /// The message of the move `row` is where it was, and so are its rows here and its marks still to come: whether a

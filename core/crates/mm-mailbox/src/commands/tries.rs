@@ -42,7 +42,7 @@ impl MailCommands {
         self.try_accepted(accepted, Told::Later, first)
     }
 
-    pub(crate) fn try_accepted(&self, accepted: &Accepted, told: Told, first: Duration) -> Result<Outcome, Fault> {
+    fn try_accepted(&self, accepted: &Accepted, told: Told, first: Duration) -> Result<Outcome, Fault> {
         let Some(row) = &accepted.claimed else { return Ok(Outcome::Queued) };
         let priority = match told {
             Told::Now => Priority::Interactive,

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use mm_kernel::log;
 
+use crate::commands::{TakenBack, ToRead};
 use crate::ingest::Ingest;
 use crate::ports::FolderSyncs;
 
@@ -18,6 +19,13 @@ pub struct ReadsBack {
 impl ReadsBack {
     pub fn new(ingest: Arc<Ingest>, syncs: Arc<dyn FolderSyncs>) -> ReadsBack {
         ReadsBack { ingest, syncs }
+    }
+
+    /// Read again the message of a change taken back, where it is to be.
+    pub fn taken_back(&self, back: TakenBack) {
+        if let Some(ToRead { account, folder, message_id }) = back.to_read {
+            self.read(&account, &folder, &[message_id]);
+        }
     }
 
     /// Read each of `message_ids` again in `folder`, on one session. Where they weren't all read, they are read in the
