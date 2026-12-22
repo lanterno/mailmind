@@ -643,6 +643,8 @@ impl Filing {
         if !self.commands.retry(id)? {
             return Err(Problem::not_found("").into());
         }
+        // Due now, which no wait for the next one due says.
+        self.commands.kick();
         self.settled();
         Ok(json!({"ok": true}))
     }
