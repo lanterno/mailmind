@@ -172,7 +172,8 @@ jobs:
         id: tests
         run: just apple test
 
-      # xcodebuild -quiet names a failing test and not what it found: the run's result bundle has each failure's words.
+      # xcodebuild -quiet names a failing test and not what it found: the run's result bundle has each failure's words,
+      # but of one that crashed only its signal. Why is in the report macOS wrote of the crash.
       - name: What each failing test found
         if: ${{ failure() && steps.tests.outcome == 'failure' }}
         run: |
@@ -181,6 +182,14 @@ jobs:
           import json, sys
           for failure in json.load(sys.stdin).get("testFailures", []):
               print(failure.get("testName"), "|", failure.get("failureText"))'
+          for report in ~/Library/Logs/DiagnosticReports/*.ips; do
+            [ -e "$report" ] || continue
+            python3 - "$report" <<'WHY'
+          import json, sys
+          head, crash = open(sys.argv[1]).read().split("\n", 1)
+          print(json.loads(head).get("app_name"), "|", *(w for said in json.loads(crash).get("asi", {}).values() for w in said))
+          WHY
+          done
 
       # From here on each step runs whatever failed before it, so one run shows every part: a failing test doesn't hide
       # whether the apps open or the release is sound. The smoke needs the build's apps; the release check makes its own.
