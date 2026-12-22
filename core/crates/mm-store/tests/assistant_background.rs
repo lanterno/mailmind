@@ -144,7 +144,8 @@ fn a_brief_and_a_delta_read_the_inbox_alone() {
 /// Eleven messages in Ada's Inbox that need her, each way a message can (importance 4 and up, action-needed, a next
 /// step), and beside them one each way one doesn't: answered, junk, filed, on its way out, snoozed, in a muted thread,
 /// asking nothing, and Bea's. Ten threads Ada waits on an answer in, and beside them one each way a thread isn't one:
-/// waiting on her, not due yet, dismissed, pinned to reply later, and Bea's.
+/// waiting on her, not due yet, dismissed, put aside to reply to later, muted, with no mail left, and Bea's. Two put
+/// aside, one of them muted.
 const CROWDED: &str = "
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 19)
 INSERT INTO message_identity (key, account, identity)
@@ -164,11 +165,13 @@ INSERT INTO snoozes (message_key, folder, until) VALUES (16, 'INBOX', 4102444800
 INSERT INTO muted (account, thread_id) VALUES ('ada@example.test', 't17');
 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10)
 INSERT INTO followups (account, thread_id, kind, state, first_sent_ts)
-  SELECT 'ada@example.test', 'w' || i, 'sent', 'due', i FROM n;
+  SELECT 'ada@example.test', 't' || i, 'sent', 'due', i FROM n;
+INSERT INTO muted (account, thread_id) VALUES ('ada@example.test', 't18');
 INSERT INTO followups (account, thread_id, kind, state, first_sent_ts) VALUES
-  ('ada@example.test', 'r1', 'received', 'due', 1), ('ada@example.test', 'p1', 'sent', 'pending', 1),
-  ('ada@example.test', 'd1', 'sent', 'dismissed', 1), ('ada@example.test', 'l1', 'replylater', 'due', 1),
-  ('bea@example.test', 'w1', 'sent', 'due', 1);
+  ('ada@example.test', 't11', 'received', 'due', 1), ('ada@example.test', 't12', 'sent', 'pending', 1),
+  ('ada@example.test', 't13', 'sent', 'dismissed', 1), ('ada@example.test', 't14', 'replylater', 'due', 1),
+  ('ada@example.test', 't17', 'sent', 'due', 1), ('ada@example.test', 't18', 'replylater', 'due', 1),
+  ('ada@example.test', 'gone', 'sent', 'due', 1), ('bea@example.test', 't19', 'sent', 'due', 1);
 ";
 
 #[test]
@@ -183,7 +186,8 @@ fn the_weeks_numbers_count_all_that_needs_the_person_and_all_they_wait_on_and_it
     let keys: Vec<_> = listed.needs.iter().filter_map(|n| n.message_key).collect();
     assert_eq!(keys, [9, 6, 3, 11, 10, 8, 7, 5]);
     let threads: Vec<_> = listed.waiting.iter().map(|w| w.thread_id.as_str()).collect();
-    assert_eq!(threads, ["w1", "w2", "w3", "w4", "w5", "w6", "w7", "w8"]);
+    assert_eq!(threads, ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8"]);
+    assert_eq!(listed.reply_later, 1);
     // Listed whole, they are what was counted.
     let whole = week(&ada, 50);
     assert_eq!((whole.needs.len(), whole.needs_you, whole.waiting.len(), whole.waiting_on), (11, 11, 10, 10));

@@ -50,13 +50,14 @@ def gone(world, name):
     return {**world.copy(name), "uid": 9999}
 
 
-def answer_due(app, world, name):
-    """`name`'s conversation waits on an answer from its person, as the minute's round marks one."""
+def answer_due(app, world, name, kind="received"):
+    """`name`'s conversation waits on an answer from its person, or on theirs (`sent`), as the minute's round marks
+    one."""
     row = world.row(name)
     with app.stopped(), store.write() as c:
-        c.execute("INSERT INTO followups(account, thread_id, kind, state, last_msg_ts, due_ts, created_at) "
-                  "VALUES(?,?,'received','due',1793500000,1793600000,'2026-11-01T00:00:00+00:00')",
-                  (row["account"], row["thread_id"]))
+        c.execute("INSERT INTO followups(account, thread_id, kind, state, first_sent_ts, last_msg_ts, due_ts, "
+                  "created_at) VALUES(?,?,?,'due',1793500000,1793500000,1793600000,'2026-11-01T00:00:00+00:00')",
+                  (row["account"], row["thread_id"], kind))
 
 
 # -- filed and moved ---------------------------------------------------------------------------------------------------
@@ -224,6 +225,29 @@ def test_an_answer_waited_on_is_waited_on_no_more(app, world, named):
     assert keys(app.rows("waiting")) == [world.key(BEA)]
     assert done(app.command("dismiss_follow_up", getattr(world, named)(BEA)), count=1) is None
     assert app.rows("waiting") == []
+
+
+def test_a_muted_conversation_is_waited_on_nowhere_and_is_again_once_the_mute_is_undone(app, world):
+    """The lists, their counts and the brief's card leave it out from the mute on, and what a person put aside is there
+    after an Undo however long it took: the rounds between took none of it away."""
+    answer_due(app, world, CI, "sent")
+    done(app.command("reply_later", world.whole(RECEIPT), on=True), count=1)
+
+    def waited():
+        others = app.get("/api/waiting-on-others").json["items"]
+        counts = app.get(f"/api/folders?account={w.ADA}").json
+        return (keys(app.rows("waiting")), counts["waiting"], keys(others),
+                keys(app.rows("reply_later")), counts["replylater"])
+
+    before = waited()
+    assert before == ([world.key(CI)], 1, [world.key(CI)], [world.key(RECEIPT)], 1)
+    muted = [done(app.command("mute", world.whole(name)), count=1) for name in (CI, RECEIPT)]
+    assert waited() == ([], 0, [], [], 0)
+    app.work("follow-ups")
+    assert waited() == ([], 0, [], [], 0)
+    for group in reversed(muted):
+        assert app.undo(group).status == 200
+    assert waited() == before
 
 
 # -- taken back --------------------------------------------------------------------------------------------------------
