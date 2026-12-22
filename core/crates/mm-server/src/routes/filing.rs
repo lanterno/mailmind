@@ -219,28 +219,39 @@ async fn bulk_move(State(app): State<Arc<App>>, request: Request<Body>) -> Respo
 
 /// Reverse the group the caller filed, or the last action when it didn't name one.
 async fn undo(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
-    let group = match body::read(request).await.map(|fields| fields.text("group").map(|g| g.map(str::to_owned))) {
-        Ok(Ok(group)) => group,
+    undone(app, request, |fields| Ok(fields.text("group")?.map(str::to_owned)), undo_of).await
+}
+
+/// `group`'s things taken back, or with none the last thing done.
+pub(super) fn undo_of(app: &App, group: Option<String>) -> Result<Value, Failure> {
+    let done = match group {
+        Some(group) => app.undo.undo_group(&group),
+        None => app.undo.undo_last(),
+    }?;
+    // Undo put a message back or took one away: the rail's badges are stale.
+    let _ = app.folders.invalidate(None);
+    Ok(done)
+}
+
+/// An Undo's answer: its body read as `read` reads it, then `work`. One that failed says so in its own words, which a
+/// client shows, and `Undo` has logged why.
+pub(super) async fn undone<T: Send + 'static>(
+    app: Arc<App>,
+    request: Request<Body>,
+    read: impl FnOnce(&Fields) -> Result<T, Problem>,
+    work: impl FnOnce(&App, T) -> Result<Value, Failure> + Send + 'static,
+) -> Response<Body> {
+    let path = request.uri().path().to_owned();
+    let asked = match body::read(request).await.map(|fields| read(&fields)) {
+        Ok(Ok(asked)) => asked,
         Ok(Err(refused)) => return answer::problem(&refused),
         Err(unread) => return unread.answer(),
     };
-    let done = tokio::task::spawn_blocking(move || {
-        let done = match group {
-            Some(group) => app.undo.undo_group(&group),
-            None => app.undo.undo_last(),
-        };
-        if done.is_ok() {
-            // Undo put a message back or took one away: the rail's badges are stale.
-            let _ = app.folders.invalidate(None);
-        }
-        done
-    })
-    .await;
-    match done {
+    match tokio::task::spawn_blocking(move || work(&app, asked)).await {
         Ok(Ok(value)) => answer::json(200, &value),
         Ok(Err(Failure::Problem(no))) => answer::problem(&no),
         // A read-only process asks no server: what it would have reversed is on the stack, for a full run.
-        Ok(Err(Failure::Fault(READ_ONLY))) => answer::read_only("/api/undo"),
+        Ok(Err(Failure::Fault(READ_ONLY))) => answer::read_only(&path),
         Ok(Err(Failure::Fault(_))) | Err(_) => {
             answer::problem_document(500, &problem::blank(500, "couldn\u{2019}t undo"))
         }

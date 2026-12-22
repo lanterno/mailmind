@@ -6,7 +6,7 @@ import { ApiError, get, post, refusalOf } from "../../lib/api/client";
 import type { GetAnswers } from "../../lib/api/types";
 import { readOnlyOr } from "../../lib/readOnly";
 import { toast } from "../../lib/toast";
-import { readAgain } from "../mailbox";
+import { command, readAgain } from "../mailbox";
 import { composing } from "./compose";
 import { fmtWhen } from "./model";
 import { draftWhy, heldWhy, type Held, type Waiting } from "./tray";
@@ -101,7 +101,7 @@ export function OutboxButton({ readOnly }: { readOnly: boolean }) {
   const failed = items.filter((o) => o.state === "error").length + stuck;
   const act = async (what: "retry" | "discard", id: number) => {
     try {
-      await post(`/api/pending/${what}`, { id });
+      await command({ command: what === "retry" ? "retry_change" : "discard_change", id });
       toast(what === "retry" ? "Trying again…" : "Discarded: it stays as it was");
     } catch (e) {
       toast(readOnlyOr(e, e instanceof ApiError && e.status === 409 ? "It’s being tried now. Try again in a moment" : "It has already settled"));

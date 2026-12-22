@@ -6,6 +6,7 @@ import type { Command } from "../../../shells/web/src/core/generated/Command";
 
 export type { Addressee } from "../../../shells/web/src/core/generated/Addressee";
 export type { Command } from "../../../shells/web/src/core/generated/Command";
+export type { Conversation } from "../../../shells/web/src/core/generated/Conversation";
 export type { Copy } from "../../../shells/web/src/core/generated/Copy";
 export type { MessageRow } from "../../../shells/web/src/core/generated/MessageRow";
 export type { Moved } from "../../../shells/web/src/core/generated/Moved";

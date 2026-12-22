@@ -256,21 +256,25 @@ What is built:
   before it says so ([docs/writes-and-undo.md](writes-and-undo.md)): the draft's new copy, the sent one and a move put
   back. The conversation open is read again for each. A list whose folder couldn't be read opens again for a person's
   own change (`listsChanged`'s `asked`), which tries the read once more, and never for the stream's word.
-- **The page files, marks and snoozes mail through the contract's commands** (`mm_app::Command`, `features/mailbox/actions.ts`).
-  A command names mail as a shell holds it: a copy by its key, folder and uid (`Copy`), a row as a copy and whether it
-  stands for its conversation (`Marked`), a conversation by its account and thread. `file` files rows by a verb as one
-  (`Filing`: archive, trash or junk, which takes a row's own message alone), `move` takes them to a folder a person
-  picked, `flag` sets a mark on a copy or takes it off (`Flag`: seen or flagged), and `snooze` and `unsnooze` hide mail
-  until a preset or a time and wake it, about a conversation or copies (`Snoozed`, `When`). The page sends each to
-  `/api/command/<command>` (`actions.ts`'s `command`, which takes a `Command`), its body the command's other fields as
-  the contract writes them, and the server runs it
-  (`routes::commands::run`): filing and marks through the Mailbox's filing, so through `MailCommands` and its gates,
-  and a snooze through Attention's, answering what the use case answers, once the change is accepted. One row, or the
-  conversation it stands for, is a `file` or `move` of one row (`Filing::file_many`, `Filing::move_many`), so one
-  message and marked rows go the same way. The contract's closed sets are the use cases' (`FILING_VERBS`,
-  `FLAG_NAMES`, `PRESETS`), which a test holds them to. The routes the page asked before (`/api/archive`,
-  `/api/thread/*`, `/api/bulk/*`, `/api/seen`, `/api/flag`, `/api/snooze`, `/api/unsnooze`) stay, for the Mac and
-  Android apps.
+- **The page changes mail through the contract's commands** (`mm_app::Command`, `features/mailbox/actions.ts`). A
+  command names mail as a shell holds it: a copy by its key, folder and uid (`Copy`), a row as a copy and whether it
+  stands for its conversation (`Marked`), a conversation by its account and thread, or by a copy of one of its
+  messages where the shell shows the message alone (`Conversation`). `file` files rows by a verb as one (`Filing`:
+  archive, trash or junk, which takes a row's own message alone), `move` takes them to a folder a person picked,
+  `flag` sets a mark on a copy or takes it off (`Flag`: seen or flagged), and `snooze` and `unsnooze` hide mail until
+  a preset or a time and wake it, about a conversation or copies (`Snoozed`, `When`). `mute` and `unmute` silence a
+  conversation and let it speak, `reply_later` puts it in that stack or takes it off (`on`), and `dismiss_follow_up`
+  waits on it no more. `undo` takes back what an undo group named, or with none the last thing done; and
+  `retry_change` and `discard_change` ask again for a change its server hasn't taken, or drop it, by the id the tray
+  names it by. The page sends each to `/api/command/<command>` (`actions.ts`'s `command`, which takes a `Command`),
+  its body the command's other fields as the contract writes them, and the server runs it (`routes::commands::run`):
+  filing, marks and the tray's changes through the Mailbox's filing, so through `MailCommands` and its gates, an Undo
+  through its undo stack, and a snooze or what a conversation is to a person through Attention's, answering what the
+  use case answers, once the change is accepted. One row, or the conversation it stands for, is a `file` or `move` of
+  one row (`Filing::file_many`, `Filing::move_many`), so one message and marked rows go the same way. The contract's
+  closed sets are the use cases' (`FILING_VERBS`, `FLAG_NAMES`, `PRESETS`), which a test holds them to. The routes the
+  page asked before (`/api/archive`, `/api/thread/*`, `/api/bulk/*`, `/api/seen`, `/api/flag`, `/api/snooze`,
+  `/api/mute`, `/api/replylater`, `/api/undo`, `/api/pending/retry` and the rest) stay, for the Mac and Android apps.
 - **The Mac app's window holds its lists as views too** (`shells/apple`'s `MailListModel`, over a `ListViewLink` that
   `Lists.held` and `Lists.view` make for a place). A folder, All inboxes, the views that aren't folders and a search
   each open a view (`Mailbox.held`), an Inbox tab one of its own (`InboxTab.only`), naming the copy open in the reader
@@ -288,8 +292,7 @@ What is built:
 
 What is left is ROADMAP's: the page's rows are `MessageRow`, but they reach it over its routes rather than through a
 carrier of the contract's (`wire`), its commands go over HTTP rather than through one either, a conversation in the
-reader is still read whole through `/api/thread`, and the other commands (mute, Reply Later, follow-ups, Undo and the
-tray) and the other screens still go through their routes.
+reader is still read whole through `/api/thread`, and the other screens still go through their routes.
 
 ## The six questions
 

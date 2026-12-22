@@ -1,10 +1,12 @@
-//! The commands: what a shell asks to change of a person's mail. A view shows mail; a command files it, marks it or
-//! hides it for a while.
+//! The commands: what a shell asks to change of a person's mail. A view shows mail; a command files it, marks it, hides
+//! it for a while, says what a conversation is to a person (muted, to reply to later, no longer waited on), takes the
+//! last of these back, or asks again for a change its server hasn't taken.
 //!
 //! A command names mail as a shell holds it: a copy by its message key, its folder and its uid there, never a row
 //! number, and a conversation by its account and thread. What runs one is the program that reaches the mail: the
 //! server runs each through the Mailbox's one path for a change to mail on a server (`mm_mailbox::commands`, through
-//! its filing), and a snooze through Attention's, and answers what its use case says. A session over a store alone
+//! its filing and its undo), and what a conversation is to a person through Attention's, and answers what its use case
+//! says. A session over a store alone
 //! reaches no server, so the wire carries no command yet.
 
 use mm_kernel::MessageKey;
@@ -138,6 +140,16 @@ pub enum Snoozed {
     Copies { copies: Vec<Copy> },
 }
 
+/// A conversation as a shell names it: by its account and thread, or by a copy of one of its messages, for a shell that
+/// shows the message alone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum Conversation {
+    Thread { account: String, thread_id: String },
+    Of(Copy),
+}
+
 /// A change a shell asks of a person's mail. The core answers each once it is accepted, and what becomes of it on
 /// the mail's server reaches the shell as its lists change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,5 +193,45 @@ pub enum Command {
     Unsnooze {
         #[serde(flatten)]
         about: Snoozed,
+    },
+    /// Silence a conversation: its mail is read as it comes, and it leaves the Inbox.
+    Mute {
+        #[serde(flatten)]
+        about: Conversation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        undo_group: Option<String>,
+    },
+    /// Let a muted conversation speak again.
+    Unmute {
+        #[serde(flatten)]
+        about: Conversation,
+    },
+    /// Put a conversation in the stack to reply to later (`on`), or take it off: done with.
+    ReplyLater {
+        #[serde(flatten)]
+        about: Conversation,
+        on: bool,
+    },
+    /// Wait on a conversation's answer no more, or be reminded of it: nothing starts another reminder of it.
+    DismissFollowUp {
+        #[serde(flatten)]
+        about: Conversation,
+    },
+    /// Take back what `undo_group` of an earlier command named, or with no `group` the last thing done.
+    Undo {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        group: Option<String>,
+    },
+    /// Ask again for a change its server hasn't taken, by the id the tray names it by.
+    RetryChange {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: i64,
+    },
+    /// Drop a change its server hasn't taken: its mail stays as the server has it.
+    DiscardChange {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        id: i64,
     },
 }

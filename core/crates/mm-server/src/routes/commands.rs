@@ -1,10 +1,12 @@
 //! The contract's commands (`mm_app::Command`) as the page sends them (#90): filing rows, moving them, a mark on a
-//! copy, and a snooze set or lifted.
+//! copy, a snooze set or lifted, a conversation muted, unmuted, put aside to reply to later or waited on no more, the last
+//! thing done taken back, and a change its server hasn't taken asked again or dropped.
 //!
 //! Each is a POST to a literal path named for its command, whose body is the command's fields as the contract writes
-//! them, read field by field as every route reads its body. `run` runs a command as the server binds it: filing and
-//! marks through the Mailbox's filing, and so its one path for a change to mail on a server (`MailCommands`), and a
-//! snooze through Attention's. A command answers what its use case answers, as the route of old did, once the change
+//! them, read field by field as every route reads its body. `run` runs a command as the server binds it: filing, marks
+//! and the tray's changes through the Mailbox's filing, and so its one path for a change to mail on a server
+//! (`MailCommands`), an Undo through its undo stack, and a snooze or what a conversation is to a person through
+//! Attention's. A command answers what its use case answers, as the route of old did, once the change
 //! is accepted; what becomes of it on the server reaches the page as events.
 
 use std::sync::Arc;
@@ -14,14 +16,15 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{Request, Response};
 use axum::routing::post;
-use mm_app::{Command, Copy, Filing, Flag, Marked, MessageKey, Preset, Snoozed, Until, When};
+use mm_app::{Command, Conversation, Copy, Filing, Flag, Marked, MessageKey, Preset, Snoozed, Until, When};
 use mm_attention::snoozing::{self, BULK_CAP, PRESETS, Target};
+use mm_attention::threads::Named;
 use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_kernel::parsed::as_int;
 use mm_mailbox::filing::{BULK_MAX, FILING_VERBS, FLAG_NAMES, NamedCopy};
 use serde_json::Value;
 
-use super::filing::{answered, posted, with_copy};
+use super::filing::{answered, posted, undo_of, undone, with_copy};
 use crate::app::App;
 use crate::body::Fields;
 
@@ -32,6 +35,13 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/api/command/flag", post(flag))
         .route("/api/command/snooze", post(snooze))
         .route("/api/command/unsnooze", post(unsnooze))
+        .route("/api/command/mute", post(mute))
+        .route("/api/command/unmute", post(unmute))
+        .route("/api/command/reply_later", post(reply_later))
+        .route("/api/command/dismiss_follow_up", post(dismiss_follow_up))
+        .route("/api/command/undo", post(undo))
+        .route("/api/command/retry_change", post(retry_change))
+        .route("/api/command/discard_change", post(discard_change))
 }
 
 /// Run a command a shell sent: what its use case answers, or why it won't.
@@ -60,6 +70,15 @@ pub(crate) fn run(app: &App, command: Command) -> Result<Value, Failure> {
             app.attention.snoozing.snooze(&target, preset, until.as_ref(), undo_group.as_deref())
         }
         Command::Unsnooze { about } => app.attention.snoozing.unsnooze(&target(app, about)?),
+        Command::Mute { about, undo_group } => {
+            app.attention.muting.mute(&conversation(app, about)?, undo_group.as_deref())
+        }
+        Command::Unmute { about } => app.attention.muting.unmute(&conversation(app, about)?),
+        Command::ReplyLater { about, on } => app.attention.follow_ups.reply_later(&conversation(app, about)?, on),
+        Command::DismissFollowUp { about } => app.attention.follow_ups.dismiss(&conversation(app, about)?),
+        Command::Undo { group } => undo_of(app, group),
+        Command::RetryChange { id } => app.filing.pending_retry(id),
+        Command::DiscardChange { id } => app.filing.pending_discard(id),
     }
 }
 
@@ -129,6 +148,65 @@ async fn unsnooze(State(app): State<Arc<App>>, request: Request<Body>) -> Respon
     command(app, request, |body| Ok(Command::Unsnooze { about: about(body)? })).await
 }
 
+/// `MuteCommand`: the conversation, and the undo group it joins.
+async fn mute(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
+    command(app, request, |body| {
+        let undo_group = body.text("undo_group")?.map(str::to_owned);
+        Ok(Command::Mute { about: a_conversation(body)?, undo_group })
+    })
+    .await
+}
+
+/// `ConversationCommand`: the conversation.
+async fn unmute(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
+    command(app, request, |body| Ok(Command::Unmute { about: a_conversation(body)? })).await
+}
+
+/// `ReplyLaterCommand`: the conversation, and whether it goes in the stack or comes off it.
+async fn reply_later(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
+    command(app, request, |body| {
+        let on = body.flag("on")?;
+        Ok(Command::ReplyLater { about: a_conversation(body)?, on: on.ok_or_else(Problem::bad_request)? })
+    })
+    .await
+}
+
+/// `ConversationCommand`: the conversation.
+async fn dismiss_follow_up(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
+    command(app, request, |body| Ok(Command::DismissFollowUp { about: a_conversation(body)? })).await
+}
+
+/// `UndoCommand`: the undo group, or none for the last thing done.
+async fn undo(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
+    undone(app, request, |body| Ok(Command::Undo { group: body.text("group")?.map(str::to_owned) }), run).await
+}
+
+/// `ChangeCommand`: the change, by the id the tray names it by.
+async fn retry_change(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
+    command(app, request, |body| Ok(Command::RetryChange { id: body.required_number("id")? })).await
+}
+
+/// `ChangeCommand`: the change, by the id the tray names it by.
+async fn discard_change(State(app): State<Arc<App>>, request: Request<Body>) -> Response<Body> {
+    command(app, request, |body| Ok(Command::DiscardChange { id: body.required_number("id")? })).await
+}
+
+/// `account` and `thread_id`, which go first, or a copy of one of the conversation's messages.
+fn a_conversation(body: &Fields) -> Result<Conversation, Problem> {
+    let account = body.text("account")?.filter(|a| !a.is_empty());
+    let thread_id = body.text("thread_id")?.filter(|t| !t.is_empty());
+    let (key, folder, uid) = (body.number("key")?, body.text("folder")?, body.number("uid")?);
+    match (account, thread_id, key, folder, uid) {
+        (Some(account), Some(thread_id), ..) => {
+            Ok(Conversation::Thread { account: account.to_owned(), thread_id: thread_id.to_owned() })
+        }
+        (_, _, Some(key), Some(folder), Some(uid)) => {
+            Ok(Conversation::Of(Copy { key: MessageKey(key), folder: folder.to_owned(), uid }))
+        }
+        _ => Err(Problem::bad_request()),
+    }
+}
+
 /// `Copy`: a message's key, the folder the copy is in and its uid there, each given.
 fn a_copy(fields: &Fields) -> Result<Copy, Problem> {
     let key = MessageKey(fields.required_number("key")?);
@@ -185,6 +263,20 @@ fn named_rows(rows: Vec<Marked>, whole_allowed: bool) -> Result<Vec<(NamedCopy, 
 
 fn named(copy: Copy) -> NamedCopy {
     (copy.key.0, copy.folder, Some(copy.uid))
+}
+
+/// The conversation a command names, as Attention names one: by a copy, that of the message it is a copy of, which may
+/// have moved since.
+fn conversation(app: &App, about: Conversation) -> Result<Named, Fault> {
+    match about {
+        Conversation::Thread { account, thread_id } => {
+            Ok(Named { account: Some(account), thread_id: Some(thread_id), pk: None })
+        }
+        Conversation::Of(Copy { key, folder, uid }) => {
+            let pk = app.attention.message_pk(key.0, Some(&folder), Some(uid))?;
+            Ok(Named { account: None, thread_id: None, pk })
+        }
+    }
 }
 
 /// What a snooze names, by the pks its copies have now: a conversation goes first, and a copy no longer there is left

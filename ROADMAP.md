@@ -43,24 +43,23 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   `MessageList` and the lanes alike), each Inbox tab is a view of its own (`HeldList.only`, keeping the copy open in the
   reader, with every tab's count), and a list on screen hears a change from its view (`data.ts`'s `listsChanged`) rather
   than opening again, a draft saved and a message sent among them, whose copies the server stores as it files them. The
-  page files, moves, marks and snoozes mail through the contract's commands (`mm_app::Command`, which the server runs at
-  `/api/command/*` through the Mailbox's filing and Attention's snoozing), over HTTP too: neither `mm_app::wire` nor
-  `mm-ffi` carries a command, since a `Session` over a store alone reaches no mail server. Left, in order: carry the
-  views to the page through `wire`'s requests (opening a held list with its tab and kept copy, hearing a change) rather
-  than `/api/view/*`; then a conversation in the reader (`ConversationView`'s `useThread`, still read whole through
-  `/api/thread`: its rows would be `MessageRow`, which says nothing yet of whether a message was answered, nor which is
-  the one a reply answers, `reply_key`), the other commands (mute and unmute, Reply Later, a follow-up dismissed and
-  Undo, which `actions.ts` still sends to their routes, and the tray's Retry and Discard, which
-  `features/compose/Outbox.tsx` does), carrying the commands through the contract's carriers too (a `wire` request
-  taking a `Command`, and `Command` with its parts through `mm-ffi`, once a session there reaches a mail server, so the
-  Mac and Android apps send the contract's own type), and the other screens. The Mac app's window holds its lists as the
-  core's views too (`MailListModel` over a `ListViewLink`, made by `Lists.held` and `Lists.view`: a folder, All inboxes
-  with each tab a view of its own and the copy open kept, the views that aren't folders and a search), hearing a change
-  rather than reading again; left there: the lanes and the brief's lists (`LaneModel`, still read whole through
-  `Lists.hits`), and its filing, flags and snoozes (`Mailbox`'s `Verbs`, `Attention`), which still ask the routes
-  (`/api/archive`, `/api/bulk/*`, `/api/flag` and the rest) rather than `/api/command/*`. The iPhone and iPad app's
-  lists (`Sources/Mobile/MobileMail.swift`: `/api/messages`, `/api/inboxes` and `/api/search` by offset and limit) and
-  the Android app's lists and filing (`MailClient.kt`) still ask the routes too, which stay until nothing does.
+  page changes mail through the contract's commands (`mm_app::Command`: filing, moving, marks, snoozes, mute, Reply
+  later, a follow-up dismissed, Undo and the tray's Retry and Discard, which the server runs at `/api/command/*`), over
+  HTTP too: neither `mm_app::wire` nor `mm-ffi` carries a command, since a `Session` over a store alone reaches no mail
+  server. Left, in order: carry the views to the page through `wire`'s requests (opening a held list with its tab and
+  kept copy, hearing a change) rather than `/api/view/*`; then a conversation in the reader (`ConversationView`'s
+  `useThread`, still read whole through `/api/thread`: its rows would be `MessageRow`, which says nothing yet of whether
+  a message was answered, nor which is the one a reply answers, `reply_key`), carrying the commands through the
+  contract's carriers too (a `wire` request taking a `Command`, and `Command` with its parts through `mm-ffi`, once a
+  session there reaches a mail server, so the Mac and Android apps send the contract's own type), and the other screens.
+  The Mac app's window holds its lists as the core's views too (`MailListModel` over a `ListViewLink`, made by
+  `Lists.held` and `Lists.view`: a folder, All inboxes with each tab a view of its own and the copy open kept, the views
+  that aren't folders and a search), hearing a change rather than reading again; left there: the lanes and the brief's
+  lists (`LaneModel`, still read whole through `Lists.hits`), and its filing, flags and snoozes (`Mailbox`'s `Verbs`,
+  `Attention`), which still ask the routes (`/api/archive`, `/api/bulk/*`, `/api/flag` and the rest) rather than
+  `/api/command/*`. The iPhone and iPad app's lists (`Sources/Mobile/MobileMail.swift`: `/api/messages`, `/api/inboxes`
+  and `/api/search` by offset and limit) and the Android app's lists and filing (`MailClient.kt`) still ask the routes
+  too, which stay until nothing does.
 
 ## The clients
 

@@ -8,7 +8,7 @@ import type { FilingVerb, GetAnswers, PostAnswers, PostBodies, SnoozePreset } fr
 import { currentRoute, go, type Route } from "../../app/route";
 import { createStore } from "../../lib/store";
 import { copyId, copyOf, type Copy } from "../../lib/copy";
-import type { Command, CommandName } from "../../lib/core";
+import type { Command, CommandName, Conversation } from "../../lib/core";
 import { READ_ONLY_REFUSED, readOnlyOr, refusedReadOnly, undoWaits } from "../../lib/readOnly";
 import { createFloat, OFFERS_MS, toast } from "../../lib/toast";
 import { listsChanged } from "./data";
@@ -141,7 +141,7 @@ export async function act<R extends object>(qc: QueryClient, { rows, after, call
 // A command of the core's contract, sent to its route, `/api/command/<command>`, its other fields the body: what the route
 // answers. lib/core.test.ts holds each command's body to the body its route takes, which tsc can't follow through the
 // command's name, so the body and the answer are said here as that route's.
-function command<C extends Command>({ command: name, ...body }: C) {
+export function command<C extends Command>({ command: name, ...body }: C) {
   type Path = `/api/command/${C["command"]}`;
   const path: `/api/command/${CommandName}` = `/api/command/${name}`;
   return post(path, body as PostBodies[typeof path]) as Promise<PostAnswers[Path]>;
@@ -190,6 +190,10 @@ export type Snoozing = { preset: SnoozePreset } | { until: string };
 const about = (target: Target) =>
   "copies" in target ? { copies: target.copies.map(copyOf) } : "key" in target ? { copies: [copyOf(target)] } : { account: target.account, thread_id: target.thread_id };
 
+// The conversation a verb is about, as its command names it: by its account and thread, or by the copy open alone.
+const conversation = (target: OneTarget): Conversation =>
+  "key" in target ? copyOf(target) : { account: target.account, thread_id: target.thread_id };
+
 // Marked copies go as many requests as the server's limit on one asks, under one undo group, as filing's do: one z brings
 // them all back. A request that fails says how many stayed; when none went, it says why, as one request would.
 export function snooze(qc: QueryClient, target: Target, when: Snoozing, rows: string[], after: Route | null) {
@@ -230,7 +234,7 @@ export function mute(qc: QueryClient, target: OneTarget, rows: string[], after: 
   return act(qc, {
     rows,
     after,
-    call: () => post("/api/mute", target),
+    call: () => command({ command: "mute", ...conversation(target) }),
     say: () => "Muted",
     undoLabel: () => "Muted",
     fail: (why) => `Couldn’t mute${why ? `: ${why}` : ""}`,
@@ -238,20 +242,20 @@ export function mute(qc: QueryClient, target: OneTarget, rows: string[], after: 
 }
 
 export function unmute(qc: QueryClient, target: OneTarget, rows: string[], after: Route | null) {
-  return act(qc, { rows, after, call: () => post("/api/unmute", target), say: () => "Unmuted", fail: () => "Couldn’t unmute" });
+  return act(qc, { rows, after, call: () => command({ command: "unmute", ...conversation(target) }), say: () => "Unmuted", fail: () => "Couldn’t unmute" });
 }
 
 export function dismissFollowup(qc: QueryClient, target: OneTarget, rows: string[], after: Route | null) {
-  return act(qc, { rows, after, call: () => post("/api/followups/dismiss", target), say: () => "Dismissed", fail: () => "Couldn’t dismiss" });
+  return act(qc, { rows, after, call: () => command({ command: "dismiss_follow_up", ...conversation(target) }), say: () => "Dismissed", fail: () => "Couldn’t dismiss" });
 }
 
 // Reply later pins the thread in a stack of its own, and doesn't take it off the Inbox as snooze does.
-export function replyLater(qc: QueryClient, target: Target, after: Route | null) {
-  return act(qc, { rows: [], after, call: () => post("/api/replylater", { ...target, on: true }), say: () => "Saved to Reply later", fail: (why) => `Couldn’t save${why ? `: ${why}` : ""}` });
+export function replyLater(qc: QueryClient, target: OneTarget, after: Route | null) {
+  return act(qc, { rows: [], after, call: () => command({ command: "reply_later", ...conversation(target), on: true }), say: () => "Saved to Reply later", fail: (why) => `Couldn’t save${why ? `: ${why}` : ""}` });
 }
 
-export function replyLaterDone(qc: QueryClient, target: Target, rows: string[], after: Route | null) {
-  return act(qc, { rows, after, call: () => post("/api/replylater", { ...target, on: false }), say: () => "Done", fail: () => "Couldn’t update" });
+export function replyLaterDone(qc: QueryClient, target: OneTarget, rows: string[], after: Route | null) {
+  return act(qc, { rows, after, call: () => command({ command: "reply_later", ...conversation(target), on: false }), say: () => "Done", fail: () => "Couldn’t update" });
 }
 
 export type BulkVerb = Filing | "read" | "unread" | "star" | "mute";
@@ -290,7 +294,7 @@ export async function bulk(qc: QueryClient, verb: BulkVerb, rows: Row[], isWhole
       call: async () => {
         for (const r of threads.values()) {
           try {
-            await post("/api/mute", { account: r.account, thread_id: r.threadId, undo_group: group });
+            await command({ command: "mute", account: r.account, thread_id: r.threadId, undo_group: group });
             done++;
           } catch (e) {   // any other no is counted by what's left
             if (refusedReadOnly(e)) throw e;   // read only refuses every one alike: it says so, and the rows come back
@@ -348,9 +352,9 @@ async function inChunks(qc: QueryClient, rows: Row[], after: Route | null, words
 
 export async function undo(qc: QueryClient) {
   undoFloat.clear();
-  let d: PostAnswers["/api/undo"];
+  let d: PostAnswers["/api/command/undo"];
   try {
-    d = await post("/api/undo", {});
+    d = await command({ command: "undo" });
   } catch (e) {
     if (refusedReadOnly(e)) return toast(READ_ONLY_REFUSED);   // taking it back would reach a server: it stays on the stack
     const no = refusalOf(e);
