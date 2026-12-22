@@ -13,8 +13,7 @@ The three invariants:
 - **Typed words are kept.** Each run of words typed into a composer's body is in a composer on screen, a draft, a
   send in the outbox, or a message sent, unless the scenario discarded it (`Trace.discarded`).
 - **The open message is where it says.** A message the reader holds is one of its list's rows as the core holds them,
-  or the reader says where it is. Checked where the list is a folder's; other lists join when their views move into
-  the core.
+  or the reader says where it is. Checked where the list is a folder's, the one kind whose rows `Truth` reads.
 
 An invariant can be relaxed for one step that is about a lag on purpose (`relax`), never for a whole test.
 """

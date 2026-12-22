@@ -21,34 +21,29 @@
  },
  {
   "note": "ada@example.test's Waiting",
-  "value": {
-   "rows": [],
-   "status": 200
-  }
+  "value": []
  },
  {
   "note": "bea@example.test's Waiting",
-  "value": {
-   "rows": [
-    [
-     "New sign-in to your account",
-     true
-    ]
-   ],
-   "status": 200
-  }
+  "value": [
+   [
+    "New sign-in to your account",
+    false
+   ]
+  ]
  },
  {
   "note": "cy@example.test's Waiting",
-  "value": {
-   "rows": [],
-   "status": 200
-  }
+  "value": []
  },
  {
   "body": {
-   "ok": true,
-   "thread_id": "rf:bea@example.test:b3330a7a33c000ec"
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -65,7 +60,7 @@
  },
  {
   "body": {
-   "detail": "bad target",
+   "detail": "bad request",
    "status": 400,
    "title": "Refused",
    "type": "/problems/refused"

@@ -59,3 +59,48 @@ def test_every_place_of_the_page_in_the_document_is_served_and_the_rest_are_its_
                if path.endswith("/") and any(known == (method, path + "{" + known[1].rsplit("{", 1)[-1])
                                              for known in named if "{" in known[1])}
     assert served - named - spelled == set(), "places api/openapi.json doesn't name"
+
+
+# ── the paths the tests ask ────────────────────────────────────────────────────────────────────────────
+
+TESTS = pathlib.Path(schema_document.ROOT) / "tests"
+# A path of the API as a test writes it, up to a query or to a value put in it, and not a test file's own
+# (`tests/api/`). A pattern's `\.` is a dot.
+WRITTEN = re.compile(r"(?<!tests)/api/[\w./-]*")
+# The paths no route takes that a test asks on purpose, or names that are no path of MailMind's.
+NO_ROUTE = {
+    "/api/no-such-route", "/api/accounts/no-such-action",
+    # What isn't quite the frame's document (test_http_mail_frame.py), and what isn't quite the API (the perimeter's).
+    "/api/message/abc/body.html", "/api/message/1/2/body.html", "/api/message//body.html", "/api/message/body.htm",
+    "/api/message/99999999999999999999/body.html", "/api/message/body.html/", "/api/message/BODY.HTML",
+    "/api/message/1/body/../../../", "/api/../api/", "/api//",
+    # Two tests' ids, each of a path and a field (test_http_keychain.py).
+    "/api/ai/key-key", "/api/accounts/bridge-password-password",
+    # Stalwart's sign-in, and its script's.
+    "/api/auth", "/api/auth/client",
+}
+
+
+def written():
+    """Every path of the API the tests write, as {path: the files that write it}."""
+    found = {}
+    for file in sorted(TESTS.rglob("*.py")):
+        if file != pathlib.Path(__file__).resolve():
+            for path in WRITTEN.findall(file.read_text(encoding="utf-8").replace("\\.", ".")):
+                found.setdefault(path.rstrip("."), set()).add(str(file.relative_to(TESTS)))
+    return found
+
+
+def test_every_path_of_the_api_a_test_writes_is_one_there_is():
+    """A route renamed or gone leaves no test asking it: a test that looks for a refusal would go on passing, and the
+    suites only CI runs (Stalwart's, the install's) would say nothing here. A path cut short, by a value put in it or to
+    stand for many, is held to be the beginning of one."""
+    # The install's admin routes, the front's own, which the document leaves out.
+    admin = set(re.findall(r"/api/admin/[\w/-]+", (ROUTES / "admin.rs").read_text(encoding="utf-8")))
+    known = {path for _, path in documented()} | admin
+    asked = written()
+    strangers = {path: sorted(files) for path, files in asked.items() if path not in known | NO_ROUTE
+                 and not (path.endswith("/") and any(each.startswith(path) for each in known))}
+    assert strangers == {}
+    assert NO_ROUTE <= set(asked), "an exception no test needs"
+    assert len(set(asked) & known) > 100       # the check reads the paths it holds

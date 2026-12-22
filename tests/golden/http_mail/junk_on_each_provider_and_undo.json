@@ -1,10 +1,19 @@
 [
  {
   "body": {
-   "msg": "junked",
-   "ok": true,
-   "status": "accepted",
-   "undoable": true
+   "count": 1,
+   "failed": 0,
+   "filed": [
+    {
+     "folder": "INBOX",
+     "key": 12,
+     "uid": 12
+    }
+   ],
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -52,10 +61,19 @@
  },
  {
   "body": {
-   "msg": "junked",
-   "ok": true,
-   "status": "accepted",
-   "undoable": true
+   "count": 1,
+   "failed": 0,
+   "filed": [
+    {
+     "folder": "INBOX",
+     "key": 19,
+     "uid": 2
+    }
+   ],
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -105,10 +123,19 @@
  },
  {
   "body": {
-   "msg": "junked",
-   "ok": true,
-   "status": "accepted",
-   "undoable": true
+   "count": 1,
+   "failed": 0,
+   "filed": [
+    {
+     "folder": "INBOX",
+     "key": 23,
+     "uid": 2
+    }
+   ],
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -156,11 +183,13 @@
  },
  {
   "body": {
-   "account": "cy@example.test",
-   "folder": "INBOX",
-   "label": "Marked junk",
-   "ok": true,
-   "remaining": 2
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undone": "Marked junk",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -214,11 +243,13 @@
  },
  {
   "body": {
-   "account": "bea@example.test",
-   "folder": "INBOX",
-   "label": "Marked junk",
-   "ok": true,
-   "remaining": 1
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undone": "Marked junk",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -268,11 +299,13 @@
  },
  {
   "body": {
-   "account": "ada@example.test",
-   "folder": "INBOX",
-   "label": "Marked junk",
-   "ok": true,
-   "remaining": 0
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undone": "Marked junk",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",

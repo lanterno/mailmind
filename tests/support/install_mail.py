@@ -9,7 +9,6 @@ person in on a browser of their own, sync, and read their INBOX.
 import contextlib
 import email.utils
 from email.message import EmailMessage
-from urllib.parse import urlencode
 
 import served
 from app_client import AppClient
@@ -71,10 +70,8 @@ def synced(server, browser):
 
 def inbox(browser, email):
     """The person's INBOX, as the page lists it."""
-    r = browser.get("/api/messages?" + urlencode({"account": email, "folder": "INBOX", "limit": 500}))
-    assert r.status == 200, r
-    return r.json["items"]
+    return browser.folder(email)
 
 
 def subjects(browser, email):
-    return sorted(item["subject"] for item in inbox(browser, email))
+    return sorted(row["subject"] for row in inbox(browser, email))

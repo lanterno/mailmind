@@ -327,8 +327,7 @@ def test_a_cleanup_with_the_server_away_queues_the_sweep_and_undo_takes_it_back(
     assert c.execute("SELECT count(*) FROM mail_commands WHERE kind='trash' AND applied=0").fetchone()[0] == 1
     assert c.execute("SELECT pending_removal IS NOT NULL FROM messages WHERE pk=?", (world.pk(NEWSLETTER),)).fetchone()[0]
     c.close()
-    undone = app.post("/api/undo", {}).json
-    assert undone["ok"]
+    assert app.undo(r["undo_group"]).status == 200
     c = store.conn()
     assert c.execute("SELECT pending_removal FROM messages WHERE pk=?", (world.pk(NEWSLETTER),)).fetchone()[0] is None
     c.close()
@@ -354,7 +353,7 @@ def test_undo_brings_a_swept_newsletter_back_saying_what_it_said(app, world):
     r = _clean_up_the_loom(app)
     assert (r["swept"], r["sweep_queued"]) == (1, 0)
     assert said() == [("Trash", before)], "its row follows it to the Trash"
-    assert app.post("/api/undo", {}).json["ok"]
+    assert app.undo(r["undo_group"]).status == 200
     [(folder, after)] = said()
     assert (folder, after.split()) == ("INBOX", before.split()), "the same words, however the lines break"
 

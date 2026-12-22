@@ -241,6 +241,11 @@ class World:
         """The message's copy where the corpus put it, as a request names one: its key, folder and uid there."""
         return {"key": self.key(name), "folder": self.placed[name][1], "uid": self.placed[name][2]}
 
+    def whole(self, name):
+        """The conversation the message is in, as a command names the row that stands for it: by the message's copy."""
+        row = self.row(name)
+        return {"copy": self.copy(name), "conversation": {"account": row["account"], "thread_id": row["thread_id"]}}
+
     def deliver(self, acct, folder, data, flags=()):
         """Put one more message on the server and have the server under test run its own incremental sync of that
         folder, as the background sync would. Returns its UID."""
@@ -296,7 +301,7 @@ class World:
                           if (m.headers().get("Message-ID") or "").strip() == message_id)
 
     def queued_move(self, name, dest):
-        """A move to a folder someone chose, as /api/move leaves one in the queue and on the undo stack before it goes."""
+        """A move to a folder someone chose, as the app leaves one in the queue and on the undo stack before it goes."""
         import stored
         from datetime import datetime, timezone
         acct, folder, _ = self.placed[name]

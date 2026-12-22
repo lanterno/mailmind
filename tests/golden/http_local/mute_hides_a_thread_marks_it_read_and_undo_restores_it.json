@@ -1,8 +1,13 @@
 [
  {
   "body": {
-   "ok": true,
-   "thread_id": "rf:ada@example.test:f55e4e75612a3def"
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -39,8 +44,12 @@
  },
  {
   "body": {
-   "ok": true,
-   "thread_id": "rf:ada@example.test:f55e4e75612a3def"
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -57,71 +66,67 @@
  },
  {
   "note": "Ada's INBOX",
-  "value": {
-   "rows": [
-    [
-     "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
-     false
-    ],
-    [
-     "The finished quilt",
-     false
-    ],
-    [
-     "Menu d’août — nouveautés ☕",
-     false
-    ],
-    [
-     "Projet d’atelier — planning de novembre",
-     false
-    ],
-    [
-     "Monthly statement",
-     false
-    ],
-    [
-     "Fwd: Fabric samples",
-     false
-    ],
-    [
-     "Design review",
-     false
-    ],
-    [
-     "Your receipt for order 1042",
-     false
-    ],
-    [
-     "[quilt] Build #412 passed",
-     true
-    ],
-    [
-     "This week: five new patterns",
-     false
-    ]
+  "value": [
+   [
+    "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
+    true
    ],
-   "status": 200
-  }
+   [
+    "The finished quilt",
+    true
+   ],
+   [
+    "Menu d’août — nouveautés ☕",
+    true
+   ],
+   [
+    "Projet d’atelier — planning de novembre",
+    true
+   ],
+   [
+    "Monthly statement",
+    true
+   ],
+   [
+    "Fwd: Fabric samples",
+    true
+   ],
+   [
+    "Design review",
+    true
+   ],
+   [
+    "Your receipt for order 1042",
+    true
+   ],
+   [
+    "[quilt] Build #412 passed",
+    false
+   ],
+   [
+    "This week: five new patterns",
+    true
+   ]
+  ]
  },
  {
   "note": "Ada's Muted",
-  "value": {
-   "rows": [
-    [
-     "Re: Lunch on Thursday?",
-     true
-    ]
-   ],
-   "status": 200
-  }
+  "value": [
+   [
+    "Re: Lunch on Thursday?",
+    false
+   ]
+  ]
  },
  {
   "body": {
-   "account": "ada@example.test",
-   "folder": null,
-   "label": "Muted",
-   "ok": true,
-   "remaining": 0
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undone": "Muted",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -162,8 +167,13 @@
  },
  {
   "body": {
-   "ok": true,
-   "thread_id": "rf:ada@example.test:f55e4e75612a3def"
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -180,8 +190,12 @@
  },
  {
   "body": {
-   "ok": true,
-   "thread_id": "rf:ada@example.test:f55e4e75612a3def"
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -202,10 +216,10 @@
  },
  {
   "body": {
-   "detail": "bad mute target",
-   "status": 400,
-   "title": "Refused",
-   "type": "/problems/refused"
+   "detail": "not found",
+   "status": 404,
+   "title": "Not found",
+   "type": "/problems/not-found"
   },
   "headers": {
    "cache-control": "no-store",
@@ -218,11 +232,11 @@
    "x-frame-options": "DENY"
   },
   "request": "mute: an account that isn't configured",
-  "status": 400
+  "status": 404
  },
  {
   "body": {
-   "detail": "bad mute target",
+   "detail": "bad request",
    "status": 400,
    "title": "Refused",
    "type": "/problems/refused"
@@ -242,10 +256,10 @@
  },
  {
   "body": {
-   "detail": "bad mute target",
-   "status": 400,
-   "title": "Refused",
-   "type": "/problems/refused"
+   "detail": "not found",
+   "status": 404,
+   "title": "Not found",
+   "type": "/problems/not-found"
   },
   "headers": {
    "cache-control": "no-store",
@@ -258,11 +272,11 @@
    "x-frame-options": "DENY"
   },
   "request": "mute: a missing message",
-  "status": 400
+  "status": 404
  },
  {
   "body": {
-   "detail": "bad mute target",
+   "detail": "bad request",
    "status": 400,
    "title": "Refused",
    "type": "/problems/refused"

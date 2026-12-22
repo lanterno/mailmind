@@ -11,6 +11,18 @@ RECEIPT = "ada-inbox-05-receipt.eml"
 CLIENTS = "Clients"
 
 
+def file(app, world, verb):
+    """The receipt filed by `verb`, or moved to Ada's Clients, once its try has landed: the copy it was in the Inbox."""
+    copy = world.copy(RECEIPT)
+    if verb == "move":
+        world.server.add_folder(w.ADA, CLIENTS)
+    world.server_flags(RECEIPT, "\\Deleted", "\\Flagged")
+    filed = app.move(CLIENTS, copy) if verb == "move" else app.file(verb, copy)
+    assert filed.status == 200, filed.json
+    app.settle()
+    return copy
+
+
 @pytest.mark.parametrize("uidplus", [True, False], ids=["copyuid", "no-uidplus"])
 @pytest.mark.parametrize("has_move", [True, False], ids=["move", "copy-and-expunge"])
 @pytest.mark.parametrize("verb, folder", [("archive", "Archive"), ("trash", "Trash"), ("move", CLIENTS)])
@@ -21,13 +33,7 @@ def test_a_message_flagged_deleted_lands_unmarked_where_it_was_filed(app, world,
         world.server.without.add("MOVE")
     if not uidplus:
         world.server.without.add("UIDPLUS")
-    body = world.copy(RECEIPT)
-    if verb == "move":
-        world.server.add_folder(w.ADA, CLIENTS)
-        body = {**body, "to": CLIENTS}
-    world.server_flags(RECEIPT, "\\Deleted", "\\Flagged")
-    assert app.post(f"/api/{verb}", body).status == 200
-    app.settle()
+    file(app, world, verb)
     [(_, box, uid, flags)] = world.where(RECEIPT)["server"]
     assert (box, flags) == (folder, ["\\Flagged"])
     assert [(r["folder"], r["uid"]) for r in world.where(RECEIPT)["db"]] == [(folder, uid)]
@@ -40,18 +46,11 @@ def test_an_undo_of_one_flagged_deleted_brings_it_back_unmarked_and_listed_once(
     # the mark: the Inbox holds it once, unmarked, at the UID its row names, and the folder it went to holds no copy.
     if not has_move:
         world.server.without.add("MOVE")
-    body = world.copy(RECEIPT)
-    if verb == "move":
-        world.server.add_folder(w.ADA, CLIENTS)
-        body = {**body, "to": CLIENTS}
-    world.server_flags(RECEIPT, "\\Deleted", "\\Flagged")
-    assert app.post(f"/api/{verb}", body).status == 200
-    app.settle()
-    undone = app.post("/api/undo", {})
+    copy = file(app, world, verb)
+    undone = app.undo()
     assert undone.status == 200, undone.json
     live = [(box, uid, flags) for _, box, uid, flags in world.where(RECEIPT)["server"] if "\\Deleted" not in flags]
     [(box, uid, flags)] = live
     assert (box, flags) == ("INBOX", ["\\Flagged"])
     assert [(r["folder"], r["uid"]) for r in world.where(RECEIPT)["db"]] == [("INBOX", uid)]
-    assert [i["uid"] for i in app.get(f"/api/messages?account={w.ADA}&folder=INBOX").json["items"]
-            if i["key"] == body["key"]] == [uid]
+    assert [row["uid"] for row in app.folder(w.ADA) if row["key"] == copy["key"]] == [uid]

@@ -3,12 +3,10 @@ governor and the batch out (`/api/debug/ai`), the background jobs (`/api/debug/j
 the queues (`/api/debug/health`). Ids and counts only, never an address.
 
 The served suites start no workers, so the server has no job to show, and the clock is frozen, so what AI cost lands
-on known days and the governor's seconds come out the same. Asking how the app is doing never counts as someone being
-here: drafting a reply ahead, which waits for someone, shows it. The golden files are in tests/golden/http_debug/.
+on known days and the governor's seconds come out the same. The golden files are in tests/golden/http_debug/.
 """
 import json
 from datetime import timedelta
-from urllib.parse import urlencode
 
 import pytest
 
@@ -87,8 +85,8 @@ def test_days_that_wont_read_as_a_number_is_refused(app, golden, query):
 
 
 def test_the_governor_says_how_long_since_a_click_and_where_the_breaker_is_open(app, golden, ai):
-    """A refused key opens the breaker for every background call; a click still goes, and is counted. Asking the AI
-    route counts as someone being here, as any request does but the health's."""
+    """A refused key opens the breaker for every background call; a click still goes, and is counted, as someone being here
+    is."""
     golden.record("before any call", app.get("/api/debug/ai?days=1"))
     ai.responder = lambda req: fa.error(401, "authentication_error", "invalid x-api-key")
     app.post("/api/ai/rewrite", REWRITE)
@@ -121,7 +119,7 @@ def test_the_health_counts_what_waits_in_each_queue_by_its_state(app, golden, wo
     autosave's push is due a minute on, and named half a minute after that until the push job takes it. A change to the
     mail is carried at once."""
     golden.record("with nothing going on", no_address(app.get("/api/debug/health")))
-    assert app.post("/api/archive", world.copy("ada-inbox-05-receipt.eml")).json["ok"]
+    assert app.file("archive", world.copy("ada-inbox-05-receipt.eml")).status == 200
     app.settle()
     assert send(app).json["ok"]
     saved = autosave(app)
@@ -141,7 +139,7 @@ def test_read_only_a_change_is_refused_and_a_save_is_kept_here_and_named_at_once
     save is kept on this Mac, where no push of it comes due, and the tray names it at once."""
     app.env["MAILMIND_PROFILE"] = "read-only"
     app.restart()
-    assert app.post("/api/archive", world.copy("ada-inbox-05-receipt.eml")).status == 409
+    assert app.file("archive", world.copy("ada-inbox-05-receipt.eml")).status == 409
     assert send(app).status == 409
     assert autosave(app).json["ok"]
     golden.record("at a glance", no_address(app.get("/api/debug/health")))
@@ -149,29 +147,6 @@ def test_read_only_a_change_is_refused_and_a_save_is_kept_here_and_named_at_once
     golden.note("59 seconds on", queues(app))
     app.clock.shift(timedelta(seconds=1))
     golden.note("a minute on", queues(app))
-
-
-def test_asking_how_the_app_is_doing_never_counts_as_someone_being_here(app, world, ai):
-    """A reply drafted ahead waits for someone here in the last 45 minutes, and the draft-ahead route, which a hidden tab
-    asks on its own, doesn't count as someone either. So after an hour away, asking the health drafts nothing; asking
-    the jobs, as any other request, does."""
-    ai.responder = lambda req: (fa.answer({"summary": "Wants an answer.", "importance": 5,
-                                           "category": "action-needed", "action": "Reply today"})
-                                if req.prompt.startswith("You are triaging ONE email") else None)
-    app.work("assess")
-    assert app.post("/api/preferences", {"draft_ahead": True}).status == 200
-    ai.requests.clear()
-    ahead = "/api/ai/draft-ahead?" + urlencode(world.copy("cy-inbox-02-thread-end.eml"))
-    app.clock.shift(timedelta(hours=1))
-    assert app.get("/api/debug/health").status == 200
-    assert app.get(ahead).json["status"] == "generating"
-    app.settle()
-    assert ai.requests == []
-    assert app.get("/api/debug/jobs").status == 200
-    assert app.get(ahead).json["status"] == "generating"
-    app.settle()
-    assert len(ai.requests) == 1
-    assert app.get(ahead).json["status"] == "ready"
 
 
 def test_the_jobs_none_runs_here_and_the_profile(app, golden):

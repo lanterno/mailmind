@@ -89,6 +89,16 @@ def readable(route):
     return path + (f"?{urlencode(query)}" if query else "")
 
 
+def commanding(word, fields):
+    """Says of a request whether it is a command: any, or with a `word` one of that word with these `fields`."""
+    def is_it(request):
+        if not request.url.endswith("/api/command"):
+            return False
+        sent = request.post_data_json
+        return word is None or sent["command"] == word and all(sent.get(name) == value for name, value in fields.items())
+    return is_it
+
+
 class Page:
     """A Playwright page plus what the fence and the console saw."""
 
@@ -131,6 +141,24 @@ class Page:
         Playwright reads a bare number as seconds, so a page's milliseconds go as a time."""
         now = self.pw.evaluate("Date.now()") / 1000
         self.pw.clock.pause_at(datetime.fromtimestamp(now + 1, timezone.utc))
+
+    def commands(self, word=None, **fields):
+        """The commands (`mm_app::Command`) the page sends from now on: every one, or those of one `word` that have
+        these fields (`commands("flag", flag="seen")`)."""
+        sent, is_it = [], commanding(word, fields)
+        self.pw.on("request", lambda request: sent.append(request.post_data_json) if is_it(request) else None)
+        return sent
+
+    def expect_command(self, word, **fields):
+        """Waits, as Playwright's `expect_response` does, for the answer to a command the block has the page send."""
+        is_it = commanding(word, fields)
+        return self.pw.expect_response(lambda response: is_it(response.request))
+
+    def views(self, verb):
+        """What the page asks its views from now on: each body of `open`, `show`, `hear` or `close`."""
+        asked = []
+        self.pw.on("request", lambda request: asked.append(request.post_data_json) if request.url.endswith(f"/api/view/{verb}") else None)
+        return asked
 
     def heard_all_asked(self):
         """Returns once Playwright has told of every request the page made before this call, so a test may say one wasn't

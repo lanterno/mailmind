@@ -13,7 +13,6 @@ import imaplib
 import secrets
 import time
 from datetime import datetime, timezone
-from urllib.parse import urlencode
 
 import pytest
 
@@ -70,9 +69,7 @@ def subjects(webmail, browser, name):
     webmail.clock.move_to(now())
     assert browser.post("/api/refresh", {}).json["ok"]
     webmail.settle()
-    r = browser.get("/api/messages?" + urlencode({"account": sw.address(name), "folder": "INBOX", "limit": 500}))
-    assert r.status == 200, r
-    return {item["subject"] for item in r.json["items"]}
+    return {row["subject"] for row in browser.folder(sw.address(name))}
 
 
 def listed(webmail, browser, name, subject, seconds=LISTED_WITHIN):

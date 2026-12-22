@@ -11,6 +11,7 @@ pytestmark = pytest.mark.browser
 
 RECEIPT = "ada-inbox-05-receipt.eml"
 LUNCH = ("ada-inbox-01-lunch.eml", "ada-inbox-02-lunch-confirm.eml")
+CLIENT = "bea-inbox-01-client.eml"
 
 
 def clean(page):
@@ -36,6 +37,11 @@ def opened(page):
 def row(page, world, name):
     assert world.pk(name) is not None, f"{name} has no row in the database"
     return page.locator('#rows .row[data-key="{key}"][data-folder="{folder}"]'.format(**world.copy(name)))
+
+
+def copies(command):
+    """The messages a command is about, by their keys."""
+    return {row["copy"]["key"] for row in command["rows"]}
 
 
 def mailbox(world, name):
@@ -287,14 +293,12 @@ def test_star_and_unread_reach_the_server(page, world, dwelt):
         page.clock.run_for(1_300)                                # a moment on it has marked it read
         expect(r).not_to_have_class(re.compile(r"\bunread\b"))
     page.heard_all_asked()
-    marked = []
-    page.on("request", lambda r: marked.append(r.post_data_json["on"])
-            if r.url.endswith("/api/command/flag") and r.post_data_json["flag"] == "seen" else None)
+    marked = page.commands("flag", flag="seen")
     page.keyboard.press("u")
     page.clock.run_for(1500)        # past the dwell, which doesn't take it back; the list draws what it's told on this clock too
     expect(r).to_have_class(re.compile(r"\bunread\b"))
     page.heard_all_asked()
-    assert True not in marked
+    assert [mark["on"] for mark in marked] == [False]
     until(page, lambda: "\\Seen" not in world.where(RECEIPT)["server"][0][3], "the unread mark never reached the server")
     clean(page)
 
@@ -486,7 +490,7 @@ def test_what_changes_elsewhere_shows_on_an_open_list(page, app, world):
     expect(receipt).to_have_count(0)
     until(page, lambda: mailbox(world, RECEIPT) == "Archive", "the server never filed it")
     expect(page.locator("#toast")).to_have_text("Archived")
-    assert app.post("/api/undo", {}).json["ok"]           # another tab's Undo
+    assert app.undo().json["undone"] == "Archived"        # another tab's Undo
     expect(page.locator("#rows .row[data-key]").filter(has_text="Your receipt for order 1042")).to_have_count(1)
     clean(page)
 
@@ -514,9 +518,7 @@ def test_the_account_menu_changes_account_and_offers_all_inboxes(page, world):
 
 
 def test_all_inboxes_shows_the_views_that_arent_folders_over_every_account(page, app, world):
-    until_ = {"preset": "tomorrow"}
-    for name in (RECEIPT, "bea-inbox-01-client.eml"):
-        assert app.post("/api/snooze", {**world.copy(name), **until_}).json["ok"]
+    assert app.snooze(world.copy(RECEIPT), world.copy(CLIENT), preset="tomorrow").json["count"] == 2
     page.goto("/all")
     snoozed = page.locator('#folderrail .frow[data-folder="__snoozed__"]')
     expect(snoozed.locator(".unread")).to_have_text("2")
@@ -540,8 +542,7 @@ def test_all_inboxes_shows_the_views_that_arent_folders_over_every_account(page,
 
 
 def test_a_view_over_every_account_unsnoozes_a_row_on_its_own_account(page, app, world):
-    name = "bea-inbox-01-client.eml"
-    assert app.post("/api/snooze", {**world.copy(name), "preset": "tomorrow"}).json["ok"]
+    assert app.snooze(world.copy(CLIENT), preset="tomorrow").status == 200
     page.goto("/all/__snoozed__")
     expect(page.locator(".rd-subj")).to_be_visible()
     page.keyboard.press("h")
@@ -549,7 +550,7 @@ def test_a_view_over_every_account_unsnoozes_a_row_on_its_own_account(page, app,
     page.get_by_role("button", name=re.compile("nsnooze")).click()
     expect(page.locator("#toast")).to_have_text("Unsnoozed")
     expect(page.locator("#rows .row[data-key]")).to_have_count(0)
-    assert app.get(f"/api/messages?account={w.BEA}&folder=__snoozed__").json["total"] == 0
+    assert app.rows("snoozed", account=w.BEA) == []
     clean(page)
 
 
@@ -679,21 +680,21 @@ def test_marked_rows_file_together_and_one_undo_brings_them_all_back(page, world
         one.hover()
         one.locator(".cbx").click()
     expect(page.locator(".bulkbar .bcount")).to_have_text("2 selected")
-    asked = []
-    page.pw.on("request", lambda r: asked.append(r.url) if "/api/" in r.url and r.method == "POST" else None)
-    page.locator(".bulkbar .bb").filter(has_text="Archive").click()
+    asked = page.commands()
+    with page.expect_command("file") as answer:
+        page.locator(".bulkbar .bb").filter(has_text="Archive").click()
     expect(page.locator("#toast")).to_have_text("Archived 2")
-    assert [u for u in asked if "archive" in u or "bulk" in u or "command" in u] == [page.origin + "/api/command/file"]
+    [filed] = asked                                                # one command, whatever is marked
+    assert (filed["command"], filed["verb"]) == ("file", "archive")
+    assert copies(filed) == {world.key(name) for name in names}
     until(page, lambda: all(mailbox(world, n) == "Archive" for n in names), "they weren't filed")
     expect(rows).to_have_count(before - 2)
     expect(page.locator(".bulkbar")).to_have_count(0)
     page.keyboard.press("z")
     until(page, lambda: all(mailbox(world, n) == "INBOX" for n in names), "one Undo didn't reverse both")
     expect(rows).to_have_count(before)
+    assert asked[1:] == [{"command": "undo", "group": answer.value.json()["undo_group"]}]
     clean(page)
-
-
-CLIENT = "bea-inbox-01-client.eml"
 
 
 def all_inboxes(page):
@@ -775,14 +776,15 @@ def test_marked_rows_move_together_and_one_undo_brings_them_all_back(page, world
         one = row(page, world, name)
         one.hover()
         one.locator(".cbx").click()
-    asked = []
-    page.pw.on("request", lambda r: asked.append(r.url) if "/move" in r.url and r.method == "POST" else None)
+    asked = page.commands()
     page.locator(".bulkbar .bb").filter(has_text="Move").click()
     box = folder_picker(page)
     box.fill("arch")
     box.press("Enter")
     expect(page.locator("#toast")).to_have_text("Moved 2 to Archive")
-    assert asked == [page.origin + "/api/command/move"]
+    [moved] = asked
+    assert (moved["command"], moved["to"]) == ("move", "Archive")
+    assert copies(moved) == {world.key(name) for name in names}
     until(page, lambda: all(mailbox(world, n) == "Archive" for n in names), "they weren't moved")
     expect(page.locator(".bulkbar")).to_have_count(0)
     page.keyboard.press("z")

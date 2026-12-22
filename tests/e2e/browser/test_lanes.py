@@ -72,23 +72,30 @@ def test_a_card_opens_and_says_so(page, world):
 
 
 def test_archiving_a_card_files_it_and_undo_brings_it_back(page, world):
+    """A lane lists the archived copy too, once the server has it there. So the server holds the move until the test has
+    seen the card leave, and what Undo brings back is the Inbox's copy."""
     another_issue(world)
     lane(page, "feed")
+    card = page.locator(".fr-card", has_text="five new patterns")
+    world.server.hold("UID MOVE", user=w.ADA)
     page.get_by_role("button", name="Archive “This week: five new patterns”").click()
-    expect(page.locator(".fr-card", has_text="five new patterns")).to_have_count(0)
+    expect(card).to_have_count(0)
     expect(page.locator("#count")).to_have_text("1 newsletter")
-    until(page, lambda: world.where(NEWS)["server"][0][1] != "INBOX", "it left the Inbox")
     expect(page.locator("#ufUndo")).to_be_visible()
-    page.locator("#ufUndo").click()
-    expect(page.locator(".fr-card", has_text="five new patterns")).to_have_count(1)
+    world.server.let_go()
+    until(page, lambda: world.where(NEWS)["server"][0][1] != "INBOX", "it left the Inbox")
+    page.keyboard.press("z")                     # whether the offer still stands or has run out by now
     until(page, lambda: world.where(NEWS)["server"][0][1] == "INBOX", "it came back")
+    expect(page.locator('.fr-card[data-folder="INBOX"]', has_text="five new patterns")).to_have_count(1)
+    expect(card).to_have_count(1)                # and no archived one is left beside it
     clean(page)
 
 
 def test_an_empty_feed_says_so(page, world):
     # A lane is a search held as a view: this one finds nothing.
-    page.pw.route("**/api/view/open", lambda route: route.fulfill(json={"ok": True, "view": 1, "total": 0, "batch": None})
-                  if '"list":"search"' in (route.request.post_data or "") else route.continue_())
+    empty = {"view": 1, "sync": "done", "batch": {"total": 0, "held_first": 0, "held_count": 0, "ranges": []}}
+    page.pw.route("**/api/view/open", lambda route: route.fulfill(json=empty)
+                  if route.request.post_data_json["list"]["kind"] == "search" else route.continue_())
     lane(page, "feed")
     expect(page.locator(".nores")).to_have_text("Your Feed is clear — no newsletters waiting.")
     expect(page.locator("#count")).to_have_text("0 newsletters")

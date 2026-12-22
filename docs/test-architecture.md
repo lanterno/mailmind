@@ -358,7 +358,7 @@ test never waits for a short delay and never misses a long one.
 
 1. Every client subscription has applied every core event up to the core's high-water id. The core's events already
    carry ids (`run-n`, in `mm-server/src/events.rs`), and each subscriber reports the last one it applied.
-2. Nothing is in flight: no route call from the Mac's `RouteCaller`, `Wire` or `Routes`, no request on the page.
+2. Nothing is in flight: no call of the Mac's to its core (`Core`, as `CoreWatch` counts them), no request on the page.
 3. No short delay is pending.
 4. No paused job was kicked and left unpumped, unless the scenario is free running.
 5. The world's fakes have no command in flight.
@@ -420,7 +420,7 @@ counterpart yet: on the Mac it checks nothing.
 
 **The Mac's settle, as built (step 4)** (`DriverSettle`): every event stream the app opened has taken, and dealt with,
 each event up to the core's high water (`CoreWatch`, which Debug's `Core` reports to: the streams it hands out and the
-route calls it has out); no route call is out; the app's short delays have run (`TestClock.runShortDelays`); three
+calls it has out); no call is out; the app's short delays have run (`TestClock.runShortDelays`); three
 quiet probes in a row; then `test_settle` and `test_pump_kicked`, done when the high water hasn't moved. It fails at
 its ceiling saying what was still busy.
 
@@ -433,8 +433,7 @@ After every step the runner takes two readings:
   toast, sheet or empty-state sentence. **Visible** means the element's frame meets the window's visible content and
   nothing covers it. For a mail body, it also means the document's height fits what its view can scroll to, which is
   what "a long message cut off" broke.
-- **`Truth`**, what the core holds, read at the settled mark through one adapter. Today it reads routes; when the
-  page's step 5 moves views into the core, only the adapter changes.
+- **`Truth`**, what the core holds, read at the settled mark through one adapter, from the world's own database.
 
 It starts with three invariants, each sharp enough never to need relaxing:
 
@@ -475,7 +474,7 @@ Mac's oracle reads it too. As held:
   between words as any whitespace. A scenario that throws its words away says so (`Trace.discarded`).
 - *The open message is where it says:* the reader's message (its key from `Shown` where the client gives one, else the
   place's) is among its folder's rows, or the reader says where it is (`says_where`). Lists that aren't a folder's
-  (all inboxes, a search, the brief's) aren't judged until their views move into the core.
+  (all inboxes, a search, the brief's) aren't judged: `Truth` reads a folder's rows alone.
 
 `app.relax(name, why)` leaves one out after the next step alone; `mm truth` prints the reading.
 

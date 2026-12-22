@@ -5,8 +5,6 @@ the server where the change was refused.
 Ada's plain IMAP host separates a path with "/", as Bea's Proton Bridge does, whose folders of her own sit in Folders/, the
 one place Bridge makes one. Cy's Gmail keeps its own folders in [Gmail], and a folder of Cy's is a label.
 """
-import urllib.parse
-
 import problems
 from fixtures import world as w
 
@@ -40,8 +38,7 @@ def rail(app, user):
 
 
 def listed(app, user, folder):
-    r = app.get("/api/messages?" + urllib.parse.urlencode({"account": user, "folder": folder}))
-    return [row["subject"] for row in r.json["items"]]
+    return [row["subject"] for row in app.folder(user, folder)]
 
 
 def test_a_new_folder_is_made_on_the_server_and_shows_on_the_rail(app, world):

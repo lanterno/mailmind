@@ -3,7 +3,7 @@ kind the document says.
 
 test_http_declared_fields.py holds the top-level fields of a POST's body to their kinds, and test_http_asked_names.py the
 names inside a field and of a query string to the document; this holds what those leave: the kind of a list's items, of
-an object's fields (`copies`' `key` and `uid`, `rows`' `whole`, a credential's `value`), and of each query parameter.
+an object's fields (an attachment's `filename`, a credential's `value`), and of each query parameter.
 Within a request the route takes, each in turn holds a value of a kind its schema doesn't allow, and the answer must be
 the bad request a field's reading gives; a query parameter that is text takes `x`, and one that is a number or a closed
 set refuses it. A route, a field or a parameter added tomorrow is walked with no edit here."""
@@ -13,7 +13,7 @@ import pytest
 
 import route_tables
 from api.test_http_asked_names import GETS_LEFT_OUT, inside_given, named, query_for
-from api.test_http_declared_fields import REFUSED_ANYWAY, bad_request, kinds, taken, walked, worded
+from api.test_http_declared_fields import bad_request, kinds, taken, walked, worded
 
 ACCOUNTS = ("/api/accounts/add", "/api/accounts/edit")
 COMPOSING = ("/api/send", "/api/draft")
@@ -30,9 +30,6 @@ JUDGED_WITH = {"/api/accounts/add": {"host": "imap.example.test"}}
 LISTED_WORDED = {(path, "attachments") for path in COMPOSING}
 # What a good body gives a field whose use case judges what is in it, past what `inside_given` makes: a file it takes.
 GOOD_INSIDE = {"attachments": [{"filename": "note.txt", "content_type": "text/plain", "b64": "aGk="}]}
-# What a good body gives a field its route takes only whole, past the empty object `inside_given` makes: the copy a held
-# list keeps in its place.
-WHOLE_INSIDE = {"keep": {"key": 5, "folder": "INBOX", "uid": 5}}
 # Fields inside a field whose kind the server doesn't refuse, with why. A credential's style: the document names its
 # closed set, and any other value, of any kind, is no credential at all, which an edit reads as keeping the saved one.
 # A draft account's endpoints and its credential, which the document leaves without a kind: what `/api/accounts/test`
@@ -48,8 +45,7 @@ LOOSE = {(path, "credential.style") for path in ACCOUNTS} \
 def good_body(world, path, schema):
     """A body the route takes, with a value in each field that names fields of its own (`inside_given`, `GOOD_INSIDE`)."""
     body = inside_given(schema, taken(world, path, schema))
-    given = {**GOOD_INSIDE, **WHOLE_INSIDE}
-    return {**body, **{name: value for name, value in given.items() if name in schema.get("properties", {})}}
+    return {**body, **{name: value for name, value in GOOD_INSIDE.items() if name in schema.get("properties", {})}}
 
 
 def wrong_for(found):
@@ -104,10 +100,8 @@ def test_every_field_declared_inside_a_field_is_read_as_the_kind_it_says(app, wo
         if path not in goods:
             goods[path] = app.post(route_tables.concrete(path), body)
         good = goods[path]
-        if bad_request(good) != (path in REFUSED_ANYWAY):
+        if bad_request(good):
             unreached.append((path, good.status, good.body))
-            continue
-        if path in REFUSED_ANYWAY:
             continue
         one, back = item_of(body.get(outer))
         wrong = wrong_for(found)
@@ -124,15 +118,13 @@ def test_every_field_declared_inside_a_field_is_read_as_the_kind_it_says(app, wo
     app.settle(120)
     assert not unreached, unreached
     assert not unread, "\n".join(map(str, unread))
-    assert held > 20
+    assert held > 25
 
 
 @pytest.mark.timeout(900)
 def test_every_list_a_post_takes_refuses_an_item_of_another_kind(app, world, ai):
     unread, held = [], 0
     for path, body, name, wrong in listed_kinds(world):
-        if path in REFUSED_ANYWAY:
-            continue
         r = app.post(route_tables.concrete(path), {**body, name: [wrong]})
         if (path, name) in LISTED_WORDED:
             took = worded(r, app.post(route_tables.concrete(path), body))
@@ -143,7 +135,7 @@ def test_every_list_a_post_takes_refuses_an_item_of_another_kind(app, world, ai)
         held += 1
     app.settle(120)
     assert not unread, "\n".join(map(str, unread))
-    assert held > 10
+    assert held > 12
 
 
 def query_parameters():
@@ -159,7 +151,7 @@ def query_parameters():
 
 def test_every_query_parameter_is_read_as_the_kind_the_document_says(app, world):
     """A number or a closed set refuses `x` with the bad request a parameter's reading gives; text takes it, so a
-    parameter the document says is text and the route reads as a number (`/api/search`'s `limit`, once) fails too."""
+    parameter the document says is text and the route reads as a number fails too."""
     unread, unreached, held = [], [], 0
     for path, operation, name, closed in query_parameters():
         given = dict(urllib.parse.parse_qsl(query_for(world, operation).removeprefix("?")))
@@ -174,7 +166,7 @@ def test_every_query_parameter_is_read_as_the_kind_the_document_says(app, world)
     app.settle(60)
     assert not unreached, unreached
     assert not unread, "\n".join(map(str, unread))
-    assert held > 15
+    assert held > 12
 
 
 def test_each_field_left_to_a_use_case_or_loose_is_one_the_document_declares_so():

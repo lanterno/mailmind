@@ -7,10 +7,12 @@ import threading
 
 import problems
 import stored
+from contract import copy_of
 from event_stream import Stream
 from fixtures import world as w
 from world_helpers import server_boxes
 
+REFUSED = [("archive", "error", "refused")]             # what the tray says of an archive its server refused
 RECEIPT = "ada-inbox-05-receipt.eml"
 
 
@@ -23,23 +25,34 @@ def rename(world, who, old, new, special):
         boxes[new] = box
 
 
-def listed_in_inbox(app):
-    return {(r["folder"], r["uid"]) for r in app.get(f"/api/messages?account={w.ADA}&folder=INBOX").json["items"]}
+def inbox(app):
+    """The copies Ada's Inbox lists."""
+    return [copy_of(row) for row in app.folder(w.ADA)]
+
+
+def in_tray(app):
+    return [(i["op"], i["state"], i["error"]) for i in app.get("/api/pending").json["items"]]
+
+
+def answered_unheard(world, ask):
+    """What `ask` was answered while Ada's server says nothing to the first move it is sent."""
+    world.server.hold("UID MOVE", user=w.ADA)
+    answered = []
+    asking = threading.Thread(target=lambda: answered.append(ask()), daemon=True)
+    asking.start()
+    asking.join(5)
+    assert not asking.is_alive(), "the answer waited for the mail server"
+    assert world.server.held(), "its try never reached the server"
+    return answered[0]
 
 
 def test_a_move_is_answered_while_its_server_says_nothing_and_lands_once_it_answers(app, world):
     copy = world.copy(RECEIPT)
-    world.server.hold("UID MOVE", user=w.ADA)               # the server is slow to answer the move
-    answered = {}
-    asking = threading.Thread(target=lambda: answered.update(r=app.post("/api/archive", copy)), daemon=True)
-    asking.start()
     try:
-        asking.join(5)
-        assert not asking.is_alive(), "the answer waited for the mail server"
-        r = answered["r"]
-        assert (r.status, r.json) == (200, {"ok": True, "msg": "archived", "status": "accepted", "undoable": True})
-        assert (copy["folder"], copy["uid"]) not in listed_in_inbox(app), "the row left the list with the answer"
-        assert world.server.held(), "its try never reached the server"
+        r = answered_unheard(world, lambda: app.file("archive", copy))
+        assert (r.status, r.json["count"], r.json["filed"]) == (200, 1, [copy])
+        assert r.json["undo_group"], "the answer offers an Undo"
+        assert copy not in inbox(app), "the row left the list with the answer"
         assert server_boxes(world, RECEIPT) == [(w.ADA, "INBOX")], "and it is still on its way"
     finally:
         world.server.let_go()
@@ -54,19 +67,17 @@ def test_a_move_the_server_refuses_after_its_answer_is_listed_again_told_and_lef
     copy = world.copy(RECEIPT)
     world.server.fail("UID MOVE", user=w.ADA)
     world.server.fail("UID COPY", user=w.ADA)
-    r = app.post("/api/archive", copy)
-    assert (r.status, r.json["status"]) == (200, "accepted")
+    assert app.file("archive", copy).status == 200
     app.settle()
     # The clients read it all again, and say the server refused the archive.
     assert s.event().split("\n")[1:] == ["event: commands-changed",
                                           'data: {"given_back": {"op": "archive", "why": "refused"}}']
     s.close()
     assert server_boxes(world, RECEIPT) == [(w.ADA, "INBOX")]
-    assert (copy["folder"], copy["uid"]) in listed_in_inbox(app), "listed where it was"
+    assert copy in inbox(app), "listed where it was"
     assert not stored.q("SELECT pk FROM messages WHERE pending_removal IS NOT NULL")
     tray = app.get("/api/pending").json
-    assert [(i["op"], i["state"], i["error"]) for i in tray["items"]] == [("archive", "error", "refused")]
-    assert (tray["waiting"], tray["stuck"]) == (0, 1)
+    assert (tray["waiting"], tray["stuck"], in_tray(app)) == (0, 1, REFUSED)
 
 
 def test_a_move_the_server_refuses_after_its_answer_leaves_nothing_for_undo_and_keeps_its_tray_row(app, world):
@@ -74,11 +85,11 @@ def test_a_move_the_server_refuses_after_its_answer_leaves_nothing_for_undo_and_
     back, rather than saying "Undone" of it and dropping the tray's row."""
     world.server.fail("UID MOVE", user=w.ADA)
     world.server.fail("UID COPY", user=w.ADA)
-    assert app.post("/api/archive", world.copy(RECEIPT)).json["undoable"]
+    group = app.file("archive", world.copy(RECEIPT)).json["undo_group"]
     app.settle()
-    assert app.post("/api/undo", {}).json == problems.not_found(empty=True)
-    tray = app.get("/api/pending").json
-    assert [(i["op"], i["state"], i["error"]) for i in tray["items"]] == [("archive", "error", "refused")]
+    for undone in (app.undo(group), app.undo()):
+        assert (undone.status, undone.json) == (404, problems.not_found(empty=True))
+    assert in_tray(app) == REFUSED
 
 
 def test_marked_rows_with_no_folder_to_go_to_are_listed_again_told_once_and_leave_nothing_in_the_tray(app, world):
@@ -90,11 +101,11 @@ def test_marked_rows_with_no_folder_to_go_to_are_listed_again_told_once_and_leav
     s.frame()
     since = world.mark()
     rows = [world.copy(name) for name in names]
-    said = app.post("/api/bulk/file", {"verb": "archive", "rows": rows}).json
+    said = app.file("archive", *rows).json
     assert (said["count"], said["failed"]) == (3, 0)
     app.settle()
-    assert app.post("/api/undo", {}).json == problems.not_found(empty=True)
-    app.post("/api/mute", world.copy("ada-inbox-04-ci.eml"))          # an event of its own, after whatever they told
+    assert app.undo().json == problems.not_found(empty=True)
+    app.command("mute", world.copy("ada-inbox-04-ci.eml"))            # an event of its own, after whatever they told
     told = []
     while (frame := s.event().split("\n")[1:])[0] == "event: commands-changed":
         told.append(frame)
@@ -102,26 +113,19 @@ def test_marked_rows_with_no_folder_to_go_to_are_listed_again_told_once_and_leav
     assert told == [["event: commands-changed", 'data: {"given_back": {"op": "archive", "why": "no_folder"}}']]
     assert [c["command"] for c in world.server.commands[since:] if c["command"] == "LIST"] == ["LIST"]
     assert [server_boxes(world, name) for name in names] == [[(w.ADA, "INBOX")]] * 3
-    assert {(r["folder"], r["uid"]) for r in rows} <= listed_in_inbox(app)
+    listed = inbox(app)
+    assert all(row in listed for row in rows)
     assert not stored.q("SELECT pk FROM messages WHERE pending_removal IS NOT NULL")
-    assert app.get("/api/pending").json["items"] == []
+    assert in_tray(app) == []
 
 
 def test_marked_rows_are_answered_before_their_tries_and_each_lands_after(app, world):
     names = (RECEIPT, "ada-inbox-03-newsletter.eml")
     since = world.mark()
-    world.server.hold("UID MOVE", user=w.ADA)
-    answered = {}
     rows = [world.copy(name) for name in names]
-    asking = threading.Thread(target=lambda: answered.update(r=app.post("/api/bulk/file", {"verb": "trash", "rows": rows})),
-                              daemon=True)
-    asking.start()
     try:
-        asking.join(5)
-        assert not asking.is_alive(), "the answer waited for the mail server"
-        said = answered["r"].json
-        assert (said["msg"], said["count"], said["failed"], said["queued"]) == ("filed", 2, 0, 0)
-        assert world.server.held(), "the first try never reached the server"
+        said = answered_unheard(world, lambda: app.file("trash", *rows)).json
+        assert (said["count"], said["failed"], said["filed"]) == (2, 0, rows)
     finally:
         world.server.let_go()
     app.settle()

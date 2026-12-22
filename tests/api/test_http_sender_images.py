@@ -94,7 +94,7 @@ def test_the_case_of_an_address_never_matters(app, world):
     # A message whose own From is in capitals is that sender's too.
     uid = world.deliver(w.ADA, "INBOX", w.variant(NEWSLETTER, From="The Weekly Loom <NEWS@LOOM.Example.Test>",
                                                   Message_ID="<issue-219@loom.example.test>", Subject="Issue 219"))
-    [issue] = [m for m in app.get(f"/api/messages?account={w.ADA}&folder=INBOX&limit=200").json["items"] if m["uid"] == uid]
+    issue = app.row(w.ADA, "INBOX", uid=uid).json
     assert opened(app, {"key": issue["key"], "folder": "INBOX", "uid": uid})["images_allowed"] is True
     r = say(app, "news@LOOM.example.test", False)
     assert (r.status, r.json) == (200, {"ok": True, "address": LOOM, "allow": False})

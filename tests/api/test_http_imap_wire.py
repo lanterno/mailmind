@@ -62,8 +62,8 @@ def test_a_broken_line_is_seen(app, world):
 def test_opening_or_reading_a_folder_with_an_injected_name(app, world, folder):
     since = world.mark()
     copy = world.copy(RECEIPT)
-    for path in ("/api/messages?" + urlencode({"account": w.ADA, "folder": folder}),
-                 "/api/message/body?" + urlencode({**copy, "folder": folder}),
+    assert app.open("folder", account=w.ADA, folder=folder).status < 500
+    for path in ("/api/message/body?" + urlencode({**copy, "folder": folder}),
                  "/api/message/body.html?" + urlencode({**copy, "folder": folder}),
                  f"/m/{quote(w.ADA)}/{quote(folder)}"):
         assert app.get(path, headers={"Sec-Fetch-Site": "same-origin"}).status < 500, path
@@ -73,10 +73,8 @@ def test_opening_or_reading_a_folder_with_an_injected_name(app, world, folder):
 @pytest.mark.parametrize("dest", [EVIL, "Archive\nA1 DELETE Archive", "Arch\rive", "Archive\x00", 'Archive"\r\nA1 NOOP'])
 def test_a_move_to_an_injected_folder_moves_nothing_and_sends_no_line_of_its_own(app, world, dest):
     since = world.mark()
-    copy = world.copy(RECEIPT)
-    for path, body in (("/api/move", {**copy, "dest": dest}), ("/api/bulk/move", {"copies": [copy], "dest": dest}),
-                       ("/api/thread/move", {**copy, "dest": dest})):
-        assert app.post(path, body).status == 400, path     # refused as it is read, before anything is queued
+    for row in (world.copy(RECEIPT), world.whole(RECEIPT)):
+        assert app.move(dest, row).status == 400             # refused before anything is queued
     app.settle()
     app.work("commands")
     assert clean(world, since) and world.writes(since) == []
@@ -114,10 +112,10 @@ def test_a_stored_message_id_holding_a_line_break(app, world):
         with stored.write() as c:
             c.execute("UPDATE messages SET message_id=? WHERE pk=?", ("<m@example.test>" + INJECTED, pk))
     since = world.mark()
-    filed = app.post("/api/archive", copy)
+    filed = app.file("archive", copy)
     app.settle()
     app.work("commands")
-    undone = app.post("/api/undo", {})
+    undone = app.undo()
     app.settle()
     app.work("commands")
     # The move went, by its uid, and Undo's search for the message by its id didn't.
@@ -137,7 +135,7 @@ def test_a_stored_folder_holding_a_line_break(app, world):
     since = world.mark()
     opened = app.get("/api/message/body?" + urlencode(copy))
     framed = app.get("/api/message/body.html?" + urlencode(copy))
-    filed = app.post("/api/archive", copy)
+    filed = app.file("archive", copy)
     app.settle()
     app.work("commands")
     # Its folder is asked of the server by no command: the server lists none of that name, so the copy is gone.

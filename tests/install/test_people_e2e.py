@@ -12,7 +12,7 @@ CI's install job runs this file on its own, after the perimeter's (tests/install
 """
 import secrets
 import time
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -39,9 +39,7 @@ def signed_in(install, name, secret=None):
 def subjects(browser, name):
     """A sync of the person's mailbox asked for, as the page's refresh asks it, and the subjects their INBOX lists."""
     assert browser.post("/api/refresh", {}).status == 200
-    r = browser.get("/api/messages?" + urlencode({"account": sw.address(name), "folder": "INBOX", "limit": 500}))
-    assert r.status == 200, r
-    return {item["subject"] for item in r.json["items"]}
+    return {row["subject"] for row in browser.folder(sw.address(name))}
 
 
 def listed(browser, name, subject, deadline):
@@ -81,8 +79,8 @@ def test_each_person_signs_in_through_stalwart_and_reads_only_their_own_mail(peo
     assert for_bob not in subjects(ada, "ada")
     assert for_ada not in subjects(bob, "bob")
     # Nor can one ask for the other's mailbox by name.
-    asked = ada.get("/api/messages?" + urlencode({"account": sw.address("bob"), "folder": "INBOX"}))
-    assert asked.status != 200 or not asked.json["items"], asked
+    asked = ada.open("folder", account=sw.address("bob"), folder="INBOX", grouped=False)
+    assert asked.status != 200 or asked.json["batch"]["total"] == 0, asked
 
 
 @pytest.mark.timeout(LISTED_WITHIN + 120)       # beyond the suite's 300 s, as the wait alone may take that
@@ -93,16 +91,15 @@ def test_a_person_archives_a_message_and_undoes_it(install, people):
     subject, deadline = f"To archive {secrets.token_hex(4)}", time.monotonic() + LISTED_WITHIN
     stalwart.deliver("ada", "bob", subject)
     listed(bob, "bob", subject, deadline)
-    inbox = "/api/messages?" + urlencode({"account": sw.address("bob"), "folder": "INBOX", "limit": 500})
-    one = next(item for item in bob.get(inbox).json["items"] if item["subject"] == subject)
-    done = bob.post("/api/archive", {name: one[name] for name in ("key", "folder", "uid")})
+    mailbox = sw.address("bob")
+    one = next(row for row in bob.folder(mailbox) if row["subject"] == subject)
+    done = bob.file("archive", one)
     assert done.status == 200, done
-    archive = "/api/messages?" + urlencode({"account": sw.address("bob"), "folder": "Archive", "limit": 500})
-    while subject not in {item["subject"] for item in bob.get(archive).json["items"]}:
+    while subject not in {row["subject"] for row in bob.folder(mailbox, "Archive")}:
         assert time.monotonic() < deadline, f"{subject!r} never reached bob's Archive"
         time.sleep(1)
     assert subject not in subjects(bob, "bob")
-    undone = bob.post("/api/undo", {})
+    undone = bob.undo()
     assert undone.status == 200, undone
     listed(bob, "bob", subject, deadline)
 

@@ -1,411 +1,17 @@
 [
  {
   "body": {
-   "account": "ada@example.test",
-   "folder": "INBOX",
-   "grouped": false,
-   "has_more": false,
-   "items": [
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "spam/scam",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "winner@prizes.example.test",
-     "from_name": "Prize Desk",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": true,
-     "key": 12,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "",
-     "subject": "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:49f75d579113fc94",
-     "ts": 1793588400,
-     "uid": 12,
-     "when": "9h ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "lin@example.test",
-     "from_name": "Lin Mori",
-     "has_attach": true,
-     "importance": null,
-     "is_junk": false,
-     "key": 11,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "It's done!",
-     "subject": "The finished quilt",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:d6e7bd3a63a67d5a",
-     "ts": 1793557800,
-     "uid": 11,
-     "when": "yesterday"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "hello@cafe.example.test",
-     "from_name": "Café Lumière",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 10,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Notre menu d’août arrive : crêpes, galettes et café filtre.",
-     "subject": "Menu d’août — nouveautés ☕",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:14318281301a68a3",
-     "ts": 1793520000,
-     "uid": 10,
-     "when": "yesterday"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "renee@atelier.example.test",
-     "from_name": "Renée Lefèvre",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 9,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Bonjour Ada, voici le planning de novembre pour l’atelier.",
-     "subject": "Projet d’atelier — planning de novembre",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:b56ed2a0fc20ba1c",
-     "ts": 1793436300,
-     "uid": 9,
-     "when": "2d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "legacy@mailer.example.test",
-     "from_name": "Old Mailer",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 8,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "This message claims to be multipart but names no boundary.\nYour statement for October is ready.",
-     "subject": "Monthly statement",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:9652750ff02d44da",
-     "ts": 1793426400,
-     "uid": 8,
-     "when": "2d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": true,
-     "folder": "INBOX",
-     "from_addr": "noor@studio.example.test",
-     "from_name": "Noor Haddad",
-     "has_attach": true,
-     "importance": null,
-     "is_junk": false,
-     "key": 7,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Forwarding Lin's note, see attached.",
-     "subject": "Fwd: Fabric samples",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:46cc6a37490f7358",
-     "ts": 1793361600,
-     "uid": 7,
-     "when": "3d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "noor@studio.example.test",
-     "from_name": "Noor Haddad",
-     "has_attach": true,
-     "importance": null,
-     "is_junk": false,
-     "key": 6,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Let's walk through the new layouts.",
-     "subject": "Design review",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:9f2993fccfd8ca64",
-     "ts": 1793349000,
-     "uid": 6,
-     "when": "3d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "receipts/transactional",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "orders@thimble.example.test",
-     "from_name": "Thimble & Co",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 5,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Thanks for your order.\n\nOrder 1042\n1 x Linen thread, natural 4.50\nTotal 4.50\n\nPaid with card ending 0000.",
-     "subject": "Your receipt for order 1042",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:d6830290e0dcf6f0",
-     "ts": 1793271900,
-     "uid": 5,
-     "when": "4d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "automated-notifications",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "noreply@ci.example.test",
-     "from_name": "Build Bot",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": true,
-     "key": 4,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": true,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "",
-     "subject": "[quilt] Build #412 passed",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:20e13d75692f3245",
-     "ts": 1793204460,
-     "uid": 4,
-     "when": "5d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "newsletters/marketing",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "news@loom.example.test",
-     "from_name": "The Weekly Loom",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": true,
-     "key": 3,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "",
-     "subject": "This week: five new patterns",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:744c453dcb89c684",
-     "ts": 1793170800,
-     "uid": 3,
-     "when": "5d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "lin@example.test",
-     "from_name": "Lin Mori",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 2,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "12:30 is perfect. See you there.",
-     "subject": "Re: Lunch on Thursday?",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:f55e4e75612a3def",
-     "ts": 1793097600,
-     "uid": 2,
-     "when": "6d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "lin@example.test",
-     "from_name": "Lin Mori",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 1,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": true,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Hi Ada,\n\nAre you free for lunch on Thursday? The noodle place by the station reopened.\n\nLin",
-     "subject": "Lunch on Thursday?",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:f55e4e75612a3def",
-     "ts": 1793092440,
-     "uid": 1,
-     "when": "6d ago"
-    }
-   ],
-   "offset": 0,
-   "ok": true,
-   "total": 12
+   "batch": {
+    "held_count": 0,
+    "held_first": 0,
+    "ranges": [],
+    "total": 0
+   },
+   "leaves_out": {
+    "muted": true,
+    "snoozed": true
+   },
+   "sync": "failed"
   },
   "headers": {
    "cache-control": "no-store",
@@ -417,926 +23,2036 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "GET /api/messages?account=ada@example.test",
+  "request": "a folder that isn't there, opened",
   "status": 200
  },
  {
-  "body": {
-   "account": "ada@example.test",
-   "folder": "INBOX",
-   "grouped": true,
-   "has_more": false,
-   "items": [
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "spam/scam",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "winner@prizes.example.test",
-     "from_name": "Prize Desk",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": true,
-     "key": 12,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "",
-     "subject": "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:49f75d579113fc94",
-     "ts": 1793588400,
-     "uid": 12,
-     "when": "9h ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "lin@example.test",
-     "from_name": "Lin Mori",
-     "has_attach": true,
-     "importance": null,
-     "is_junk": false,
-     "key": 11,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "It's done!",
-     "subject": "The finished quilt",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:d6e7bd3a63a67d5a",
-     "ts": 1793557800,
-     "uid": 11,
-     "when": "yesterday"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "hello@cafe.example.test",
-     "from_name": "Café Lumière",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 10,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Notre menu d’août arrive : crêpes, galettes et café filtre.",
-     "subject": "Menu d’août — nouveautés ☕",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:14318281301a68a3",
-     "ts": 1793520000,
-     "uid": 10,
-     "when": "yesterday"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "renee@atelier.example.test",
-     "from_name": "Renée Lefèvre",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 9,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Bonjour Ada, voici le planning de novembre pour l’atelier.",
-     "subject": "Projet d’atelier — planning de novembre",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:b56ed2a0fc20ba1c",
-     "ts": 1793436300,
-     "uid": 9,
-     "when": "2d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "legacy@mailer.example.test",
-     "from_name": "Old Mailer",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 8,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "This message claims to be multipart but names no boundary.\nYour statement for October is ready.",
-     "subject": "Monthly statement",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:9652750ff02d44da",
-     "ts": 1793426400,
-     "uid": 8,
-     "when": "2d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": true,
-     "folder": "INBOX",
-     "from_addr": "noor@studio.example.test",
-     "from_name": "Noor Haddad",
-     "has_attach": true,
-     "importance": null,
-     "is_junk": false,
-     "key": 7,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Forwarding Lin's note, see attached.",
-     "subject": "Fwd: Fabric samples",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:46cc6a37490f7358",
-     "ts": 1793361600,
-     "uid": 7,
-     "when": "3d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "noor@studio.example.test",
-     "from_name": "Noor Haddad",
-     "has_attach": true,
-     "importance": null,
-     "is_junk": false,
-     "key": 6,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Let's walk through the new layouts.",
-     "subject": "Design review",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:9f2993fccfd8ca64",
-     "ts": 1793349000,
-     "uid": 6,
-     "when": "3d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "receipts/transactional",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "orders@thimble.example.test",
-     "from_name": "Thimble & Co",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 5,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Thanks for your order.\n\nOrder 1042\n1 x Linen thread, natural 4.50\nTotal 4.50\n\nPaid with card ending 0000.",
-     "subject": "Your receipt for order 1042",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:d6830290e0dcf6f0",
-     "ts": 1793271900,
-     "uid": 5,
-     "when": "4d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "automated-notifications",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "noreply@ci.example.test",
-     "from_name": "Build Bot",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": true,
-     "key": 4,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": true,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "",
-     "subject": "[quilt] Build #412 passed",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:20e13d75692f3245",
-     "ts": 1793204460,
-     "uid": 4,
-     "when": "5d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "newsletters/marketing",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "news@loom.example.test",
-     "from_name": "The Weekly Loom",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": true,
-     "key": 3,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "",
-     "subject": "This week: five new patterns",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "rf:ada@example.test:744c453dcb89c684",
-     "ts": 1793170800,
-     "uid": 3,
-     "when": "5d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 2,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "lin@example.test",
-     "from_name": "Lin Mori",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 2,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "12:30 is perfect. See you there.",
-     "subject": "Re: Lunch on Thursday?",
-     "summary": "",
-     "thread_count": 3,
-     "thread_id": "rf:ada@example.test:f55e4e75612a3def",
-     "ts": 1793097600,
-     "uid": 2,
-     "when": "6d ago"
-    }
-   ],
-   "offset": 0,
-   "ok": true,
-   "total": 11
-  },
-  "headers": {
-   "cache-control": "no-store",
-   "content-type": "application/json",
-   "cross-origin-opener-policy": "same-origin",
-   "cross-origin-resource-policy": "same-origin",
-   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
-   "referrer-policy": "no-referrer",
-   "x-content-type-options": "nosniff",
-   "x-frame-options": "DENY"
-  },
-  "request": "GET /api/messages?account=ada@example.test&group=thread",
-  "status": 200
+  "note": "ada@example.test INBOX",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "spam/scam",
+    "count": 1,
+    "date": 1793588400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 12,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Prize Desk",
+    "sender_address": "winner@prizes.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
+    "summary": "",
+    "thread": "rf:ada@example.test:49f75d579113fc94",
+    "thread_count": 1,
+    "uid": 12,
+    "unread": true,
+    "when": "9h ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793557800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 11,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "It's done!",
+    "subject": "The finished quilt",
+    "summary": "",
+    "thread": "rf:ada@example.test:d6e7bd3a63a67d5a",
+    "thread_count": 1,
+    "uid": 11,
+    "unread": true,
+    "when": "yesterday",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793520000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 10,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Café Lumière",
+    "sender_address": "hello@cafe.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Notre menu d’août arrive : crêpes, galettes et café filtre.",
+    "subject": "Menu d’août — nouveautés ☕",
+    "summary": "",
+    "thread": "rf:ada@example.test:14318281301a68a3",
+    "thread_count": 1,
+    "uid": 10,
+    "unread": true,
+    "when": "yesterday",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793436300,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 9,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Renée Lefèvre",
+    "sender_address": "renee@atelier.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Bonjour Ada, voici le planning de novembre pour l’atelier.",
+    "subject": "Projet d’atelier — planning de novembre",
+    "summary": "",
+    "thread": "rf:ada@example.test:b56ed2a0fc20ba1c",
+    "thread_count": 1,
+    "uid": 9,
+    "unread": true,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793426400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 8,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Old Mailer",
+    "sender_address": "legacy@mailer.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "This message claims to be multipart but names no boundary. Your statement for October is ready.",
+    "subject": "Monthly statement",
+    "summary": "",
+    "thread": "rf:ada@example.test:9652750ff02d44da",
+    "thread_count": 1,
+    "uid": 8,
+    "unread": true,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793361600,
+    "flagged": true,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 7,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Forwarding Lin's note, see attached.",
+    "subject": "Fwd: Fabric samples",
+    "summary": "",
+    "thread": "rf:ada@example.test:46cc6a37490f7358",
+    "thread_count": 1,
+    "uid": 7,
+    "unread": true,
+    "when": "3d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793349000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 6,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Let's walk through the new layouts.",
+    "subject": "Design review",
+    "summary": "",
+    "thread": "rf:ada@example.test:9f2993fccfd8ca64",
+    "thread_count": 1,
+    "uid": 6,
+    "unread": true,
+    "when": "3d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "receipts/transactional",
+    "count": 1,
+    "date": 1793271900,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 5,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Thimble & Co",
+    "sender_address": "orders@thimble.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Thanks for your order. Order 1042 1 x Linen thread, natural 4.50 Total 4.50 Paid with card ending 0000.",
+    "subject": "Your receipt for order 1042",
+    "summary": "",
+    "thread": "rf:ada@example.test:d6830290e0dcf6f0",
+    "thread_count": 1,
+    "uid": 5,
+    "unread": true,
+    "when": "4d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "automated-notifications",
+    "count": 1,
+    "date": 1793204460,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 4,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Build Bot",
+    "sender_address": "noreply@ci.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "[quilt] Build #412 passed",
+    "summary": "",
+    "thread": "rf:ada@example.test:20e13d75692f3245",
+    "thread_count": 1,
+    "uid": 4,
+    "unread": false,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "newsletters/marketing",
+    "count": 1,
+    "date": 1793170800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 3,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "The Weekly Loom",
+    "sender_address": "news@loom.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "This week: five new patterns",
+    "summary": "",
+    "thread": "rf:ada@example.test:744c453dcb89c684",
+    "thread_count": 1,
+    "uid": 3,
+    "unread": true,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793097600,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 2,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "12:30 is perfect. See you there.",
+    "subject": "Re: Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 1,
+    "uid": 2,
+    "unread": true,
+    "when": "6d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793092440,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 1,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Hi Ada, Are you free for lunch on Thursday? The noodle place by the station reopened. Lin",
+    "subject": "Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "6d ago",
+    "whole": false
+   }
+  ]
  },
  {
-  "body": {
-   "account": "ada@example.test",
-   "folder": "INBOX",
-   "grouped": false,
-   "has_more": true,
-   "items": [
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "hello@cafe.example.test",
-     "from_name": "Café Lumière",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 10,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Notre menu d’août arrive : crêpes, galettes et café filtre.",
-     "subject": "Menu d’août — nouveautés ☕",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:14318281301a68a3",
-     "ts": 1793520000,
-     "uid": 10,
-     "when": "yesterday"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "renee@atelier.example.test",
-     "from_name": "Renée Lefèvre",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 9,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": "Ada Park"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Bonjour Ada, voici le planning de novembre pour l’atelier.",
-     "subject": "Projet d’atelier — planning de novembre",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:b56ed2a0fc20ba1c",
-     "ts": 1793436300,
-     "uid": 9,
-     "when": "2d ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "legacy@mailer.example.test",
-     "from_name": "Old Mailer",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 8,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "This message claims to be multipart but names no boundary.\nYour statement for October is ready.",
-     "subject": "Monthly statement",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:9652750ff02d44da",
-     "ts": 1793426400,
-     "uid": 8,
-     "when": "2d ago"
-    }
-   ],
-   "offset": 2,
-   "ok": true,
-   "total": 12
-  },
-  "headers": {
-   "cache-control": "no-store",
-   "content-type": "application/json",
-   "cross-origin-opener-policy": "same-origin",
-   "cross-origin-resource-policy": "same-origin",
-   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
-   "referrer-policy": "no-referrer",
-   "x-content-type-options": "nosniff",
-   "x-frame-options": "DENY"
-  },
-  "request": "GET /api/messages?account=ada@example.test&offset=2&limit=3",
-  "status": 200
+  "note": "ada@example.test Drafts",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793607600,
+    "flagged": false,
+    "folder": "Drafts",
+    "junk": false,
+    "key": 14,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Ada Park",
+    "sender_address": "ada@example.test",
+    "sent_to": [
+     {
+      "address": "noor@studio.example.test",
+      "name": "Noor Haddad"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "First thoughts on the layouts: - the grid is too tight on mobile - the header colour fights the logo",
+    "subject": "Notes for the review",
+    "summary": "",
+    "thread": "rf:ada@example.test:a9a397439969c343",
+    "thread_count": 1,
+    "uid": 2,
+    "unread": false,
+    "when": "3h ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793606400,
+    "flagged": false,
+    "folder": "Drafts",
+    "junk": false,
+    "key": 14,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Ada Park",
+    "sender_address": "ada@example.test",
+    "sent_to": [
+     {
+      "address": "noor@studio.example.test",
+      "name": "Noor Haddad"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "First thoughts on the layouts:",
+    "subject": "Notes for the review",
+    "summary": "",
+    "thread": "rf:ada@example.test:a9a397439969c343",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "4h ago",
+    "whole": false
+   }
+  ]
  },
  {
-  "body": {
-   "account": "ada@example.test",
-   "folder": "Drafts",
-   "grouped": false,
-   "has_more": false,
-   "items": [
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "Drafts",
-     "from_addr": "ada@example.test",
-     "from_name": "Ada Park",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 14,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": true,
-     "sent_to": [
-      {
-       "addr": "noor@studio.example.test",
-       "name": "Noor Haddad"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "First thoughts on the layouts:\n- the grid is too tight on mobile\n- the header colour fights the logo",
-     "subject": "Notes for the review",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:a9a397439969c343",
-     "ts": 1793607600,
-     "uid": 2,
-     "when": "3h ago"
-    },
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "Drafts",
-     "from_addr": "ada@example.test",
-     "from_name": "Ada Park",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 14,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": true,
-     "sent_to": [
-      {
-       "addr": "noor@studio.example.test",
-       "name": "Noor Haddad"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "First thoughts on the layouts:",
-     "subject": "Notes for the review",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:a9a397439969c343",
-     "ts": 1793606400,
-     "uid": 1,
-     "when": "4h ago"
-    }
-   ],
-   "offset": 0,
-   "ok": true,
-   "total": 2
-  },
-  "headers": {
-   "cache-control": "no-store",
-   "content-type": "application/json",
-   "cross-origin-opener-policy": "same-origin",
-   "cross-origin-resource-policy": "same-origin",
-   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
-   "referrer-policy": "no-referrer",
-   "x-content-type-options": "nosniff",
-   "x-frame-options": "DENY"
-  },
-  "request": "GET /api/messages?account=ada@example.test&folder=Drafts",
-  "status": 200
+  "note": "ada@example.test Trash",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "newsletters/marketing",
+    "count": 1,
+    "date": 1792738800,
+    "flagged": false,
+    "folder": "Trash",
+    "junk": true,
+    "key": 17,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Spindle Deals",
+    "sender_address": "deals@spindle.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "20% off all yarn this weekend",
+    "summary": "",
+    "thread": "rf:ada@example.test:df70180a771a3af4",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "1w ago",
+    "whole": false
+   }
+  ]
  },
  {
-  "body": {
-   "account": "ada@example.test",
-   "folder": "Trash",
-   "grouped": false,
-   "has_more": false,
-   "items": [
-    {
-     "account": "ada@example.test",
-     "action": "",
-     "bucket": "newsletters/marketing",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "Trash",
-     "from_addr": "deals@spindle.example.test",
-     "from_name": "Spindle Deals",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": true,
-     "key": 17,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": true,
-     "sent_to": [
-      {
-       "addr": "ada@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "",
-     "subject": "20% off all yarn this weekend",
-     "summary": "",
-     "thread_id": "rf:ada@example.test:df70180a771a3af4",
-     "ts": 1792738800,
-     "uid": 1,
-     "when": "1w ago"
-    }
-   ],
-   "offset": 0,
-   "ok": true,
-   "total": 1
-  },
-  "headers": {
-   "cache-control": "no-store",
-   "content-type": "application/json",
-   "cross-origin-opener-policy": "same-origin",
-   "cross-origin-resource-policy": "same-origin",
-   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
-   "referrer-policy": "no-referrer",
-   "x-content-type-options": "nosniff",
-   "x-frame-options": "DENY"
-  },
-  "request": "GET /api/messages?account=ada@example.test&folder=Trash",
-  "status": 200
+  "note": "bea@example.test Folders/Clients",
+  "value": [
+   {
+    "account": "bea@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1792404000,
+    "flagged": false,
+    "folder": "Folders/Clients",
+    "junk": false,
+    "key": 20,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Ivo Brandt",
+    "sender_address": "ivo@harbor.example.test",
+    "sent_to": [
+     {
+      "address": "bea@example.test",
+      "name": "Bea Novak"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "Kickoff notes",
+    "summary": "",
+    "thread": "rf:bea@example.test:b8304c2862f5ab91",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "2w ago",
+    "whole": false
+   }
+  ]
  },
  {
-  "body": {
-   "account": "bea@example.test",
-   "folder": "Folders/Clients",
-   "grouped": false,
-   "has_more": false,
-   "items": [
-    {
-     "account": "bea@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "Folders/Clients",
-     "from_addr": "ivo@harbor.example.test",
-     "from_name": "Ivo Brandt",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 20,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": true,
-     "sent_to": [
-      {
-       "addr": "bea@example.test",
-       "name": "Bea Novak"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "",
-     "subject": "Kickoff notes",
-     "summary": "",
-     "thread_id": "rf:bea@example.test:b8304c2862f5ab91",
-     "ts": 1792404000,
-     "uid": 1,
-     "when": "2w ago"
-    }
-   ],
-   "offset": 0,
-   "ok": true,
-   "total": 1
-  },
-  "headers": {
-   "cache-control": "no-store",
-   "content-type": "application/json",
-   "cross-origin-opener-policy": "same-origin",
-   "cross-origin-resource-policy": "same-origin",
-   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
-   "referrer-policy": "no-referrer",
-   "x-content-type-options": "nosniff",
-   "x-frame-options": "DENY"
-  },
-  "request": "GET /api/messages?account=bea@example.test&folder=Folders/Clients",
-  "status": 200
+  "note": "cy@example.test [Gmail]/Sent Mail",
+  "value": [
+   {
+    "account": "cy@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793192400,
+    "flagged": false,
+    "folder": "[Gmail]/Sent Mail",
+    "junk": false,
+    "key": 25,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Cy Okafor",
+    "sender_address": "cy@example.test",
+    "sent_to": [
+     {
+      "address": "mae@guild.example.test",
+      "name": "Mae Lindqvist"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "Re: Guild meetup venue",
+    "summary": "",
+    "thread": "gm:cy@example.test:1800000000000000001",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "5d ago",
+    "whole": false
+   }
+  ]
  },
  {
-  "body": {
-   "account": "cy@example.test",
-   "folder": "INBOX",
-   "grouped": true,
-   "has_more": false,
-   "items": [
-    {
-     "account": "cy@example.test",
-     "action": "",
-     "bucket": "receipts/transactional",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 1,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "tracking@parcels.example.test",
-     "from_name": "Parcel Service",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 24,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "cy@example.test",
-       "name": null
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Parcel 77 will arrive today between 10:00 and 14:00.",
-     "subject": "Your parcel is out for delivery",
-     "summary": "",
-     "thread_count": 1,
-     "thread_id": "gm:cy@example.test:1800000000000000004",
-     "ts": 1793605500,
-     "uid": 3,
-     "when": "4h ago"
-    },
-    {
-     "account": "cy@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "count": 2,
-     "flagged": false,
-     "folder": "INBOX",
-     "from_addr": "mae@guild.example.test",
-     "from_name": "Mae Lindqvist",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 23,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": false,
-     "sent_to": [
-      {
-       "addr": "cy@example.test",
-       "name": "Cy Okafor"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "Booked for the 14th.",
-     "subject": "Re: Guild meetup venue",
-     "summary": "",
-     "thread_count": 3,
-     "thread_id": "gm:cy@example.test:1800000000000000001",
-     "ts": 1793201400,
-     "uid": 2,
-     "when": "5d ago"
-    }
-   ],
-   "offset": 0,
-   "ok": true,
-   "total": 2
-  },
-  "headers": {
-   "cache-control": "no-store",
-   "content-type": "application/json",
-   "cross-origin-opener-policy": "same-origin",
-   "cross-origin-resource-policy": "same-origin",
-   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
-   "referrer-policy": "no-referrer",
-   "x-content-type-options": "nosniff",
-   "x-frame-options": "DENY"
-  },
-  "request": "GET /api/messages?account=cy@example.test&group=thread",
-  "status": 200
+  "note": "ada@example.test INBOX, a row a conversation",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "spam/scam",
+    "count": 1,
+    "date": 1793588400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 12,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Prize Desk",
+    "sender_address": "winner@prizes.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
+    "summary": "",
+    "thread": "rf:ada@example.test:49f75d579113fc94",
+    "thread_count": 1,
+    "uid": 12,
+    "unread": true,
+    "when": "9h ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793557800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 11,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "It's done!",
+    "subject": "The finished quilt",
+    "summary": "",
+    "thread": "rf:ada@example.test:d6e7bd3a63a67d5a",
+    "thread_count": 1,
+    "uid": 11,
+    "unread": true,
+    "when": "yesterday",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793520000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 10,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Café Lumière",
+    "sender_address": "hello@cafe.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Notre menu d’août arrive : crêpes, galettes et café filtre.",
+    "subject": "Menu d’août — nouveautés ☕",
+    "summary": "",
+    "thread": "rf:ada@example.test:14318281301a68a3",
+    "thread_count": 1,
+    "uid": 10,
+    "unread": true,
+    "when": "yesterday",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793436300,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 9,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Renée Lefèvre",
+    "sender_address": "renee@atelier.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Bonjour Ada, voici le planning de novembre pour l’atelier.",
+    "subject": "Projet d’atelier — planning de novembre",
+    "summary": "",
+    "thread": "rf:ada@example.test:b56ed2a0fc20ba1c",
+    "thread_count": 1,
+    "uid": 9,
+    "unread": true,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793426400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 8,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Old Mailer",
+    "sender_address": "legacy@mailer.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "This message claims to be multipart but names no boundary. Your statement for October is ready.",
+    "subject": "Monthly statement",
+    "summary": "",
+    "thread": "rf:ada@example.test:9652750ff02d44da",
+    "thread_count": 1,
+    "uid": 8,
+    "unread": true,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793361600,
+    "flagged": true,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 7,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Forwarding Lin's note, see attached.",
+    "subject": "Fwd: Fabric samples",
+    "summary": "",
+    "thread": "rf:ada@example.test:46cc6a37490f7358",
+    "thread_count": 1,
+    "uid": 7,
+    "unread": true,
+    "when": "3d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793349000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 6,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Let's walk through the new layouts.",
+    "subject": "Design review",
+    "summary": "",
+    "thread": "rf:ada@example.test:9f2993fccfd8ca64",
+    "thread_count": 1,
+    "uid": 6,
+    "unread": true,
+    "when": "3d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "receipts/transactional",
+    "count": 1,
+    "date": 1793271900,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 5,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Thimble & Co",
+    "sender_address": "orders@thimble.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Thanks for your order. Order 1042 1 x Linen thread, natural 4.50 Total 4.50 Paid with card ending 0000.",
+    "subject": "Your receipt for order 1042",
+    "summary": "",
+    "thread": "rf:ada@example.test:d6830290e0dcf6f0",
+    "thread_count": 1,
+    "uid": 5,
+    "unread": true,
+    "when": "4d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "automated-notifications",
+    "count": 1,
+    "date": 1793204460,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 4,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Build Bot",
+    "sender_address": "noreply@ci.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "[quilt] Build #412 passed",
+    "summary": "",
+    "thread": "rf:ada@example.test:20e13d75692f3245",
+    "thread_count": 1,
+    "uid": 4,
+    "unread": false,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "newsletters/marketing",
+    "count": 1,
+    "date": 1793170800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 3,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "The Weekly Loom",
+    "sender_address": "news@loom.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "This week: five new patterns",
+    "summary": "",
+    "thread": "rf:ada@example.test:744c453dcb89c684",
+    "thread_count": 1,
+    "uid": 3,
+    "unread": true,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 2,
+    "date": 1793097600,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 2,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "12:30 is perfect. See you there.",
+    "subject": "Re: Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 3,
+    "uid": 2,
+    "unread": true,
+    "when": "6d ago",
+    "whole": true
+   }
+  ]
  },
  {
-  "body": {
-   "account": "cy@example.test",
-   "folder": "[Gmail]/Sent Mail",
-   "grouped": false,
-   "has_more": false,
-   "items": [
-    {
-     "account": "cy@example.test",
-     "action": "",
-     "bucket": "other/personal-ish",
-     "category": null,
-     "commitment_worthy": false,
-     "flagged": false,
-     "folder": "[Gmail]/Sent Mail",
-     "from_addr": "cy@example.test",
-     "from_name": "Cy Okafor",
-     "has_attach": false,
-     "importance": null,
-     "is_junk": false,
-     "key": 25,
-     "needs_you": false,
-     "reply_worthy": false,
-     "safe_to_file": false,
-     "seen": true,
-     "sent_to": [
-      {
-       "addr": "mae@guild.example.test",
-       "name": "Mae Lindqvist"
-      }
-     ],
-     "sent_to_more": 0,
-     "snippet": "",
-     "subject": "Re: Guild meetup venue",
-     "summary": "",
-     "thread_id": "gm:cy@example.test:1800000000000000001",
-     "ts": 1793192400,
-     "uid": 1,
-     "when": "5d ago"
-    }
-   ],
-   "offset": 0,
-   "ok": true,
-   "total": 1
-  },
-  "headers": {
-   "cache-control": "no-store",
-   "content-type": "application/json",
-   "cross-origin-opener-policy": "same-origin",
-   "cross-origin-resource-policy": "same-origin",
-   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
-   "referrer-policy": "no-referrer",
-   "x-content-type-options": "nosniff",
-   "x-frame-options": "DENY"
-  },
-  "request": "GET /api/messages?account=cy@example.test&folder=[Gmail]/Sent%20Mail",
-  "status": 200
+  "note": "cy@example.test INBOX, a row a conversation",
+  "value": [
+   {
+    "account": "cy@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "receipts/transactional",
+    "count": 1,
+    "date": 1793605500,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 24,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Parcel Service",
+    "sender_address": "tracking@parcels.example.test",
+    "sent_to": [
+     {
+      "address": "cy@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Parcel 77 will arrive today between 10:00 and 14:00.",
+    "subject": "Your parcel is out for delivery",
+    "summary": "",
+    "thread": "gm:cy@example.test:1800000000000000004",
+    "thread_count": 1,
+    "uid": 3,
+    "unread": true,
+    "when": "4h ago",
+    "whole": false
+   },
+   {
+    "account": "cy@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 2,
+    "date": 1793201400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 23,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Mae Lindqvist",
+    "sender_address": "mae@guild.example.test",
+    "sent_to": [
+     {
+      "address": "cy@example.test",
+      "name": "Cy Okafor"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Booked for the 14th.",
+    "subject": "Re: Guild meetup venue",
+    "summary": "",
+    "thread": "gm:cy@example.test:1800000000000000001",
+    "thread_count": 3,
+    "uid": 2,
+    "unread": true,
+    "when": "5d ago",
+    "whole": true
+   }
+  ]
  },
  {
-  "body": {
-   "account": "ada@example.test",
-   "folder": "Nowhere",
-   "grouped": false,
-   "has_more": false,
-   "items": [],
-   "offset": 0,
-   "ok": true,
-   "sync_failed": true,
-   "total": 0
-  },
-  "headers": {
-   "cache-control": "no-store",
-   "content-type": "application/json",
-   "cross-origin-opener-policy": "same-origin",
-   "cross-origin-resource-policy": "same-origin",
-   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
-   "referrer-policy": "no-referrer",
-   "x-content-type-options": "nosniff",
-   "x-frame-options": "DENY"
-  },
-  "request": "GET /api/messages?account=ada@example.test&folder=Nowhere",
-  "status": 200
+  "note": "every account's Inbox",
+  "value": [
+   {
+    "account": "cy@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "receipts/transactional",
+    "count": 1,
+    "date": 1793605500,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 24,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Parcel Service",
+    "sender_address": "tracking@parcels.example.test",
+    "sent_to": [
+     {
+      "address": "cy@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Parcel 77 will arrive today between 10:00 and 14:00.",
+    "subject": "Your parcel is out for delivery",
+    "summary": "",
+    "thread": "gm:cy@example.test:1800000000000000004",
+    "thread_count": 1,
+    "uid": 3,
+    "unread": true,
+    "when": "4h ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "spam/scam",
+    "count": 1,
+    "date": 1793588400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 12,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Prize Desk",
+    "sender_address": "winner@prizes.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
+    "summary": "",
+    "thread": "rf:ada@example.test:49f75d579113fc94",
+    "thread_count": 1,
+    "uid": 12,
+    "unread": true,
+    "when": "9h ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793557800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 11,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "It's done!",
+    "subject": "The finished quilt",
+    "summary": "",
+    "thread": "rf:ada@example.test:d6e7bd3a63a67d5a",
+    "thread_count": 1,
+    "uid": 11,
+    "unread": true,
+    "when": "yesterday",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793520000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 10,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Café Lumière",
+    "sender_address": "hello@cafe.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Notre menu d’août arrive : crêpes, galettes et café filtre.",
+    "subject": "Menu d’août — nouveautés ☕",
+    "summary": "",
+    "thread": "rf:ada@example.test:14318281301a68a3",
+    "thread_count": 1,
+    "uid": 10,
+    "unread": true,
+    "when": "yesterday",
+    "whole": false
+   },
+   {
+    "account": "bea@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "personal/protected",
+    "count": 1,
+    "date": 1793484600,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 19,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Example Bank",
+    "sender_address": "alerts@bank.example.test",
+    "sent_to": [
+     {
+      "address": "bea@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "We noticed a new sign-in from a Mac. If this was you, no action is needed.",
+    "subject": "New sign-in to your account",
+    "summary": "",
+    "thread": "rf:bea@example.test:b3330a7a33c000ec",
+    "thread_count": 1,
+    "uid": 2,
+    "unread": false,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793436300,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 9,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Renée Lefèvre",
+    "sender_address": "renee@atelier.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Bonjour Ada, voici le planning de novembre pour l’atelier.",
+    "subject": "Projet d’atelier — planning de novembre",
+    "summary": "",
+    "thread": "rf:ada@example.test:b56ed2a0fc20ba1c",
+    "thread_count": 1,
+    "uid": 9,
+    "unread": true,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793426400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 8,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Old Mailer",
+    "sender_address": "legacy@mailer.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "This message claims to be multipart but names no boundary. Your statement for October is ready.",
+    "subject": "Monthly statement",
+    "summary": "",
+    "thread": "rf:ada@example.test:9652750ff02d44da",
+    "thread_count": 1,
+    "uid": 8,
+    "unread": true,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793361600,
+    "flagged": true,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 7,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Forwarding Lin's note, see attached.",
+    "subject": "Fwd: Fabric samples",
+    "summary": "",
+    "thread": "rf:ada@example.test:46cc6a37490f7358",
+    "thread_count": 1,
+    "uid": 7,
+    "unread": true,
+    "when": "3d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793349000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 6,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Let's walk through the new layouts.",
+    "subject": "Design review",
+    "summary": "",
+    "thread": "rf:ada@example.test:9f2993fccfd8ca64",
+    "thread_count": 1,
+    "uid": 6,
+    "unread": true,
+    "when": "3d ago",
+    "whole": false
+   },
+   {
+    "account": "bea@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793278800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 18,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Ivo Brandt",
+    "sender_address": "ivo@harbor.example.test",
+    "sent_to": [
+     {
+      "address": "bea@example.test",
+      "name": "Bea Novak"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Bea, the second draft is ready for your comments.",
+    "subject": "Contract draft v2",
+    "summary": "",
+    "thread": "rf:bea@example.test:1f7815dd634a2ba6",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": true,
+    "when": "4d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "receipts/transactional",
+    "count": 1,
+    "date": 1793271900,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 5,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Thimble & Co",
+    "sender_address": "orders@thimble.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Thanks for your order. Order 1042 1 x Linen thread, natural 4.50 Total 4.50 Paid with card ending 0000.",
+    "subject": "Your receipt for order 1042",
+    "summary": "",
+    "thread": "rf:ada@example.test:d6830290e0dcf6f0",
+    "thread_count": 1,
+    "uid": 5,
+    "unread": true,
+    "when": "4d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "automated-notifications",
+    "count": 1,
+    "date": 1793204460,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 4,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Build Bot",
+    "sender_address": "noreply@ci.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "[quilt] Build #412 passed",
+    "summary": "",
+    "thread": "rf:ada@example.test:20e13d75692f3245",
+    "thread_count": 1,
+    "uid": 4,
+    "unread": false,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "cy@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793201400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 23,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Mae Lindqvist",
+    "sender_address": "mae@guild.example.test",
+    "sent_to": [
+     {
+      "address": "cy@example.test",
+      "name": "Cy Okafor"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Booked for the 14th.",
+    "subject": "Re: Guild meetup venue",
+    "summary": "",
+    "thread": "gm:cy@example.test:1800000000000000001",
+    "thread_count": 1,
+    "uid": 2,
+    "unread": true,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "cy@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793188800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 22,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Mae Lindqvist",
+    "sender_address": "mae@guild.example.test",
+    "sent_to": [
+     {
+      "address": "cy@example.test",
+      "name": "Cy Okafor"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Shall we book the library hall again?",
+    "subject": "Guild meetup venue",
+    "summary": "",
+    "thread": "gm:cy@example.test:1800000000000000001",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "newsletters/marketing",
+    "count": 1,
+    "date": 1793170800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 3,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "The Weekly Loom",
+    "sender_address": "news@loom.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "This week: five new patterns",
+    "summary": "",
+    "thread": "rf:ada@example.test:744c453dcb89c684",
+    "thread_count": 1,
+    "uid": 3,
+    "unread": true,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793097600,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 2,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "12:30 is perfect. See you there.",
+    "subject": "Re: Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 1,
+    "uid": 2,
+    "unread": true,
+    "when": "6d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793092440,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 1,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Hi Ada, Are you free for lunch on Thursday? The noodle place by the station reopened. Lin",
+    "subject": "Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "6d ago",
+    "whole": false
+   }
+  ]
+ },
+ {
+  "note": "every account's Inbox, a row a conversation",
+  "value": [
+   {
+    "account": "cy@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "receipts/transactional",
+    "count": 1,
+    "date": 1793605500,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 24,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Parcel Service",
+    "sender_address": "tracking@parcels.example.test",
+    "sent_to": [
+     {
+      "address": "cy@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Parcel 77 will arrive today between 10:00 and 14:00.",
+    "subject": "Your parcel is out for delivery",
+    "summary": "",
+    "thread": "gm:cy@example.test:1800000000000000004",
+    "thread_count": 1,
+    "uid": 3,
+    "unread": true,
+    "when": "4h ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "spam/scam",
+    "count": 1,
+    "date": 1793588400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 12,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Prize Desk",
+    "sender_address": "winner@prizes.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
+    "summary": "",
+    "thread": "rf:ada@example.test:49f75d579113fc94",
+    "thread_count": 1,
+    "uid": 12,
+    "unread": true,
+    "when": "9h ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793557800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 11,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "It's done!",
+    "subject": "The finished quilt",
+    "summary": "",
+    "thread": "rf:ada@example.test:d6e7bd3a63a67d5a",
+    "thread_count": 1,
+    "uid": 11,
+    "unread": true,
+    "when": "yesterday",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793520000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 10,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Café Lumière",
+    "sender_address": "hello@cafe.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Notre menu d’août arrive : crêpes, galettes et café filtre.",
+    "subject": "Menu d’août — nouveautés ☕",
+    "summary": "",
+    "thread": "rf:ada@example.test:14318281301a68a3",
+    "thread_count": 1,
+    "uid": 10,
+    "unread": true,
+    "when": "yesterday",
+    "whole": false
+   },
+   {
+    "account": "bea@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "personal/protected",
+    "count": 1,
+    "date": 1793484600,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 19,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Example Bank",
+    "sender_address": "alerts@bank.example.test",
+    "sent_to": [
+     {
+      "address": "bea@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "We noticed a new sign-in from a Mac. If this was you, no action is needed.",
+    "subject": "New sign-in to your account",
+    "summary": "",
+    "thread": "rf:bea@example.test:b3330a7a33c000ec",
+    "thread_count": 1,
+    "uid": 2,
+    "unread": false,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793436300,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 9,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Renée Lefèvre",
+    "sender_address": "renee@atelier.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Bonjour Ada, voici le planning de novembre pour l’atelier.",
+    "subject": "Projet d’atelier — planning de novembre",
+    "summary": "",
+    "thread": "rf:ada@example.test:b56ed2a0fc20ba1c",
+    "thread_count": 1,
+    "uid": 9,
+    "unread": true,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793426400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 8,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Old Mailer",
+    "sender_address": "legacy@mailer.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "This message claims to be multipart but names no boundary. Your statement for October is ready.",
+    "subject": "Monthly statement",
+    "summary": "",
+    "thread": "rf:ada@example.test:9652750ff02d44da",
+    "thread_count": 1,
+    "uid": 8,
+    "unread": true,
+    "when": "2d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793361600,
+    "flagged": true,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 7,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Forwarding Lin's note, see attached.",
+    "subject": "Fwd: Fabric samples",
+    "summary": "",
+    "thread": "rf:ada@example.test:46cc6a37490f7358",
+    "thread_count": 1,
+    "uid": 7,
+    "unread": true,
+    "when": "3d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793349000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 6,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Let's walk through the new layouts.",
+    "subject": "Design review",
+    "summary": "",
+    "thread": "rf:ada@example.test:9f2993fccfd8ca64",
+    "thread_count": 1,
+    "uid": 6,
+    "unread": true,
+    "when": "3d ago",
+    "whole": false
+   },
+   {
+    "account": "bea@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793278800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 18,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Ivo Brandt",
+    "sender_address": "ivo@harbor.example.test",
+    "sent_to": [
+     {
+      "address": "bea@example.test",
+      "name": "Bea Novak"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Bea, the second draft is ready for your comments.",
+    "subject": "Contract draft v2",
+    "summary": "",
+    "thread": "rf:bea@example.test:1f7815dd634a2ba6",
+    "thread_count": 2,
+    "uid": 1,
+    "unread": true,
+    "when": "4d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "receipts/transactional",
+    "count": 1,
+    "date": 1793271900,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 5,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Thimble & Co",
+    "sender_address": "orders@thimble.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Thanks for your order. Order 1042 1 x Linen thread, natural 4.50 Total 4.50 Paid with card ending 0000.",
+    "subject": "Your receipt for order 1042",
+    "summary": "",
+    "thread": "rf:ada@example.test:d6830290e0dcf6f0",
+    "thread_count": 1,
+    "uid": 5,
+    "unread": true,
+    "when": "4d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "automated-notifications",
+    "count": 1,
+    "date": 1793204460,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 4,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Build Bot",
+    "sender_address": "noreply@ci.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "[quilt] Build #412 passed",
+    "summary": "",
+    "thread": "rf:ada@example.test:20e13d75692f3245",
+    "thread_count": 1,
+    "uid": 4,
+    "unread": false,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "cy@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 2,
+    "date": 1793201400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 23,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Mae Lindqvist",
+    "sender_address": "mae@guild.example.test",
+    "sent_to": [
+     {
+      "address": "cy@example.test",
+      "name": "Cy Okafor"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Booked for the 14th.",
+    "subject": "Re: Guild meetup venue",
+    "summary": "",
+    "thread": "gm:cy@example.test:1800000000000000001",
+    "thread_count": 3,
+    "uid": 2,
+    "unread": true,
+    "when": "5d ago",
+    "whole": true
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "newsletters/marketing",
+    "count": 1,
+    "date": 1793170800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 3,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "The Weekly Loom",
+    "sender_address": "news@loom.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "This week: five new patterns",
+    "summary": "",
+    "thread": "rf:ada@example.test:744c453dcb89c684",
+    "thread_count": 1,
+    "uid": 3,
+    "unread": true,
+    "when": "5d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 2,
+    "date": 1793097600,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 2,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "12:30 is perfect. See you there.",
+    "subject": "Re: Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 3,
+    "uid": 2,
+    "unread": true,
+    "when": "6d ago",
+    "whole": true
+   }
+  ]
  }
 ]

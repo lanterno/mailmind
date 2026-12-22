@@ -16,16 +16,16 @@ def gate(app):
 def test_filing_a_senders_last_inbox_message_lets_them_go_from_the_gate_and_undo_brings_them_back(app, world):
     total, senders = gate(app)
     assert "hello@cafe.example.test" in senders
-    assert app.post("/api/archive", world.copy(CAFE)).status == 200
+    assert app.file("archive", world.copy(CAFE)).status == 200
     app.settle()
     assert gate(app) == (total - 1, senders - {"hello@cafe.example.test"})
-    assert app.post("/api/undo", {}).json["ok"]
+    assert app.undo().status == 200
     assert gate(app) == (total, senders)
 
 
 def test_a_sender_with_more_in_the_inbox_still_waits(app, world):
     total, senders = gate(app)
     assert "noor@studio.example.test" in senders
-    assert app.post("/api/trash", world.copy(NOORS[0])).status == 200
+    assert app.file("trash", world.copy(NOORS[0])).status == 200
     app.settle()
     assert gate(app) == (total, senders)

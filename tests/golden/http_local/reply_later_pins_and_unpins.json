@@ -1,9 +1,12 @@
 [
  {
   "body": {
-   "ok": true,
-   "on": true,
-   "thread_id": "rf:bea@example.test:1f7815dd634a2ba6"
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -31,21 +34,21 @@
  },
  {
   "note": "Bea's Reply Later",
-  "value": {
-   "rows": [
-    [
-     "Contract draft v2",
-     false
-    ]
-   ],
-   "status": 200
-  }
+  "value": [
+   [
+    "Contract draft v2",
+    true
+   ]
+  ]
  },
  {
   "body": {
-   "ok": true,
-   "on": false,
-   "thread_id": "rf:bea@example.test:1f7815dd634a2ba6"
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -62,14 +65,11 @@
  },
  {
   "note": "Bea's Reply Later after",
-  "value": {
-   "rows": [],
-   "status": 200
-  }
+  "value": []
  },
  {
   "body": {
-   "detail": "bad target",
+   "detail": "bad request",
    "status": 400,
    "title": "Refused",
    "type": "/problems/refused"

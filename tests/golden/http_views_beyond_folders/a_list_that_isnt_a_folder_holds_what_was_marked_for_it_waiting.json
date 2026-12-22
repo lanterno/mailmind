@@ -1,0 +1,103 @@
+[
+ {
+  "note": "waiting",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793349000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 6,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Let's walk through the new layouts.",
+    "subject": "Design review",
+    "summary": "",
+    "thread": "rf:ada@example.test:9f2993fccfd8ca64",
+    "thread_count": 1,
+    "uid": 6,
+    "unread": true,
+    "when": "Awaiting your reply · 3d ago",
+    "whole": false
+   },
+   {
+    "account": "bea@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 2,
+    "date": 1793278800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 18,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Ivo Brandt",
+    "sender_address": "ivo@harbor.example.test",
+    "sent_to": [
+     {
+      "address": "bea@example.test",
+      "name": "Bea Novak"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Bea, the second draft is ready for your comments.",
+    "subject": "Contract draft v2",
+    "summary": "",
+    "thread": "rf:bea@example.test:1f7815dd634a2ba6",
+    "thread_count": 2,
+    "uid": 1,
+    "unread": true,
+    "when": "Sent 1d ago · no reply",
+    "whole": true
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "automated-notifications",
+    "count": 1,
+    "date": 1793204460,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 4,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Build Bot",
+    "sender_address": "noreply@ci.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "[quilt] Build #412 passed",
+    "summary": "",
+    "thread": "rf:ada@example.test:20e13d75692f3245",
+    "thread_count": 1,
+    "uid": 4,
+    "unread": false,
+    "when": "Sent 1d ago · no reply",
+    "whole": false
+   }
+  ]
+ }
+]

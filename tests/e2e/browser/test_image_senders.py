@@ -37,8 +37,7 @@ def reading(page, copy):
 def another_issue(app, world):
     """One more message from the Loom, with the same image: its copy."""
     uid = world.deliver(w.ADA, "INBOX", w.variant(NEWSLETTER, Message_ID="<issue-219@loom.example.test>", Subject="Issue 219"))
-    [issue] = [m for m in app.get(f"/api/messages?account={w.ADA}&folder=INBOX&limit=200").json["items"] if m["uid"] == uid]
-    return {"key": issue["key"], "folder": "INBOX", "uid": uid}
+    return app.row(w.ADA, "INBOX", uid=uid).json
 
 
 def test_always_for_this_sender_shows_their_images_now_and_in_their_other_mail_until_stopped(page, app, world):

@@ -6,7 +6,6 @@ import json
 import re
 import threading
 from datetime import timedelta
-from urllib.parse import urlencode
 
 import pytest
 from playwright.sync_api import expect
@@ -18,6 +17,7 @@ pytestmark = pytest.mark.browser
 
 RECEIPT = "ada-inbox-05-receipt.eml"
 READ_ONLY_REFUSED = "Read only is on, so nothing was changed."
+MARK_REFUSED = "Couldn’t change a flag — the server refused it"
 # The server waits a while for a folder's first read before it answers with what it has, so a list said to be on its first
 # read comes no sooner than that.
 FIRST_READ = 30_000
@@ -90,7 +90,7 @@ def snooze(app, world, *names, minutes):
     """Snoozes each message for `minutes` of the server's clock, as the page's snooze menu does."""
     until = int((app.clock.now + timedelta(minutes=minutes)).timestamp())
     for name in names:
-        assert app.post("/api/snooze", {**world.copy(name), "until": until}).json["ok"]
+        assert app.snooze(world.copy(name), until=until).status == 200
 
 
 def wake(app, minutes):
@@ -101,14 +101,13 @@ def wake(app, minutes):
 
 @contextlib.contextmanager
 def held_elsewhere(app, world, account=w.ADA, folder="Sent"):
-    """The account's IMAP gate held on the server until the block ends, as a long mail operation would: a catch-up of `folder`,
-    asked for over HTTP, whose mail server doesn't answer it. As the block ends that connection drops, so that catch-up fails,
-    which nothing here reads."""
+    """The account's IMAP gate held on the server until the block ends, as a long mail operation would: a catch-up of
+    `folder`, opened over HTTP as a list and let go, whose mail server doesn't answer it. As the block ends that
+    connection drops, so that catch-up fails, which nothing here reads."""
     def examining(args):
         return bool(args) and str(args[0]) == folder
     world.server.stall("EXAMINE", user=account, when=examining, times=1)
-    opening = threading.Thread(target=app.get, args=("/api/messages?" + urlencode({"account": account, "folder": folder}),),
-                               name="opens-another-folder", daemon=True)
+    opening = threading.Thread(target=app.folder, args=(account, folder), name="opens-another-folder", daemon=True)
     opening.start()
     try:
         assert wait_until(lambda: any(examining(c["args"]) for c in world.server.commands_for(account, "EXAMINE"))), \
@@ -215,10 +214,8 @@ def reloaded_with_the_digest_held(page, world, name, conversation):
     whether read only is on. Returns the read marks the page asks for from here (the `flag` command, `seen`), and what lets
     the digest come."""
     opened(page)                                          # on Everything, where the row shows
-    held, seen = [], []
+    held, seen = [], page.commands("flag", flag="seen")
     page.pw.route(DIGEST, lambda route: held.append(route))
-    page.on("request", lambda r: seen.append(r.post_data_json)
-            if r.url.endswith("/api/command/flag") and r.post_data_json["flag"] == "seen" else None)
     account, at = w.ADA.replace("@", "%40"), f"key={world.key(name)}&folder=INBOX&uid={world.uid(name)}"
     page.goto(f"/m/{account}/INBOX?c={world.row(name)['thread_id']}&ca={account}&{at}" if conversation else f"/m/{account}/INBOX?{at}")
     if conversation:
@@ -248,7 +245,7 @@ def test_reloaded_open_mail_is_marked_read_once_the_digest_says_read_only_is_off
     page.clock.run_for(1500)
     until(page, lambda: "\\Seen" in world.where(name)["server"][0][3], "the open message was never marked read")
     page.heard_all_asked()
-    assert [(s["key"], s["on"]) for s in seen] == [(world.key(name), True)]
+    assert [(mark["on"], mark["rows"]) for mark in seen] == [(True, [{"copy": world.copy(name)}])]   # the message, alone
     clean(page)
 
 
@@ -428,10 +425,48 @@ def test_a_star_says_so_either_way(page, world):
     expect(page.locator("#toast")).to_have_text("Starred")
     page.keyboard.press("s")
     expect(page.locator("#toast")).to_have_text("Unstarred")
+    clean(page)
+
+
+@pytest.mark.parametrize("mark, was", [("star", "Star (s)"), ("seen", "Mark read"), ("seen", "Mark unread (u)")],
+                         ids=["starred", "read", "unread"])
+def test_a_mark_the_server_refuses_after_its_answer_says_so_and_comes_off_the_row(page, app, world, mark, was):
+    if was == "Mark unread (u)":                            # so it is read to begin with
+        assert app.flag("seen", world.copy(RECEIPT)).status == 200
+        app.settle()
+    opened(page)
+    receipt = row(page, world, RECEIPT)
+    button = receipt.locator(f'[data-racts="{mark}"]')
+    expect(button).to_have_attribute("title", was)
     world.server.fail("UID STORE", user=w.ADA, times=None)
-    page.keyboard.press("s")
-    expect(page.locator("#toast")).to_have_text("Couldn’t star")
-    page.problems[:] = [p for p in page.problems if "409" not in p]
+    receipt.hover()
+    button.click()
+    expect(page.locator("#toast")).to_have_text(MARK_REFUSED)
+    expect(button).to_have_attribute("title", was)
+    clean(page)
+
+
+@pytest.mark.parametrize("button, refusal", [
+    ("Archive (e)", "Couldn’t archive — the server refused it"), ("Star (s)", MARK_REFUSED),
+], ids=["filed", "starred"])
+def test_a_refusal_heard_before_the_answer_is_said_last_and_the_row_is_as_it_was(page, world, button, refusal):
+    """The answer says the change is accepted, and its server's refusal comes on the event stream: either may reach the
+    page first."""
+    opened(page)
+    receipt = row(page, world, RECEIPT)
+    for command in ("UID MOVE", "UID COPY", "UID STORE"):
+        world.server.fail(command, user=w.ADA, times=None)
+    held = []
+    page.pw.route("**/api/command", lambda route: held.append(route))
+    receipt.hover()
+    receipt.locator(f'.ract[title="{button}"]').click()
+    until(page, lambda: held, "the page never sent the command")
+    with page.pw.expect_request("**/api/pending"):          # the tray, read again: the page has heard the refusal
+        answer = held[0].fetch(headers={**held[0].request.headers, "sec-fetch-site": "same-origin"})
+    held[0].fulfill(response=answer)
+    expect(receipt).to_be_visible()
+    expect(receipt.locator('[data-racts="star"]')).to_have_attribute("title", "Star (s)")
+    expect(page.locator("#toast")).to_have_text(refusal)
     clean(page)
 
 
@@ -714,7 +749,7 @@ def test_mail_back_from_snooze_says_so_where_no_list_shows_it(page, app, world):
     page.pw.add_init_script(STREAM)
     opened(page)
     stream_open(page)
-    with page.pw.expect_request("**/api/view/changed"):   # the list hears it from its view: the event was heard here
+    with page.pw.expect_request("**/api/view/hear"):      # the list hears it from its view: the event was heard here
         wake(app, minutes=11)
     expect(page.locator("#newPill")).to_have_count(0)     # it's on the list you're looking at
     page.locator("#search").fill("from:lin")
@@ -938,7 +973,7 @@ def test_a_first_read_counts_what_it_has_read_beside_the_sentence_and_goes_when_
     stored = {"total": 100}
 
     def digest(route):
-        answer = route.fetch(headers={**route.request.headers, "sec-fetch-site": "same-origin"}).json()
+        answer = app.get("/api/digest").json     # asked here and now: one still being fetched as the test ends fails the next
         answer["stats"]["total"] = stored["total"]
         route.fulfill(json=answer)
     page.pw.route("**/api/digest", digest)
@@ -1028,7 +1063,7 @@ def test_a_browser_gone_offline_still_reaches_its_own_server(page, app, world):
 
 def test_a_tab_nobody_is_looking_at_counts_as_no_one_and_reads_what_it_missed_on_return(page, app, world, ai):
     from urllib.parse import urlsplit
-    from server_constants import UI_QUIET
+    from server_constants import UNATTENDED
     page.pw.add_init_script(AWAY + STREAM)
     with page.pw.expect_response("**/api/digest*"):
         page.goto(f"/m/{w.ADA}/Archive")
@@ -1038,10 +1073,10 @@ def test_a_tab_nobody_is_looking_at_counts_as_no_one_and_reads_what_it_missed_on
                   "window.stream.addEventListener(t, () => window.heard.push(t))")
     page.evaluate("window.away = true")
     asked = []
-    page.on("request", lambda r: asked.append(urlsplit(r.url).path))
+    page.on("request", lambda r: asked.append((r.method, urlsplit(r.url).path)))
     # A folder's first read ends in folder-synced, and the sync of every account in sync-done for each and new-mail for Ada.
     world.server.deliver(w.ADA, "Junk", w.raw("ada-inbox-12-scam.eml"))
-    assert app.get("/api/messages?" + urlencode({"account": w.ADA, "folder": "Junk"})).status == 200
+    assert app.folder(w.ADA, "Junk")
     app.settle()
     new_mail(app, world, 1)
     page.pw.wait_for_function("() => ['folder-synced', 'new-mail'].every((t) => heard.includes(t)) "
@@ -1049,11 +1084,13 @@ def test_a_tab_nobody_is_looking_at_counts_as_no_one_and_reads_what_it_missed_on
     expect(page.pw).to_have_title("(1) MailMind")
     page.clock.run_for(61_000)                                  # the digest's delay, the headline's, and a minute of timers
     page.heard_all_asked()
-    assert [p for p in asked if p.startswith("/api/") and p not in UI_QUIET] == []
+    read = {path for method, path in asked if method == "GET" and path.startswith("/api/")}
+    assert read <= {"/api/events", "/api/folders", "/api/outbox", "/api/pending", "/api/upcoming"}, "it reads what it shows"
+    assert {path for method, path in asked if method == "POST"} <= UNATTENDED, "someone is counted as here"
     page.evaluate("window.away = false; document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))")
-    until(page, lambda: "/api/digest" in asked and "/api/view/open" in asked, "what it missed was never read")
+    until(page, lambda: {("GET", "/api/digest"), ("POST", "/api/view/open")} <= set(asked), "what it missed was never read")
     page.clock.run_for(1_600)
-    until(page, lambda: "/api/briefing/since" in asked, "the pill's line was never asked for")
+    until(page, lambda: "/api/briefing/since" in {path for _, path in asked}, "the pill's line was never asked for")
     clean(page)
 
 def test_a_digest_that_wont_come_says_the_server_cant_be_reached_and_offers_retry(page, app, world):
@@ -1089,7 +1126,7 @@ def test_a_list_or_a_search_that_fails_says_so(page, app, world):
     page.locator("#rows .btn-retry").click()
     expect(page.locator("#rows .row[data-key]")).to_have_count(1)
     # A search is a view the page opens: its open fails, and no other list's.
-    page.route("**/api/view/open", lambda route: route.abort() if '"list":"search"' in (route.request.post_data or "") else route.continue_())
+    page.route("**/api/view/open", lambda route: route.abort() if route.request.post_data_json["list"]["kind"] == "search" else route.continue_())
     page.locator("#search").fill("lunch")
     page.keyboard.press("Enter")
     expect(page.locator("#rows")).to_contain_text("Search failed.")
@@ -1142,6 +1179,7 @@ def test_marked_search_results_mute_their_threads(page, world):
     one.locator(".cbx").click()
     page.locator(".bulkbar .bb").filter(has_text="Mute").click()
     expect(page.locator("#toast")).to_have_text("Muted 1 thread")
+    expect(one).to_be_visible()                           # a search goes on finding what is muted
     clean(page)
 
 

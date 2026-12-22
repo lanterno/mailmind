@@ -53,7 +53,7 @@ def seed(*statements):
 
 def heard_until_mute(tab, app, world):
     """What the tab heard, as (event, data), up to a mute set going now: a mark nothing before it is said after."""
-    app.post("/api/mute", {"account": w.CY, "thread_id": world.row(THREAD)["thread_id"]})
+    app.command("mute", world.copy(THREAD))
     heard = []
     while True:
         head, data = tab.event().split("\n")[1:3]

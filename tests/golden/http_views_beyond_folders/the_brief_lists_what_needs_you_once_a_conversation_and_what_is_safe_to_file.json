@@ -1,0 +1,140 @@
+[
+ {
+  "note": "what needs you",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "Say which day",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793092440,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 1,
+    "needs_you": true,
+    "reply_worthy": true,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Hi Ada, Are you free for lunch on Thursday? The noodle place by the station reopened. Lin",
+    "subject": "Lunch on Thursday?",
+    "summary": "A summary.",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "6d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": true,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793349000,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 6,
+    "needs_you": true,
+    "reply_worthy": true,
+    "sender": "Noor Haddad",
+    "sender_address": "noor@studio.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Let's walk through the new layouts.",
+    "subject": "Design review",
+    "summary": "A summary.",
+    "thread": "rf:ada@example.test:9f2993fccfd8ca64",
+    "thread_count": 1,
+    "uid": 6,
+    "unread": true,
+    "when": "3d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "receipts/transactional",
+    "count": 1,
+    "date": 1793271900,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 5,
+    "needs_you": true,
+    "reply_worthy": true,
+    "sender": "Thimble & Co",
+    "sender_address": "orders@thimble.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Thanks for your order. Order 1042 1 x Linen thread, natural 4.50 Total 4.50 Paid with card ending 0000.",
+    "subject": "Your receipt for order 1042",
+    "summary": "A summary.",
+    "thread": "rf:ada@example.test:d6830290e0dcf6f0",
+    "thread_count": 1,
+    "uid": 5,
+    "unread": true,
+    "when": "4d ago",
+    "whole": false
+   }
+  ]
+ },
+ {
+  "note": "what is safe to file",
+  "value": [
+   {
+    "account": "bea@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793278800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 18,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Ivo Brandt",
+    "sender_address": "ivo@harbor.example.test",
+    "sent_to": [
+     {
+      "address": "bea@example.test",
+      "name": "Bea Novak"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Bea, the second draft is ready for your comments.",
+    "subject": "Contract draft v2",
+    "summary": "A summary.",
+    "thread": "rf:bea@example.test:1f7815dd634a2ba6",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": true,
+    "when": "4d ago",
+    "whole": false
+   }
+  ]
+ }
+]

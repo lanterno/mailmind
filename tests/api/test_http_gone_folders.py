@@ -35,11 +35,6 @@ def on_rail(app, who=w.ADA):
     return [f["name"] for f in app.get(f"/api/folders?account={who}").json["folders"]]
 
 
-def listed(app, folder, who=w.ADA):
-    r = app.get("/api/messages?" + urllib.parse.urlencode({"account": who, "folder": folder}))
-    return [row["subject"] for row in r.json["items"]]
-
-
 def reconcile(app):
     return app.post("/api/reconcile", {"account": w.ADA}).json
 
@@ -54,7 +49,7 @@ def test_a_folder_another_client_deleted_leaves_the_rail_and_its_mail_the_lists(
     deleted_elsewhere(world)
     assert "Archive" not in on_rail(app)
     assert world.where(ARCHIVED)["db"] == []
-    assert listed(app, "Archive") == []
+    assert app.folder(w.ADA, "Archive") == []
     asked = len(examined(world))
     assert reconcile(app)["total_pruned"] == 0
     assert len(examined(world)) == asked, "reconcile asks for it no more"
@@ -113,9 +108,8 @@ def test_a_message_opened_from_a_folder_another_client_deleted_says_so_and_leave
 
 def test_a_move_queued_into_a_folder_another_client_deleted_is_given_back_saying_its_folder_went(app, world):
     world.server.drop("SELECT", user=w.ADA)
-    moved = app.post("/api/move", {**world.copy(LUNCH), "to": "Archive", "mutation_id": "m-gone"}).json
-    app.settle()
-    assert moved["status"] == "accepted"                                  # its try, after the answer, finds no server
+    assert app.move("Archive", world.copy(LUNCH)).status == 200
+    app.settle()                                                           # its try, after the answer, finds no server
     assert world.where(LUNCH)["db"] == []                                  # on its way
     deleted_elsewhere(world)
     assert "Archive" not in on_rail(app)
@@ -134,7 +128,7 @@ CONFIRM = "ada-inbox-02-lunch-confirm.eml"
 
 def filed_into_clients(app, world, name):
     """`name` moved into Ada's Clients, which MailMind never synced: the row it keeps there is all it stores of it."""
-    assert app.post("/api/move", {**world.copy(name), "to": "Clients"}).status == 200
+    assert app.move("Clients", world.copy(name)).status == 200
     app.settle()
     [row] = world.where(name)["db"]
     assert row["folder"] == "Clients"
@@ -145,12 +139,11 @@ def test_a_folder_never_synced_whose_mail_is_only_snoozed_or_muted_is_forgotten_
     # What MailMind keeps of a folder is what it stores there, shown or not: a snoozed message or a muted one there
     # makes it a folder MailMind has, which another client's delete makes it forget.
     world.server.add_folder(w.ADA, "Clients")
-    subject = world.row(RECEIPT)["subject"]
     snoozed = filed_into_clients(app, world, RECEIPT)
-    assert app.post("/api/snooze", {**snoozed, "preset": "tomorrow"}).status == 200
-    assert subject in listed(app, "__snoozed__")
-    assert app.post("/api/mute", filed_into_clients(app, world, CONFIRM)).status == 200
+    assert app.snooze(snoozed, preset="tomorrow").status == 200
+    assert [row["key"] for row in app.rows("snoozed")] == [snoozed["key"]]
+    assert app.command("mute", filed_into_clients(app, world, CONFIRM)).status == 200
     deleted_elsewhere(world, "Clients")
     assert "Clients" not in on_rail(app)
     assert world.where(RECEIPT)["db"] == world.where(CONFIRM)["db"] == []
-    assert subject not in listed(app, "__snoozed__")
+    assert app.rows("snoozed") == []

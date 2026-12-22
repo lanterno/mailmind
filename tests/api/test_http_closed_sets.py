@@ -1,6 +1,7 @@
 """The closed sets a request may name and the limits the page holds a person to: each declared once on the server, in the constant
-its use case checks against, and reaching the page from there (the OpenAPI document, mailmind/http/page_limits.py), so the page
-keeps no copy of its own.
+its use case checks against, and reaching the page from there (the OpenAPI document, mm-server's page_limits.rs), so the page
+keeps no copy of its own. The contract's own (a filing verb, a mark, a snooze's preset, an Inbox's tab) are
+test_http_request_bodies.py's.
 """
 
 import pytest
@@ -13,15 +14,8 @@ import route_tables
 
 
 @pytest.mark.parametrize("path, body", [
-    ("/api/snooze", {"key": 1, "folder": "INBOX", "preset": "someday"}),
-    ("/api/snooze", {"key": 1, "folder": "INBOX", "preset": ""}),
     ("/api/ai/draft-reply", {"key": 1, "tone": "sarcastic"}),
     ("/api/ai/rewrite", {"text": "hello", "op": "summarize"}),
-    ("/api/bulk/file", {"verb": "move", "rows": [{"key": 1, "folder": "INBOX"}]}),
-    ("/api/flag", {"key": 1, "folder": "INBOX", "flag": "deleted"}),
-    ("/api/command/file", {"verb": "move", "rows": [{"key": 1, "folder": "INBOX", "uid": 1}]}),
-    ("/api/command/flag", {"key": 1, "folder": "INBOX", "uid": 1, "flag": "deleted", "on": True}),
-    ("/api/command/snooze", {"copies": [{"key": 1, "folder": "INBOX", "uid": 1}], "preset": "someday"}),
     ("/api/rules", {"token": "news@loom.example.test", "verdict": "maybe"}),
     ("/api/cleanup/execute", {"from_addr": "news@loom.example.test", "block_scope": "everyone"}),
     ("/api/invite/rsvp", {"key": 1, "decision": "Accept"}),

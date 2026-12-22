@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 import problems
 from fakes import anthropic_api as fa
 from fixtures import world as w
+from stored import rows
 
 REFUSED = problems.read_only()
 RECEIPT = "ada-inbox-05-receipt.eml"
@@ -25,19 +26,9 @@ def read_only(app):
     app.restart()
 
 
-def rows(sql, *args):
-    import stored as store
-    c = store.conn()
-    try:
-        return [dict(r) for r in c.execute(sql, args)]
-    finally:
-        c.close()
-
-
 def inbox(app):
-    """Ada's Inbox as the page lists it: each copy, and whether it is read and starred."""
-    items = app.get(f"/api/messages?account={w.ADA}&folder=INBOX&limit=200").json["items"]
-    return sorted((m["key"], m["uid"], m["seen"], m["flagged"]) for m in items)
+    """Ada's Inbox as it is listed: each copy, and whether it is unread and starred."""
+    return sorted((m["key"], m["uid"], m["unread"], m["flagged"]) for m in app.folder(w.ADA))
 
 
 def new(**kw):
@@ -49,7 +40,8 @@ def given_up(app, world, name):
     """A star a full run queued while the server was away, then gave up on when the server refused it: the tray's
     Retry would ask the server again."""
     world.server.drop("SELECT", user=w.ADA)
-    assert app.post("/api/flag", {**world.copy(name), "flag": "flagged", "on": True}).json["status"] == "queued"
+    assert app.flag("flagged", world.copy(name)).status == 200
+    app.settle()                                                       # its try, which finds no server
     world.server.fail("UID STORE", user=w.ADA)
     app.work("commands")
     [stuck] = app.get("/api/pending").json["items"]
@@ -62,27 +54,22 @@ def test_each_change_to_mail_is_refused_and_none_waits(app, world):
     read_only(app)
     shown, queue = inbox(app), rows("SELECT id, state, attempts, next_attempt_at FROM mail_commands")
     since = world.mark()
-    for path, body in (("/api/archive", world.copy(RECEIPT)), ("/api/trash", world.copy(SCAM)),
-                       ("/api/junk", world.copy(NEWSLETTER)), ("/api/move", {**world.copy(CI), "to": "Archive"}),
-                       ("/api/thread/archive", world.copy(LUNCH)), ("/api/thread/trash", world.copy(LUNCH)),
-                       ("/api/thread/move", {**world.copy(LUNCH), "to": "Archive"}),
-                       ("/api/bulk/file", {"verb": "archive", "rows": [world.copy(RECEIPT)]}),
-                       ("/api/bulk/move", {"to": "Archive", "rows": [{**world.copy(CI), "whole": False}]}),
-                       ("/api/seen", {**world.copy(RECEIPT), "seen": True}),
-                       ("/api/flag", {**world.copy(RECEIPT), "flag": "flagged", "on": True}),
-                       ("/api/snooze", {**world.copy(RECEIPT), "until": AT_SIX}), ("/api/mute", world.copy(LUNCH)),
-                       ("/api/command/file", {"verb": "archive", "rows": [world.copy(RECEIPT)]}),
-                       ("/api/command/move", {"to": "Archive", "rows": [world.copy(CI)]}),
-                       ("/api/command/flag", {**world.copy(RECEIPT), "flag": "seen", "on": True}),
-                       ("/api/command/snooze", {"copies": [world.copy(RECEIPT)], "until": AT_SIX}),
-                       ("/api/pending/retry", {"id": stuck})):
-        r = app.post(path, body)
-        assert (r.status, r.json) == (409, REFUSED), path
+    receipt, lunch = world.copy(RECEIPT), world.whole(LUNCH)
+    for asked, r in (("archive", app.file("archive", receipt)), ("trash", app.file("trash", world.copy(SCAM))),
+                     ("junk", app.file("junk", world.copy(NEWSLETTER))), ("move", app.move("Archive", world.copy(CI))),
+                     ("archive a conversation", app.file("archive", lunch)),
+                     ("trash a conversation", app.file("trash", lunch)),
+                     ("move a conversation", app.move("Archive", lunch)),
+                     ("read", app.flag("seen", receipt)), ("star", app.flag("flagged", receipt)),
+                     ("read a conversation", app.flag("seen", lunch)),
+                     ("snooze", app.snooze(receipt, until=AT_SIX)), ("mute", app.command("mute", lunch)),
+                     ("retry", app.command("retry_change", id=stuck))):
+        assert (r.status, r.json) == (409, REFUSED), asked
     assert rows("SELECT id, state, attempts, next_attempt_at FROM mail_commands") == queue    # the given-up star alone
     assert rows("SELECT message_key FROM snoozes") == [] and rows("SELECT thread_id FROM muted") == []
     assert (app.get("/api/pending").json["waiting"], app.get("/api/pending").json["stuck"]) == (0, 1)
     assert inbox(app) == shown
-    assert app.post("/api/undo", {}).status == 404                     # nothing was done, so there is nothing to undo
+    assert app.undo().status == 404                                    # nothing was done, so there is nothing to undo
     assert world.writes(since) == []
 
 
@@ -190,43 +177,49 @@ def test_an_undo_that_would_reach_a_server_is_refused_and_waits_for_a_full_run(a
     lunch = world.row(LUNCH)
     world.deliver(w.ADA, "INBOX", w.variant(LUNCH, Message_ID="<mute-reply@example.test>",
                                             In_Reply_To=lunch["message_id"]))           # unread: the mute marks it read
-    assert app.post("/api/mute", world.copy(LUNCH)).json["ok"]
-    assert app.post("/api/archive", world.copy(RECEIPT)).status == 200
+    assert app.command("mute", world.copy(LUNCH)).status == 200
+    assert app.file("archive", world.copy(RECEIPT)).status == 200
     app.settle()
     app.work("commands")
     read_only(app)
     shown, where = inbox(app), world.where(RECEIPT)["server"]
     since = world.mark()
     for _ in range(2):                                             # the archive, still on top of the stack
-        r = app.post("/api/undo", {})
+        r = app.undo()
         assert (r.status, r.json) == (409, REFUSED)
     assert inbox(app) == shown and world.where(RECEIPT)["server"] == where
     assert rows("SELECT id FROM mail_commands WHERE applied=0") == []
     assert world.writes(since) == []
     full_run(app)
-    assert app.post("/api/undo", {}).json["ok"]                        # the archive goes back on a full run
+    assert app.undo().status == 200                                    # the archive goes back on a full run
     read_only(app)
-    r = app.post("/api/undo", {})
+    r = app.undo()
     assert (r.status, r.json) == (409, REFUSED)
     assert rows("SELECT thread_id FROM muted") == [{"thread_id": lunch["thread_id"]}]
     assert rows("SELECT id FROM mail_commands WHERE applied=0") == []
 
 
 def test_a_group_only_partly_undone_says_how_many_wait_for_a_full_run(app, world):
-    """A group whose snooze goes back here, and whose archive a full run applied would ask its server: the answer says
-    one went back and one waits for a full run, which an Undo here would only be refused again for (#61)."""
-    assert app.post("/api/archive", {**world.copy(RECEIPT), "undo_group": "ug-61"}).json["msg"] == "archived"
+    """Two messages archived as one by a full run, whose server was slow to take the first: that one an Undo would ask
+    the server for, and the other, left to the worker and never tried, goes back here. The answer says one went back and
+    one waits for a full run, which an Undo here would only be refused again for (#61)."""
+    world.server.hold("UID MOVE", user=w.ADA)
+    try:
+        assert app.file("archive", world.copy(RECEIPT), world.copy(NEWSLETTER)).json["count"] == 2
+        assert world.server.held()
+        app.clock.shift(timedelta(minutes=1))
+    finally:
+        world.server.let_go()
     app.settle()
-    snoozed = app.post("/api/snooze", {"copies": [world.copy(NEWSLETTER)], "preset": "tomorrow", "undo_group": "ug-61"})
-    assert snoozed.status == 200, snoozed.json
-    assert world.key(NEWSLETTER) not in [k for k, *_ in inbox(app)]
+    assert app.get("/api/pending").json["waiting"] == 1
     read_only(app)
+    assert world.key(NEWSLETTER) not in [k for k, *_ in inbox(app)]
     since = world.mark()
-    r = app.post("/api/undo", {})
+    r = app.undo()
     assert r.status == 200, r.json
-    assert (r.json["reversed"], r.json["failed"], r.json["waiting_for_full_run"]) == (1, 1, 1)
+    assert (r.json["count"], r.json["failed"], r.json["waiting_for_full_run"]) == (1, 1, 1)
     assert world.key(NEWSLETTER) in [k for k, *_ in inbox(app)] and world.writes(since) == []
-    again = app.post("/api/undo", {})
+    again = app.undo()
     assert (again.status, again.json) == (409, REFUSED)
 
 
@@ -235,7 +228,7 @@ def test_a_move_still_waiting_for_its_server_is_taken_back_here(app, world):
     read_only(app)
     assert world.key(RECEIPT) not in [k for k, *_ in inbox(app)]           # on its way out
     since = world.mark()
-    assert app.post("/api/undo", {}).json["ok"]
+    assert app.undo().status == 200
     assert world.key(RECEIPT) in [k for k, *_ in inbox(app)]
     assert app.get("/api/pending").json["waiting"] == 0
     assert world.writes(since) == []
@@ -258,7 +251,7 @@ def test_a_filter_asks_nothing_of_new_mail_now_or_on_a_full_run(app, world):
 def test_new_mail_in_a_muted_thread_is_marked_read_here_alone(app, world):
     """A thread a full run muted stays silent: what comes into it is marked read here, and its server hears nothing."""
     lunch = world.row(LUNCH)
-    assert app.post("/api/mute", world.copy(LUNCH)).json["ok"]
+    assert app.command("mute", world.copy(LUNCH)).status == 200
     app.work("commands")
     read_only(app)
     since = world.mark()
@@ -272,8 +265,8 @@ def test_new_mail_in_a_muted_thread_is_marked_read_here_alone(app, world):
 def test_snoozed_mail_wakes_unread_here_alone(app, world):
     """A snooze a full run made wakes as ever, unread, which marks it unread here alone: nothing waits for a full run."""
     receipt = world.pk(RECEIPT)
-    assert app.post("/api/seen", {**world.copy(RECEIPT), "seen": True}).status == 200
-    assert app.post("/api/snooze", {**world.copy(RECEIPT), "until": AT_SIX}).json["ok"]
+    assert app.flag("seen", world.copy(RECEIPT)).status == 200
+    assert app.snooze(world.copy(RECEIPT), until=AT_SIX).status == 200
     app.work("commands")
     read_only(app)
     app.clock.move_to(datetime(2026, 11, 2, 18, 0, 1, tzinfo=timezone.utc))

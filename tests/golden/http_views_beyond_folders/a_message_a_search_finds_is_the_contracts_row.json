@@ -1,0 +1,140 @@
+[
+ {
+  "note": "lunch, everywhere",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793095320,
+    "flagged": false,
+    "folder": "Sent",
+    "junk": false,
+    "key": 13,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Ada Park",
+    "sender_address": "ada@example.test",
+    "sent_to": [
+     {
+      "address": "lin@example.test",
+      "name": "Lin Mori"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "Re: Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "6d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793097600,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 2,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "12:30 is perfect. See you there.",
+    "subject": "Re: Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 1,
+    "uid": 2,
+    "unread": true,
+    "when": "6d ago",
+    "whole": false
+   },
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1793092440,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 1,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Hi Ada, Are you free for lunch on Thursday? The noodle place by the station reopened. Lin",
+    "subject": "Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "6d ago",
+    "whole": false
+   }
+  ]
+ },
+ {
+  "note": "the Feed",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "newsletters/marketing",
+    "count": 1,
+    "date": 1793170800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 3,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "The Weekly Loom",
+    "sender_address": "news@loom.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "This week: five new patterns",
+    "summary": "",
+    "thread": "rf:ada@example.test:744c453dcb89c684",
+    "thread_count": 1,
+    "uid": 3,
+    "unread": true,
+    "when": "5d ago",
+    "whole": false
+   }
+  ]
+ }
+]

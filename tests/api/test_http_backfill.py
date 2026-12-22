@@ -8,10 +8,10 @@ second and a half between, so each test leaves only the few it needs without one
 """
 import json
 from datetime import timedelta
-from urllib.parse import quote
 
 from fixtures import world as w
 import stored as store
+from stored import rows
 
 ARCHIVED = "ada-archive-01-old-thread.eml"       # "What about a log cabin layout?"
 SENT = "ada-sent-01-lunch-reply.eml"
@@ -19,28 +19,15 @@ CLIENTS = "bea-clients-01-harbor.eml"
 RECEIPT = "ada-inbox-05-receipt.eml"
 
 
-def rows(sql, *args):
-    c = store.conn()
-    try:
-        return [dict(r) for r in c.execute(sql, args)]
-    finally:
-        c.close()
-
-
 def only_these_without_a_body(app, world, *names):
     """Every other message in the world has its body text, as mail opened has, and these none, as mail a sync read cut
     off has: written while the server is stopped."""
     pks = json.dumps([world.pk(name) for name in names])
-    with app.stopped():
-        c = store.conn()
-        try:
-            c.execute("UPDATE messages SET body_text='' WHERE pk NOT IN (SELECT value FROM json_each(?))", (pks,))
-            c.execute("UPDATE messages SET body_text=NULL, body_fetched=0 WHERE pk IN (SELECT value FROM json_each(?))",
-                      (pks,))
-            c.execute("DELETE FROM bodies WHERE message_pk IN (SELECT value FROM json_each(?))", (pks,))
-            c.commit()
-        finally:
-            c.close()
+    with app.stopped(), store.write() as c:
+        c.execute("UPDATE messages SET body_text='' WHERE pk NOT IN (SELECT value FROM json_each(?))", (pks,))
+        c.execute("UPDATE messages SET body_text=NULL, body_fetched=0 WHERE pk IN (SELECT value FROM json_each(?))",
+                  (pks,))
+        c.execute("DELETE FROM bodies WHERE message_pk IN (SELECT value FROM json_each(?))", (pks,))
 
 
 def where(world, name):
@@ -59,8 +46,7 @@ def has_body(world, name):
 
 
 def found(app, words):
-    return [(r["account"], r["folder"], r["uid"])
-            for r in app.get(f"/api/search?scope=all&q={quote(words)}").json["items"]]
+    return [(r["account"], r["folder"], r["uid"]) for r in app.search(words)]
 
 
 def test_old_mail_has_its_body_fetched_so_search_finds_what_it_says(app, world):
@@ -147,7 +133,7 @@ def test_a_folder_another_client_deleted_is_forgotten_and_asked_for_no_more(app,
 def test_mail_on_its_way_out_is_left_alone(app, world):
     only_these_without_a_body(app, world, RECEIPT)
     world.server.drop("UID MOVE", user=w.ADA)              # the archive can't reach the server: it waits in the queue
-    assert app.post("/api/archive", world.copy(RECEIPT)).status == 200
+    assert app.file("archive", world.copy(RECEIPT)).status == 200
     app.settle()
     assert rows("SELECT pending_removal IS NOT NULL AS going FROM messages WHERE pk=?", world.pk(RECEIPT)) == [
         {"going": 1}]

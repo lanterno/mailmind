@@ -3,7 +3,8 @@ request. support/served.py builds the server a suite starts on it, with the toke
 
 It keeps the cookies the server sets, as a browser would, and sends them back: a webmail install's session among them.
 `sign_in` signs a person in through the install's provider (the suites' fake, fakes/oidc_server.py), as a browser
-does, and keeps that session's cookie and the CSRF token its page carries; `sign_out` ends it.
+does, and keeps that session's cookie and the CSRF token its page carries; `sign_out` ends it. What it asks of mail,
+the commands and the lists held as views, is `Contract`'s (contract.py).
 """
 import http.client
 import json
@@ -13,6 +14,7 @@ from urllib.parse import urlsplit
 
 import canaries
 import schema_document
+from contract import Contract
 
 CSRF = "test-csrf-token"
 CSRF_META = re.compile(r'<meta name="csrf" content="([^"]+)"')
@@ -32,7 +34,7 @@ class Response:
         return self.body
 
 
-class AppClient:
+class AppClient(Contract):
     def __init__(self, port):
         self.port = port
         self.origin = f"http://127.0.0.1:{port}"

@@ -52,7 +52,7 @@ def test_each_person_reads_only_their_own_inbox(webmail):
     assert subjects(bob, BOB) == ["For Bob alone"]
     # Neither's App knows the other's mailbox.
     assert [a["email"] for a in ada.get("/api/accounts").json["accounts"]] == [ADA]
-    assert ada.get("/api/messages?" + urlencode({"account": BOB, "folder": "INBOX"})).json.get("items", []) == []
+    assert ada.folder(BOB) == []
     # Each logged in with their own token, by the mechanism asked first, and it opened their own mailbox.
     assert {(mechanism, named, opened) for mechanism, named, opened in webmail.imap.token_logins} == {
         ("OAUTHBEARER", ADA, ADA), ("OAUTHBEARER", BOB, BOB)}

@@ -222,7 +222,7 @@ def test_a_reply_whose_folder_cant_be_read_again_is_still_the_messages(app, worl
 
 def test_a_reply_on_gmail_opens_though_all_mail_holds_it_too(app, world):
     """Gmail lists the draft in All Mail under the same Message-ID, read later than its copy in Drafts."""
-    app.get("/api/messages?" + urlencode({"account": w.CY, "folder": "[Gmail]/Drafts"}))
+    app.folder(w.CY, "[Gmail]/Drafts")
     original = world.key("cy-inbox-03-unrelated.eml")
     saved = save(app, {"account": w.CY, "mode": "reply", "original_key": original, "to": ["lin@example.test"],
                        "subject": "Re: that", "text": "Thursday suits me.", "idempotency_key": "box-gmail"})

@@ -72,16 +72,15 @@ def test_marking_senders_cleans_them_up_as_one_and_one_undo_takes_it_back(page, 
     expect(page.locator(".flood-bar")).to_have_count(0)
     until(page, lambda: not any(box == "INBOX" for _, box, *_ in world.where(NEWS)["server"]), "the sweep")
     # It failed here once on CI, with nothing to say why: whether z was taken, and what the undo answered, is said now.
-    undone = []
-    page.on("request", lambda r: undone.append("asked") if r.url.endswith("/undo") else None)
-    page.on("response", lambda r: undone.append(r.text()) if r.url.endswith("/undo") else None)
+    asked, answered = page.commands("undo"), []
+    page.on("response", lambda r: answered.append(r.text()) if r.url.endswith("/api/command") else None)
     page.keyboard.press("Escape")
     page.keyboard.press("z")
     for _ in range(100):
         if LOOM not in blocked(app):
             break
         page.wait_for_timeout(50)
-    assert LOOM not in blocked(app), f"one undo reverses the block: {undone}, {page.locator('#toast').text_content()!r}"
+    assert LOOM not in blocked(app), f"one undo reverses the block: {asked}, {answered}, {page.locator('#toast').text_content()!r}"
     until(page, lambda: any(box == "INBOX" for _, box, *_ in world.where(NEWS)["server"]), "one undo reverses the sweep")
     clean(page)
 
@@ -254,7 +253,7 @@ def test_the_sweep_button_counts_what_a_sweep_would_move_and_is_gone_when_nothin
     still says how much junk there is."""
     mod = drawer(page).locator(f'.acctmod[data-acct="{w.ADA}"]')
     expect(mod.get_by_role("button", name=re.compile(r"^Sweep \d+"))).to_have_text("Sweep 1")
-    app.post("/api/flag", {**world.copy("ada-inbox-04-ci.eml"), "flag": "flagged", "on": True})
+    assert app.flag("flagged", world.copy("ada-inbox-04-ci.eml")).status == 200
     mod = drawer(page).locator(f'.acctmod[data-acct="{w.ADA}"]')
     expect(mod).to_contain_text("3 junk")
     expect(mod.get_by_role("button", name=re.compile(r"^Sweep"))).to_have_count(0)

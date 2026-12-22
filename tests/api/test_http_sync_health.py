@@ -190,7 +190,7 @@ def test_a_connection_that_fails_outside_a_sync_shows_at_once_and_a_sync_that_wo
     s.frame()
     # A person files a message while Ada's server is away: the connection its try makes after the answer can't be.
     world.server.drop("LOGIN", user=w.ADA)
-    assert app.post("/api/archive", {**world.copy(ADAS), "mutation_id": "m-away"}).json["status"] == "accepted"
+    assert app.file("archive", world.copy(ADAS)).status == 200
     app.settle()
     assert status(app) == {**synced, "trying_again": True}
     assert status(app, w.BEA)["health"] == "ok" and "trying_again" not in status(app, w.BEA)
@@ -209,7 +209,7 @@ def test_a_connection_that_fails_outside_a_sync_shows_at_once_and_a_sync_that_wo
 def test_a_connection_that_fails_outside_a_sync_shows_three_minutes_on_as_a_sync_would(app, world):
     sync(app)
     world.server.drop("LOGIN", user=w.ADA)
-    assert app.post("/api/archive", {**world.copy(ADAS), "mutation_id": "m-away"}).json["status"] == "accepted"
+    assert app.file("archive", world.copy(ADAS)).status == 200
     app.settle()
     app.clock.shift(timedelta(seconds=THREE_MINUTES - 1))
     assert status(app)["trying_again"]
@@ -223,7 +223,7 @@ def test_a_refused_login_outside_a_sync_is_left_to_the_sync_to_say(app, world):
     sync(app)
     synced = status(app)
     world.server.fail("LOGIN", "NO [AUTHENTICATIONFAILED] invalid credentials", user=w.ADA)
-    assert app.post("/api/archive", {**world.copy(ADAS), "mutation_id": "m-refused"}).json["status"] == "accepted"
+    assert app.file("archive", world.copy(ADAS)).status == 200
     app.settle()
     assert status(app) == synced
 

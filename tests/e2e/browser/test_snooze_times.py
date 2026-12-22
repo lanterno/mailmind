@@ -26,7 +26,6 @@ def test_each_preset_says_when_it_wakes_and_picking_one_snoozes_until_then(page,
     menu.locator('button[data-preset="weekend"]').click()
     expect(page.locator("#toast")).to_have_text("Snoozed")
     saturday = int(datetime(2026, 11, 7, 8, 0, tzinfo=timezone.utc).timestamp())
-    snoozed = app.get(f"/api/messages?account={w.ADA}&folder=__snoozed__").json["items"]
-    assert [m["key"] for m in snoozed] == [copy["key"]]
+    assert [row["key"] for row in app.rows("snoozed", account=w.ADA)] == [copy["key"]]
     assert store.q("SELECT until FROM snoozes WHERE message_key=?", copy["key"]) == [{"until": saturday}]
     assert page.problems == [] and page.blocked == []

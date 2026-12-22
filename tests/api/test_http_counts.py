@@ -5,7 +5,6 @@ written from. A brief never calls the inbox quiet while mail in it needs you, an
 mail. A sender screened out at the gate, or blocked in Curate, leaves Needs you in every list as in the brief, their
 mail kept where it was as junk, until the rule goes."""
 import os
-from urllib.parse import quote
 
 from fixtures import world as w
 import stored as store
@@ -40,17 +39,16 @@ def assessed(world, name, importance, action="", category="info"):
 
 def a_store_of_every_kind(app, world):
     """Ada's Inbox with a message snoozed, a thread muted (two of its messages in the Inbox) and one on its way out."""
-    assert app.post("/api/snooze", {**world.copy(RECEIPT), "preset": "tomorrow"}).status == 200
-    assert app.post("/api/mute", world.copy(CONFIRM)).status == 200
+    assert app.snooze(world.copy(RECEIPT), preset="tomorrow").status == 200
+    assert app.command("mute", world.copy(CONFIRM)).status == 200
     world.server.drop("UID MOVE", user=w.ADA)              # the archive can't reach the server: it waits in the queue
-    assert app.post("/api/archive", world.copy(NEWSLETTER)).status == 200
+    assert app.file("archive", world.copy(NEWSLETTER)).status == 200
     app.settle()
 
 
-def listed(app, folder, account=w.ADA):
-    page = app.get(f"/api/messages?account={account}&folder={quote(folder)}&limit=500").json
-    assert not page.get("has_more")
-    return page
+def counted(rows):
+    """What a folder's badges say of the rows its list shows: how many, and how many unread."""
+    return len(rows), sum(row["unread"] for row in rows)
 
 
 def folder_counts(app, account=w.ADA):
@@ -61,10 +59,8 @@ def test_a_folders_unread_and_total_count_the_rows_its_list_shows(app, world):
     a_store_of_every_kind(app, world)
     shown = {f["name"]: f for f in folder_counts(app)["folders"]}
     for folder in ("INBOX", "Archive", "Drafts"):
-        page = listed(app, folder)
-        assert (shown[folder]["total"], shown[folder]["unseen"]) == (
-            page["total"], sum(1 for r in page["items"] if not r["seen"])), folder
-    inbox = {r["key"] for r in listed(app, "INBOX")["items"]}
+        assert (shown[folder]["total"], shown[folder]["unseen"]) == counted(app.folder(w.ADA, folder)), folder
+    inbox = {r["key"] for r in app.folder(w.ADA)}
     assert inbox.isdisjoint({world.key(RECEIPT), world.key(CONFIRM), world.key(LUNCH), world.key(NEWSLETTER)})
 
 
@@ -74,31 +70,29 @@ def test_a_folder_never_synced_keeps_the_servers_count_though_mailmind_filed_mai
         raw = f.read()
     for n in (1, 2):
         world.server.deliver(w.ADA, "Clients", raw.replace(b"Message-ID: <", b"Message-ID: <client%d." % n))
-    assert app.post("/api/move", {**world.copy(RECEIPT), "to": "Clients"}).status == 200
+    assert app.move("Clients", world.copy(RECEIPT)).status == 200
     app.settle()
     clients = next(f for f in folder_counts(app)["folders"] if f["name"] == "Clients")
     assert (clients["total"], clients["unseen"]) == (3, 3)       # the server's, not the one row MailMind keeps
     app.work("sync", w.ADA, "Clients")
-    page = listed(app, "Clients")
+    rows = app.folder(w.ADA, "Clients")
     clients = next(f for f in folder_counts(app)["folders"] if f["name"] == "Clients")
-    assert (clients["total"], clients["unseen"]) == (page["total"], sum(1 for r in page["items"] if not r["seen"])) == (3, 3)
+    assert (clients["total"], clients["unseen"]) == counted(rows) == (3, 3)
 
 
 def test_a_draft_mailmind_saves_is_never_counted_unread(app, world):
     assert app.post("/api/draft", {"account": w.ADA, "mode": "new", "to": ["Lin Mori <lin@example.test>"],
                                    "subject": "Fabric order (draft)", "text": "Hi Lin,\n\nThe linen came in."}).status == 200
     app.work("sync", w.ADA, "Drafts")
-    page = listed(app, "Drafts")
+    rows = app.folder(w.ADA, "Drafts")
     drafts = next(f for f in folder_counts(app)["folders"] if f["name"] == "Drafts")
-    assert "Fabric order (draft)" in [r["subject"] for r in page["items"]]
-    assert (drafts["total"], drafts["unseen"]) == (page["total"], 0)
-    assert all(r["seen"] for r in page["items"])
+    assert "Fabric order (draft)" in [r["subject"] for r in rows]
+    assert (drafts["total"], drafts["unseen"]) == counted(rows) == (len(rows), 0)
 
 
 def test_the_inboxs_views_count_the_rows_their_lists_show(app, world):
     a_store_of_every_kind(app, world)
-    thread = world.row(INVITE)["thread_id"]
-    assert app.post("/api/replylater", {"account": w.ADA, "thread_id": thread}).status == 200
+    assert app.command("reply_later", world.copy(INVITE), on=True).status == 200
     lunch = world.row(LUNCH)["thread_id"]
     ci = world.row(CI)["thread_id"]
     with_server_stopped(app, *[
@@ -106,9 +100,9 @@ def test_the_inboxs_views_count_the_rows_their_lists_show(app, world):
          "VALUES(?,?,?,'due',1793500000,1793500000,1793600000,'2026-11-01T00:00:00+00:00')", (w.ADA, t, kind))
         for t, kind in ((ci, "sent"), (lunch, "received"))])
     counts = folder_counts(app)
-    for view, name in (("snoozed", "__snoozed__"), ("muted", "__muted__"), ("waiting", "__waiting__"),
-                       ("replylater", "__replylater__")):
-        assert counts[view] == len(listed(app, name)["items"]), view
+    for count, kind in (("snoozed", "snoozed"), ("muted", "muted"), ("waiting", "waiting"),
+                        ("replylater", "reply_later")):
+        assert counts[count] == len(app.rows(kind, account=w.ADA)), kind
     assert (counts["snoozed"], counts["muted"], counts["replylater"]) == (1, 1, 1)
 
 
@@ -126,7 +120,7 @@ def test_what_needs_you_is_the_inboxs_and_the_brief_is_written_from_it(app, worl
     brief = app.get("/api/briefing").json
     assert brief["narrative"] != QUIET and brief.get("missing")
     # Filed, a message that needs you leaves the digest with it, wherever it is kept now.
-    assert app.post("/api/archive", world.copy(INVITE)).status == 200
+    assert app.file("archive", world.copy(INVITE)).status == 200
     app.settle()
     assert needs_you(app.get("/api/digest").json) == [world.key(CONFIRM)]
 
@@ -139,7 +133,7 @@ def test_mail_that_needs_you_at_the_lowest_importance_is_never_called_quiet(app,
     with_server_stopped(app, assessed(world, CONFIRM, 1, action="Confirm the table for four"), read_rest)
     assert needs_you(app.get("/api/digest").json) == [world.key(CONFIRM)]
     assert app.get("/api/briefing").json["narrative"] != QUIET
-    assert app.post("/api/mute", world.copy(CONFIRM)).status == 200
+    assert app.command("mute", world.copy(CONFIRM)).status == 200
     assert needs_you(app.get("/api/digest").json) == []
     assert app.get("/api/briefing").json["narrative"] == QUIET
 
@@ -153,15 +147,11 @@ def what_needs_you_everywhere(app):
     must agree on: her Inbox, the Inboxes, the Inboxes as conversations, and a search of her Inbox."""
     digest = app.get("/api/digest").json
     brief = needs_you(digest)
-    ada = sorted(r["key"] for r in listed(app, "INBOX")["items"] if r["needs_you"])
+    ada = sorted(r["key"] for r in app.folder(w.ADA) if r["needs_you"])
     assert ada == sorted(it["key"] for it in digest["items"] if it["needs_you"] and it["account"] == w.ADA) == brief
-    inboxes = app.get("/api/inboxes?limit=500").json
-    assert not inboxes["has_more"]
-    assert sorted(r["key"] for r in inboxes["items"] if r["needs_you"]) == brief
-    talks = app.get("/api/inboxes?group=thread&limit=500").json["items"]
-    assert {r["key"] for r in talks if r["needs_you"]} <= set(brief)
-    found = app.get(f"/api/search?scope=all&account={w.ADA}&q=in:INBOX").json["items"]
-    assert sorted(r["key"] for r in found if r["needs_you"]) == brief
+    assert sorted(r["key"] for r in app.rows("inboxes") if r["needs_you"]) == brief
+    assert {r["key"] for r in app.rows("inboxes", grouped=True) if r["needs_you"]} <= set(brief)
+    assert sorted(r["key"] for r in app.search("in:INBOX", account=w.ADA) if r["needs_you"]) == brief
     return brief
 
 
@@ -179,8 +169,8 @@ def test_a_sender_screened_out_leaves_needs_you_in_every_list_as_in_the_brief_an
     assert app.post("/api/rules", {"token": "hello@cafe.example.test", "verdict": "block"}).status == 200
     # Left where it was, read as blocked as their next message will be: out of Needs you and the brief, and the gate.
     assert what_needs_you_everywhere(app) == sorted(set(before) - {cafe})
-    row = next(r for r in listed(app, "INBOX")["items"] if r["key"] == cafe)
-    assert (row["is_junk"], row["bucket"], row["action"]) == (True, "blocked", "Book the table")
+    row = next(r for r in app.folder(w.ADA) if r["key"] == cafe)
+    assert (row["junk"], row["bucket"], row["action"]) == (True, "blocked", "Book the table")
     assert "hello@cafe.example.test" not in gate(app)
     # The rule taken back in Curate, what the AI said of it needs you again.
     assert app.post("/api/rules", {"token": "hello@cafe.example.test", "verdict": "remove"}).status == 200

@@ -158,7 +158,7 @@ def test_ai_off_says_so(page, app, world):
 
 def test_a_renumber_leaves_a_tasks_link(page, app, world, ai):
     marked = []
-    page.pw.on("response", lambda r: marked.append(r.status) if r.url.endswith("/api/command/flag") else None)
+    page.pw.on("response", lambda r: marked.append(r.status) if r.url.endswith("/api/command") else None)
     found(ai, tasks=[{"title": TITLE, "due": ""}])
     opening_the_message(page, world)
     page.locator('[data-ca="extract"]').click()
@@ -172,6 +172,7 @@ def test_a_renumber_leaves_a_tasks_link(page, app, world, ai):
             break
         page.wait_for_timeout(50)
     assert marked == [200], marked
+    app.settle()
     world.server.renumber(w.ADA, "INBOX")
     app.work("sync", w.ADA, "INBOX")
     page.reload()

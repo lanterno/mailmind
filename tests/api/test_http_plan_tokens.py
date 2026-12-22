@@ -1,8 +1,8 @@
 """What a confirm can't be talked into: a bulk command's plan (POST /api/ai/do-plan, then /api/ai/do-confirm) and a cleanup's
 token (GET /api/cleanup/sender, then POST /api/cleanup/execute), sent twice at once, or kept across a restart of the server.
 
-A plan is carried out once: of confirms that arrive together, one takes it and each other hears it has gone (the 410). No
-plan is durable, so a restart ends every one. A cleanup's token is signed with a secret each run draws afresh, so one from
+A plan is carried out once, as the change its verb says on each message its preview counted: of confirms that arrive
+together, one takes it and each other hears it has gone (the 410). No plan is durable, so a restart ends every one. A cleanup's token is signed with a secret each run draws afresh, so one from
 before a restart sends nothing, and its unsubscribe goes out once however many confirms carry the token.
 
 core/crates/mm-assistant/tests/answers.rs holds a plan taken once and its ten minutes, core/crates/mm-curation/tests/cleanup.rs
@@ -12,7 +12,10 @@ mail, the one way out a served app can take in a test, so that what it sent can 
 import threading
 from urllib.parse import urlencode
 
+import pytest
+
 import stored
+from contract import keys
 from fakes import anthropic_api as fa
 from fixtures import world as w
 
@@ -23,8 +26,8 @@ NEWSLETTER = "ada-inbox-03-newsletter.eml"
 TOGETHER = 4
 
 
-def preview(app, ai, verb="archive", flt=FROM_LIN):
-    ai.queue(fa.answer({"intent": "act", "verb": verb, "filter": flt}))
+def preview(app, ai, verb="archive", flt=FROM_LIN, **more):
+    ai.queue(fa.answer({"intent": "act", "verb": verb, "filter": flt, **more}))
     answer = app.post("/api/ai/do-plan", {"cmd": f"{verb} that"}).json
     assert answer["intent"] == "act" and answer["count"] > 0, answer
     return answer
@@ -87,6 +90,60 @@ def test_a_plan_confirmed_is_gone_for_good(app, world, ai):
     app.settle()
     app.work("commands")
     assert world.writes(since) == []
+
+
+@pytest.mark.parametrize("verb, gone, mark", [
+    ("archive", 1, None), ("snooze", 1, None), ("star", 0, "\\Flagged"), ("read", 0, "\\Seen")])
+def test_a_message_filed_since_the_preview_has_gone_but_for_a_mark_which_follows_it(app, world, ai, verb, gone, mark):
+    """The plan names the copies its preview counted. One on its way out by then is the other command's to carry: it is
+    told as gone, once, and leaves its inbox once. A mark is set on it where it goes."""
+    plan = preview(app, ai, verb)
+    world.server.hold("UID MOVE", user=w.ADA)
+    since = world.mark()
+    archived = app.file("archive", world.copy(LUNCH_END)).json["undo_group"]    # accepted, and its server still at it
+    done = app.post("/api/ai/do-confirm", {"plan": plan["plan"]}).json
+    assert (done["count"], done["gone"]) == (plan["count"] - gone, gone) and "failed" not in done
+    world.server.let_go()
+    app.settle()
+    app.work("commands")
+    assert len(moves(world, since)) == (plan["count"] if verb == "archive" else 1)
+    [(_, box, _, flags)] = world.where(LUNCH_END)["server"]
+    assert box == "Archive" and (mark is None or mark in flags)
+    assert app.undo(archived).status == 200
+    assert world.key(LUNCH_END) in keys(app.folder(w.ADA)), "back in the Inbox, not hidden with those the plan snoozed"
+
+
+def test_a_plan_whose_mail_has_all_gone_says_so_and_changes_nothing(app, world, ai):
+    plan = preview(app, ai)
+    assert app.file("trash", *app.search(FROM_LIN)).status == 200
+    app.settle()
+    since = world.mark()
+    done = app.post("/api/ai/do-confirm", {"plan": plan["plan"]})
+    assert (done.status, done.json["count"], done.json["gone"], done.json["undo_group"]) == (200, 0, plan["count"], None)
+    app.settle()
+    assert world.writes(since) == []
+
+
+@pytest.mark.parametrize("verb, change, undone", [
+    ("archive", 'UID MOVE {} "Archive"', True), ("trash", 'UID MOVE {} "Trash"', True),
+    ("junk", 'UID MOVE {} "Junk"', True), ("read", r"UID STORE {} +FLAGS (\Seen)", False),
+    ("unread", r"UID STORE {} -FLAGS (\Seen)", False), ("star", r"UID STORE {} +FLAGS (\Flagged)", False)])
+def test_a_plan_does_to_each_message_what_its_verb_says(app, world, ai, verb, change, undone):
+    plan, since = preview(app, ai, verb), world.mark()
+    uids = [row["uid"] for row in app.search(FROM_LIN)]
+    done = app.post("/api/ai/do-confirm", {"plan": plan["plan"]}).json
+    app.settle()
+    assert sorted(world.writes(since)) == sorted(f"{w.ADA} [INBOX] {change.format(uid)}" for uid in uids)
+    assert (done["count"], done["gone"], done["undo_group"] is not None) == (plan["count"], 0, undone)
+
+
+@pytest.mark.parametrize("preset, wakes", [
+    ("tomorrow", "wakes tomorrow 8:00 AM"), ("weekend", "wakes Sat 8:00 AM"), ("next_week", "wakes Nov 9")])
+def test_a_plan_that_snoozes_waits_until_its_preset_and_one_undo_takes_it_back(app, ai, preset, wakes):
+    plan = preview(app, ai, "snooze", snooze_preset=preset)
+    done = app.post("/api/ai/do-confirm", {"plan": plan["plan"]}).json
+    assert [row["when"] for row in app.rows("snoozed")] == [wakes] * plan["count"] and done["count"] == plan["count"]
+    assert app.undo(done["undo_group"]).status == 200 and app.rows("snoozed") == []
 
 
 def test_a_restart_ends_every_plan(app, world, ai):

@@ -68,7 +68,7 @@
     "limit_micros": 15000000,
     "reserved_micros": 0,
     "since_interactive": 30.0,
-    "since_seen": 0.0,
+    "since_seen": 30.0,
     "spent_today_micros": 0
    },
    "ok": true
@@ -166,7 +166,7 @@
     "limit_micros": 15000000,
     "reserved_micros": 0,
     "since_interactive": 123.5,
-    "since_seen": 0.0,
+    "since_seen": 123.5,
     "spent_today_micros": 0
    },
    "ok": true

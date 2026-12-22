@@ -258,7 +258,7 @@ def test_a_reply_saved_once_goes_out_after_its_originals_row_went(page, app, wor
     expect(page.locator("#cmpSaved")).to_contain_text("Saved")
     # Filed from another tab: its row follows the copy to the Archive once the server holds the move. Then another
     # client deletes it there, and once a reconcile finds it gone no folder stored has a copy.
-    assert app.post("/api/archive", world.copy(LUNCH[1])).status == 200
+    assert app.file("archive", world.copy(LUNCH[1])).status == 200
     app.settle()                                           # its try, after the answer
     [filed] = world.where(LUNCH[1])["db"]
     assert filed["folder"] == "Archive"
@@ -497,20 +497,14 @@ def test_a_draft_replaced_or_discarded_leaves_the_list_at_once(page, world):
     clean(page)
 
 
-def lists_opened(page):
-    """The lists the page opens from now on. What the server files, it stores before it says so, so a list on screen hears
-    it from its view and none is opened again (#90)."""
-    asked = []
-    page.pw.on("request", lambda req: asked.append(req.post_data) if req.url.endswith("/api/view/open") else None)
-    return asked
-
-
+# What the server files, it stores before it says so, so a list on screen hears it from its view and none is opened
+# again.
 def test_a_draft_saved_while_drafts_is_on_screen_shows_there_with_nothing_opened_again(page, app, world):
     open_folder(page, w.ADA, "Drafts")
     rows = page.locator("#rows")
     expect(rows).to_contain_text("Notes for the review")
     app.settle()
-    lists = lists_opened(page)
+    lists = page.views("open")
     writing(page, LIN, "Thread colours", "Which blue did you mean?")
     page.keyboard.press("Escape")                         # closing saves it on the server
     expect(rows).to_contain_text("Thread colours")
@@ -531,7 +525,7 @@ def test_a_message_sent_while_sent_is_on_screen_shows_there_once_it_goes(page, a
     rows = page.locator("#rows")
     expect(page.locator("#rows .row").first).to_be_visible()
     app.settle()
-    lists = lists_opened(page)
+    lists = page.views("open")
     writing(page, LIN, "Fabric order", "Two metres of the blue.")
     send_button(page).click()
     due(app, page)

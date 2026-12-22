@@ -22,16 +22,16 @@ def rename(world, who, old, new, special=None):
 
 def test_a_trash_goes_to_the_folder_list_marks_trash_and_its_undo_brings_it_back(app, world):
     rename(world, w.ADA, "Trash", "Deleted Messages")
-    assert app.post("/api/trash", {**world.copy(LUNCH)}).json["ok"]
+    assert app.file("trash", world.copy(LUNCH)).status == 200
     app.settle()
     assert server_boxes(world, LUNCH) == [(w.ADA, "Deleted Messages")]
-    assert app.post("/api/undo", {}).json["ok"]
+    assert app.undo().status == 200
     assert server_boxes(world, LUNCH) == [(w.ADA, "INBOX")]
 
 
 def test_with_no_folder_marked_trash_one_whose_name_says_so_is_found(app, world):
     rename(world, w.ADA, "Trash", "Deleted Messages", special="")
-    assert app.post("/api/trash", {**world.copy(LUNCH)}).json["ok"]
+    assert app.file("trash", world.copy(LUNCH)).status == 200
     app.settle()
     assert server_boxes(world, LUNCH) == [(w.ADA, "Deleted Messages")]
 
@@ -39,10 +39,10 @@ def test_with_no_folder_marked_trash_one_whose_name_says_so_is_found(app, world)
 def test_a_localised_gmails_trash_is_found(app, world):
     rename(world, w.CY, "[Gmail]/Trash", "[Google Mail]/Papierkorb")
     name = "cy-inbox-03-unrelated.eml"
-    assert app.post("/api/trash", {**world.copy(name)}).json["ok"]
+    assert app.file("trash", world.copy(name)).status == 200
     app.settle()
     assert (w.CY, "[Google Mail]/Papierkorb") in server_boxes(world, name)
-    assert app.post("/api/undo", {}).json["ok"]
+    assert app.undo().status == 200
     assert (w.CY, "[Google Mail]/Papierkorb") not in server_boxes(world, name)
 
 
@@ -60,11 +60,11 @@ def test_a_sweeps_undo_brings_its_mail_back_from_the_trash_the_server_lists(app,
     rename(world, w.ADA, "Trash", "Deleted Messages")
     for name in JUNK:
         world.server_flags(name, "\\Seen")
-    swept = app.post("/api/sweep", {"account": w.ADA, "undo_group": "ug-sweep-found"}).json
-    assert (swept["undo_group"], swept["results"][0]["moved"]) == ("ug-sweep-found", 3)
+    swept = app.post("/api/sweep", {"account": w.ADA}).json
+    assert (bool(swept["undo_group"]), swept["results"][0]["moved"]) == (True, 3)
     for name in JUNK:
         assert [box for _, box, *_ in world.where(name)["server"]] == ["Deleted Messages"], name
-    undone = app.post("/api/undo", {}).json
-    assert (undone["ok"], undone["reversed"], undone["failed"]) == (True, 3, 0)
+    undone = app.undo(swept["undo_group"]).json
+    assert (undone["count"], undone["failed"]) == (3, 0)
     for name in JUNK:
         assert [box for _, box, *_ in world.where(name)["server"]] == ["INBOX"], name

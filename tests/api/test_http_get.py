@@ -1,4 +1,5 @@
-"""Every GET route, answered over the fictional world with the clock frozen at conftest.NOW.
+"""Every GET route, and each list of mail and search, answered over the fictional world with the clock frozen at
+conftest.NOW.
 
 Each test records what the app answered (status, the headers a browser acts on, the JSON body)
 into its golden file under tests/golden/http_get/. A change in any answer fails the test until
@@ -8,7 +9,7 @@ behaviour change.
 AI is off here: there is no key, so nothing reaches the fake Claude API. The AI routes with a key
 are in test_http_ai.py.
 """
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 import pytest
 
@@ -60,7 +61,7 @@ def test_guards_refuse_foreign_hosts_and_cross_site_reads(app, golden):
     fetch(app, golden, "/api/accounts", "GET /api/accounts via localhost",
           headers={"Host": f"localhost:{app.port}"})
     fetch(app, golden, "/api/no-such-route")
-    fetch(app, golden, "/api/messages?account=ada@example.test&limit=lots")     # a bad int: 400
+    fetch(app, golden, "/api/audit?limit=lots")                 # a bad int: 400
 
 
 # ── accounts, settings and the stores beside the database ───────────────────
@@ -115,15 +116,17 @@ def test_folders(app, golden):
 
 
 def test_message_lists(app, golden):
-    fetch(app, golden, f"/api/messages?account={w.ADA}")
-    fetch(app, golden, f"/api/messages?account={w.ADA}&group=thread")
-    fetch(app, golden, f"/api/messages?account={w.ADA}&offset=2&limit=3")
-    fetch(app, golden, f"/api/messages?account={w.ADA}&folder=Drafts")
-    fetch(app, golden, f"/api/messages?account={w.ADA}&folder=Trash")
-    fetch(app, golden, f"/api/messages?account={w.BEA}&folder=Folders/Clients")
-    fetch(app, golden, f"/api/messages?account={w.CY}&group=thread")
-    fetch(app, golden, f"/api/messages?account={w.CY}&folder=[Gmail]/Sent Mail".replace(" ", "%20"))
-    fetch(app, golden, f"/api/messages?account={w.ADA}&folder=Nowhere")
+    """The rows of each kind of folder, and one opening whole, of a folder that isn't there."""
+    nowhere = app.open("folder", account=w.ADA, folder="Nowhere")
+    del nowhere.json["view"]                                    # counted from a number each run draws
+    golden.record("a folder that isn't there, opened", nowhere)
+    for account, folder in ((w.ADA, "INBOX"), (w.ADA, "Drafts"), (w.ADA, "Trash"), (w.BEA, "Folders/Clients"),
+                            (w.CY, "[Gmail]/Sent Mail")):
+        golden.note(f"{account} {folder}", app.folder(account, folder))
+    for account in (w.ADA, w.CY):
+        golden.note(f"{account} INBOX, a row a conversation", app.folder(account, grouped=True))
+    golden.note("every account's Inbox", app.rows("inboxes"))
+    golden.note("every account's Inbox, a row a conversation", app.rows("inboxes", grouped=True))
 
 
 def test_threads(app, golden, world):
@@ -197,11 +200,13 @@ SEARCHES = (
 
 @pytest.mark.parametrize("scope", ["all", "account"])
 def test_search(app, golden, scope):
-    fetch(app, golden, "/api/search?q=")
+    """What each query finds and in which order, one row whole, and nothing where nothing is typed."""
+    held_to = {"account": w.ADA} if scope == "account" else {}
+    assert app.search("", **held_to) == app.search("  ", **held_to) == []
+    golden.note("a row, whole", app.search("subject:\"planning de novembre\"", **held_to))
     for q in SEARCHES:
-        fetch(app, golden, f"/api/search?scope={scope}&account={w.ADA}&q={quote(q)}", f"search {scope}: {q}")
-    fetch(app, golden, "/api/search?scope=all&q=lunch&limit=1&offset=1")
-    fetch(app, golden, "/api/search?scope=all&q=is:unread&limit=0&offset=-5")
+        golden.note(f"search {scope}: {q}", [f"{row['account']} {row['folder']} {row['uid']}: {row['subject']}"
+                                             for row in app.search(q, **held_to)])
 
 
 # ── one message: body and attachments ───────────────────────────────────────

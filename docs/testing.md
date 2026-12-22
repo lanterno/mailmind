@@ -10,54 +10,61 @@ them in one. `just test -k perimeter` picks by file or test name, so `-k` also p
 `just test -k test_a_swallowed_refusal_is_still_recorded`. For a few tests one process is quicker, as the workers take a
 few seconds to start. `just core-verify` runs the Rust core's own tests (`cargo test --workspace`, after the format
 and the lints), which hold each rule and each adapter on its own, a file a subject under `core/crates/<crate>/tests/`.
-These are the first to run for a change in what they cover, with the tests each holds:
+These are the first to run for a change in what they cover:
 
 ```bash
 cd core
-cargo test -p mm-curation --test classifier        # classifier behaviour (20)
-cargo test -p mm-content --test sanitize           # HTML sanitizer: each output read back as a browser reads it, held to the allowlist (39)
-cargo test -p mm-content --test css                # CSS sanitizer (23)
-cargo test -p mm-curation --test expiry            # expiry rules, one account's pass, the background round, a shelf life set and its preview (45)
-cargo test -p mm-calendar --test agenda            # Today & next invites, a repeating event's next time, cancellations (37)
-cargo test -p mm-calendar --test invite_text       # what an invite's text comes to: who an RSVP goes to, its dates, what's left of a broken one (44)
-cargo test -p mm-calendar --test reader_contract   # the reader of invites: never panics, a zone is the database's, bounded (26)
-cargo test -p mm-compose --test resume             # reopening a saved draft: split, files, Bcc, threading, over a file of recorded drafts (2)
-cargo test -p mm-compose --test sending            # a send's rules and a draft's: the outbox row, its tries, the time a send is asked to go at (14)
-cargo test -p mm-content --test frame              # a mail body's own document, and an image's or a PDF's preview (8)
-cargo test -p mm-content --features pdf --test pdf # what a PDF is, the size a page is drawn at, its first pages drawn (8)
-cargo test -p mm-server --test pdf_pages           # the child that draws a PDF: its answer, and a PDF past its memory ending it (5)
-cargo test -p mm-server --lib confined             # the child confined, on Linux or a Mac: it still draws, and a file, the network, a program or another process is out of its reach (8, 7 on a Mac)
-cargo test -p mm-content --test sanitize_mutations  # the sanitizer's mutation cases, and its output a fixed point over 20,000 seeded inputs (11)
-cargo test -p mm-server --test imap_wire           # every session call against a recorder of the bytes, with hostile names and terms (5)
-cargo test -p mm-server --test stopping            # what a SIGINT and a SIGTERM leave of mailmind-server (2, and 1 known bug)
-cargo test -p mm-store --test maintenance          # db compact and db rethread (6)
-cargo test -p mm-server --test perimeter           # the perimeter's checks, each on its own (11)
-cargo test -p mm-server --test events              # what a tab's stream sends, and how one that reconnects resumes (6)
-cargo test -p mm-store --test export_archive       # the mail as an archive of .eml or mbox files, gone with its download (7)
+cargo test -p mm-app                               # the contract every shell lists and changes mail through: a view's batches, a command as it crosses
+cargo test -p mm-server --test commands            # each command carried out: what it takes of a row, what it answers, and its Undo
+cargo test -p mm-mailbox --test command_queue      # the change queue at an account's gate: whose turn it is, a try that fails or panics, a server gone silent
+cargo test -p mm-curation --test classifier        # classifier behaviour
+cargo test -p mm-content --test sanitize           # HTML sanitizer: each output read back as a browser reads it, held to the allowlist
+cargo test -p mm-content --test css                # CSS sanitizer
+cargo test -p mm-curation --test expiry            # expiry rules, one account's pass, the background round, a shelf life set and its preview
+cargo test -p mm-calendar --test agenda            # Today & next invites, a repeating event's next time, cancellations
+cargo test -p mm-calendar --test invite_text       # what an invite's text comes to: who an RSVP goes to, its dates, what's left of a broken one
+cargo test -p mm-calendar --test reader_contract   # the reader of invites: never panics, a zone is the database's, bounded
+cargo test -p mm-compose --test resume             # reopening a saved draft: split, files, Bcc, threading, over a file of recorded drafts
+cargo test -p mm-compose --test sending            # a send's rules and a draft's: the outbox row, its tries, the time a send is asked to go at
+cargo test -p mm-content --test frame              # a mail body's own document, and an image's or a PDF's preview
+cargo test -p mm-content --features pdf --test pdf # what a PDF is, the size a page is drawn at, its first pages drawn
+cargo test -p mm-server --test pdf_pages           # the child that draws a PDF: its answer, and a PDF past its memory ending it
+cargo test -p mm-server --lib confined             # the child confined, on Linux or a Mac: it still draws, and a file, the network, a program or another process is out of its reach
+cargo test -p mm-content --test sanitize_mutations  # the sanitizer's mutation cases, and its output a fixed point over 20,000 seeded inputs
+cargo test -p mm-server --test imap_wire           # every session call against a recorder of the bytes, with hostile names and terms
+cargo test -p mm-server --test stopping            # what a SIGINT and a SIGTERM leave of mailmind-server
+cargo test -p mm-store --test maintenance          # db compact and db rethread
+cargo test -p mm-server --test perimeter           # the perimeter's checks, each on its own
+cargo test -p mm-server --test events              # what a tab's stream sends, and how one that reconnects resumes
+cargo test -p mm-store --test export_archive       # the mail as an archive of .eml or mbox files, gone with its download
 ```
 
 ```bash
-uv run pytest tests/api/test_http_malformed_input.py       # a request that won't read gets the 400, never the 500: the cases, and two walks of every POST route (184)
-uv run pytest tests/api/test_http_perimeter_matrix.py      # every route against each way a request can be wrong: refused by the perimeter, and nothing written (9)
-uv run pytest tests/api/test_http_post_guards.py           # what every POST must get past before a route runs (7)
-uv run pytest tests/api/test_http_events.py                # the live event stream over a raw socket: what a listener receives, and how it ends (17)
-uv run pytest tests/api/test_http_send.py                  # a send end to end: the outbox, the bytes over SMTP, the Sent copy, the draft cleaned up (20)
-uv run pytest tests/api/test_http_export.py                # the archive as it downloads (3)
-uv run pytest tests/api/test_http_declared_fields.py        # every field the schema document says a POST takes is read as the kind it says (1 walk, 276 fields)
-uv run pytest tests/api/test_http_filed_copies.py          # a draft saved, a message sent and one put back are in their list as it hears of them, with no sync, and what is written stands for nothing a person answers, put aside or said (24)
-uv run pytest tests/api/test_http_declared_kinds.py         # every field inside a POST's field, every list's items and every query parameter is read as the kind the schema document says (4)
-uv run pytest tests/api/test_http_asked_names.py            # every name a route reads of a body or a query string is one the schema document declares, each name it declares inside a field and each query parameter it declares is read (3)
-uv run pytest tests/api/test_http_error_scrubbing.py        # every route with a secret planted in what fails: no answer and no log line shows it (22)
-uv run pytest tests/api/test_http_imap_wire.py              # no line break or NUL reaches an IMAP server, from the routes in (25)
-uv run pytest tests/api/test_http_tls_pin.py                # no login to a server whose certificate isn't the pinned one, IMAP and SMTP (11)
-uv run pytest tests/api/test_http_mail_frame.py tests/api/test_http_attachment_preview.py   # the frame's document, the preview's refusals and a PDF's pages (107)
-uv run pytest tests/api/test_http_bcc_absence.py            # a Bcc in the envelope and in no header anyone else sees (14)
-uv run pytest tests/api/test_http_plan_tokens.py            # a plan's token spent once under four confirms, and void after a restart (8)
-uv run pytest tests/api/test_http_queue_walk.py             # seeded random walks over the change queue and Undo, held to docs/writes-and-undo.md (12, and 5 known bugs)
-uv run pytest tests/api/test_http_stalled_account.py        # an account whose server never answers delays no other's clicks and syncs (1, and 1 known bug)
-uv run pytest tests/security/test_guard.py                 # the tripwire: what it refuses and what a test may still do (40)
-uv run pytest --browser tests/e2e/browser/test_mail_frame.py   # a mail body in its frame, under its own policy, with the sanitizer and without (35)
-uv run pytest --browser tests/e2e/browser/test_sanitize_in_browsers.py   # the sanitizer's output as Chromium, Firefox and WebKit each parse it and parse it again: 4,000 seeded inputs (19)
+uv run pytest tests/api/test_http_views.py tests/api/test_http_views_beyond_folders.py   # each kind of list held as a view: what it holds, what it sends as it scrolls and as mail changes
+uv run pytest tests/api/test_http_commands.py              # a change to mail asked over HTTP: on the mail server, in the lists, and refused
+uv run pytest tests/api/test_http_malformed_input.py       # a request that won't read gets the 400, never the 500: the cases, and two walks of every POST route
+uv run pytest tests/api/test_http_perimeter_matrix.py      # every route against each way a request can be wrong: refused by the perimeter, and nothing written
+uv run pytest tests/api/test_http_post_guards.py           # what every POST must get past before a route runs
+uv run pytest tests/api/test_http_events.py                # the live event stream over a raw socket: what a listener receives, and how it ends
+uv run pytest tests/api/test_http_send.py                  # a send end to end: the outbox, the bytes over SMTP, the Sent copy, the draft cleaned up
+uv run pytest tests/api/test_http_export.py                # the archive as it downloads
+uv run pytest tests/api/test_http_declared_fields.py        # every field the schema document says a POST takes is read as the kind it says
+uv run pytest tests/api/test_http_filed_copies.py          # a draft saved, a message sent and one put back are in their list as it hears of them, with no sync, and what is written stands for nothing a person answers, put aside or said
+uv run pytest tests/api/test_http_declared_kinds.py         # every field inside a POST's field, every list's items and every query parameter is read as the kind the schema document says
+uv run pytest tests/api/test_http_asked_names.py            # every name a route reads of a body or a query string is one the schema document declares, each name it declares inside a field and each query parameter it declares is read
+uv run pytest tests/api/test_http_error_scrubbing.py        # every route with a secret planted in what fails: no answer and no log line shows it
+uv run pytest tests/api/test_http_imap_wire.py              # no line break or NUL reaches an IMAP server, from the routes in
+uv run pytest tests/api/test_http_tls_pin.py                # no login to a server whose certificate isn't the pinned one, IMAP and SMTP
+uv run pytest tests/api/test_http_mail_frame.py tests/api/test_http_attachment_preview.py   # the frame's document, the preview's refusals and a PDF's pages
+uv run pytest tests/api/test_http_bcc_absence.py            # a Bcc in the envelope and in no header anyone else sees
+uv run pytest tests/api/test_http_plan_tokens.py            # a plan's token spent once under four confirms, and void after a restart
+uv run pytest tests/api/test_http_queue_walk.py             # seeded random walks over the change queue and Undo, held to docs/writes-and-undo.md
+uv run pytest tests/api/test_http_change_order.py           # a message's changes reach its server in the order they were asked, a mark follows its message, and a silent server is left alone a minute
+uv run pytest tests/api/test_http_presence.py               # who counts as being here, for replies written ahead: what a person does, never a window left open
+uv run pytest tests/api/test_http_stalled_account.py        # an account whose server never answers delays no other's clicks and syncs
+uv run pytest tests/security/test_guard.py                 # the tripwire: what it refuses and what a test may still do
+uv run pytest --browser tests/e2e/browser/test_mail_frame.py   # a mail body in its frame, under its own policy, with the sanitizer and without
+uv run pytest --browser tests/e2e/browser/test_sanitize_in_browsers.py   # the sanitizer's output as Chromium, Firefox and WebKit each parse it and parse it again: 4,000 seeded inputs
 just test-engines                                                        # the same, installing Firefox and WebKit first: an engine not installed is skipped
 ```
 
@@ -261,13 +268,14 @@ it. Each JSON answer a served test gets is held to the schema the document gives
 (`tests/support/schema_document.py`), a webmail install's front's own routes (`x-front`, the admin routes among them)
 too, and the test fails as it ends if one doesn't fit. `tests/support/route_tables.py` reads the same document for the
 suites that walk every App route: each top-level field a POST declares is read as its kind
-(`test_http_declared_fields.py`), as is each field inside one (`copies.key`, a file's `b64`), each list's items and each
+(`test_http_declared_fields.py`), as is each field inside one (`credential.value`, a file's `b64`), each list's items and each
 query parameter (`test_http_declared_kinds.py`), and each name a route reads is one the document declares, as each name
 the document declares inside a field is one its route reads (`test_http_asked_names.py`). A value a use case judges in
 its own words (a composer's `attachments` and `resume`, an account's `credential`, an import's `held`) is handed on with
 only the names its route picked out of it (`Fields::picked`), so those are asked too. The walks leave the front's routes
 out, and their names are held where those routes are tested: the admin routes' in `test_http_admin.py`, the sign-in's in
-`test_http_sign_in.py`.
+`test_http_sign_in.py`. They leave out the contract's six calls too, whose bodies the document leaves to the contract's
+types: `test_http_request_bodies.py` holds each of those to its type.
 With `SCHEMA_DOCUMENT_ANSWERED` naming a folder, a run writes down each JSON answer's method, route and status there,
 and `schema_document.answered` reads them back, to say which of the document's answers no test receives.
 

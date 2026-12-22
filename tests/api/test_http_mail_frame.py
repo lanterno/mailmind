@@ -136,8 +136,9 @@ def test_the_page_answers_under_a_policy_of_its_own(app):
 def test_no_other_answer_may_be_framed(app, world):
     r = opened(app, world.key(RECEIPT))
     assert r.status == 200 and r.headers["x-frame-options"] == "DENY" and "content-security-policy" not in r.headers
-    for path in ("/api/folders", "/api/digest", f"/api/messages?account={w.ADA}&folder=INBOX"):
-        assert app.get(path).headers["x-frame-options"] == "DENY", path
+    for answer in (app.get(f"/api/folders?account={w.ADA}"), app.get("/api/digest"),
+                   app.open("folder", account=w.ADA, folder="INBOX")):
+        assert answer.status == 200 and answer.headers["x-frame-options"] == "DENY"
 
 
 # ── what it holds ────────────────────────────────────────────────────────────────────────────────

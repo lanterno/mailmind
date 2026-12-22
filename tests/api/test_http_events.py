@@ -63,7 +63,7 @@ def test_every_listener_hears_an_event(app, golden, world):
     a, b = Stream(app), Stream(app)
     for s in (a, b):
         s.frame()
-    app.post("/api/mute", {"account": w.CY, "thread_id": world.row("cy-inbox-01-thread-start.eml")["thread_id"]})
+    app.command("mute", world.copy("cy-inbox-01-thread-start.eml"))
     golden.note("what each heard", [a.event(), b.event()])
     for s in (a, b):
         s.close()
@@ -82,7 +82,7 @@ def test_a_tab_that_never_heard_an_event_resumes_from_where_it_opened(app, golde
     s = Stream(app)
     opened = s.frame()
     s.close()
-    app.post("/api/mute", world.copy(READ_THREAD))
+    app.command("mute", world.copy(READ_THREAD))
     t = Stream(app, **{"Last-Event-ID": opened.split("\nid: ")[1].split("\n")[0]})
     golden.note("it opened with", opened)
     golden.note("and on reconnecting hears", [t.frame(), t.frame()])
@@ -92,7 +92,7 @@ def test_a_tab_that_never_heard_an_event_resumes_from_where_it_opened(app, golde
 def test_a_tab_from_before_a_restart_is_told_to_fetch_afresh(app, golden, world):
     s = Stream(app)
     s.frame()
-    app.post("/api/mute", world.copy(READ_THREAD))
+    app.command("mute", world.copy(READ_THREAD))
     heard = s.event()
     last = heard.split("\n")[0].removeprefix("id: ")
     s.close()
@@ -135,8 +135,7 @@ def test_a_queued_move_the_server_refuses_tells_the_open_tabs(app, world):
     s = Stream(app)
     s.frame()
     world.server.drop("SELECT", user=w.ADA)
-    assert app.post("/api/archive", {**world.copy("ada-inbox-05-receipt.eml"),
-                                     "mutation_id": "m-no"}).json["status"] == "accepted"
+    assert app.file("archive", world.copy("ada-inbox-05-receipt.eml")).status == 200
     app.settle()                                                               # its try, which finds no server
     assert s.event().split("\n")[1:] == ["event: outbox", "data: {}"]         # the tray shows it
     world.server.fail("UID MOVE", user=w.ADA)
@@ -152,9 +151,8 @@ def test_a_queued_move_that_lands_tells_the_open_tabs(app, world):
     s = Stream(app)
     s.frame()
     world.server.drop("SELECT", user=w.ADA)
-    r = app.post("/api/archive", {**world.copy("ada-inbox-05-receipt.eml"), "mutation_id": "m-tabs"}).json
+    assert app.file("archive", world.copy("ada-inbox-05-receipt.eml")).status == 200
     app.settle()
-    assert r["status"] == "accepted"
     assert s.event().split("\n")[1:] == ["event: outbox", "data: {}"]         # the tray shows it
     app.work("commands")
     assert s.event().split("\n")[1:] == ["event: commands-changed", "data: {}"]
@@ -166,11 +164,11 @@ def test_a_conversation_filed_tells_the_open_tabs_once(app, world):
     # client that reads its counts again on the stream doesn't keep them stale.
     s = Stream(app)
     s.frame()
-    said = app.post("/api/thread/archive", world.copy("ada-inbox-02-lunch-confirm.eml")).json
+    said = app.file("archive", world.whole("ada-inbox-02-lunch-confirm.eml")).json
     app.settle()
-    assert (said["msg"], said["count"], said["queued"]) == ("filed", 2, 0)
+    assert (said["count"], said["failed"]) == (2, 0)
     assert s.event().split("\n")[1:] == ["event: commands-changed", "data: {}"]
-    app.post("/api/mute", world.copy(READ_THREAD))       # what is told next: nothing came between
+    app.command("mute", world.copy(READ_THREAD))       # what is told next: nothing came between
     assert s.event().split("\n")[1] == "event: mute"
     s.close()
 
@@ -178,10 +176,10 @@ def test_a_conversation_filed_tells_the_open_tabs_once(app, world):
 def test_a_message_filed_tells_the_open_tabs_once_its_try_lands(app, world):
     s = Stream(app)
     s.frame()
-    assert app.post("/api/archive", world.copy("ada-inbox-05-receipt.eml")).json["msg"] == "archived"
+    assert app.file("archive", world.copy("ada-inbox-05-receipt.eml")).status == 200
     app.settle()
     assert s.event().split("\n")[1:] == ["event: commands-changed", "data: {}"]
-    app.post("/api/mute", world.copy(READ_THREAD))
+    app.command("mute", world.copy(READ_THREAD))
     assert s.event().split("\n")[1] == "event: mute"
     s.close()
 
@@ -195,7 +193,7 @@ def test_a_senders_cleanup_that_sweeps_within_the_request_tells_the_open_tabs_on
     said = app.post("/api/cleanup/execute", {"from_addr": "news@loom.example.test", "do_unsubscribe": False}).json
     assert (said["swept"], said["sweep_queued"]) == (3, 0)
     assert s.event().split("\n")[1:] == ["event: commands-changed", "data: {}"]
-    app.post("/api/mute", world.copy(READ_THREAD))
+    app.command("mute", world.copy(READ_THREAD))
     assert s.event().split("\n")[1] == "event: mute"
     s.close()
 
@@ -204,12 +202,12 @@ def test_the_end_of_a_folders_first_scan_tells_the_open_tabs(app, world):
     s = Stream(app)
     s.frame()
     world.server.deliver(w.ADA, "Junk", w.raw("ada-inbox-12-scam.eml"))
-    assert len(app.get(f"/api/messages?account={w.ADA}&folder=Junk").json["items"]) == 1
+    assert len(app.folder(w.ADA, "Junk")) == 1
     head, data = s.event().split("\n")[1:]
     assert head == "event: folder-synced"
     assert json.loads(data.removeprefix("data: ")) == {"account": w.ADA, "folder": "Junk", "ok": True, "new": 1}
     world.server.fail("SELECT", user=w.ADA)
-    assert app.get(f"/api/messages?account={w.ADA}&folder=Spam").json["sync_failed"] is True
+    assert app.open("folder", account=w.ADA, folder="Spam").json["sync"] == "failed"
     head, data = s.event().split("\n")[1:]
     assert json.loads(data.removeprefix("data: ")) == {"account": w.ADA, "folder": "Spam", "ok": False, "new": 0}
     s.close()
@@ -218,7 +216,7 @@ def test_the_end_of_a_folders_first_scan_tells_the_open_tabs(app, world):
 def test_every_stream_names_the_build_being_served(app, world):
     tab = Stream(app)
     assert tab.frame().startswith("retry:")
-    app.post("/api/mute", world.copy(READ_THREAD))      # an event, so the frame read after the hello comes
+    app.command("mute", world.copy(READ_THREAD))      # an event, so the frame read after the hello comes
     tab.event()
     tab.close()
     # The build the page it served names, which a tab compares with what it loaded under.
@@ -251,9 +249,9 @@ def test_mail_an_undo_put_back_is_no_new_mail(app, world):
     copies = [world.copy(name) for name in ("ada-inbox-05-receipt.eml", "ada-inbox-04-ci.eml")]
 
     def undone(copy):
-        assert app.post("/api/archive", copy).status == 200
+        assert app.file("archive", copy).status == 200
         app.settle()
-        assert app.post("/api/undo", {}).json["ok"]
+        assert app.undo().status == 200
         app.settle()
 
     s = Stream(app)
@@ -301,6 +299,6 @@ def test_a_round_of_summaries_tells_the_open_tabs_how_many_landed(app, world, ai
     head, data = s.event().split("\n")[1:]
     assert (head, json.loads(data.removeprefix("data: "))) == ("event: summarized", {"count": waiting})
     app.work("assess")
-    app.post("/api/mute", world.copy(READ_THREAD))       # what is told next: nothing came between
+    app.command("mute", world.copy(READ_THREAD))       # what is told next: nothing came between
     assert s.event().split("\n")[1] == "event: mute"
     s.close()

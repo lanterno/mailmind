@@ -48,8 +48,8 @@ def within(name, count, commands):
 
 def test_moving_one_message(app, world):
     since = world.mark()
-    r = app.post("/api/move", {**world.copy("ada-inbox-05-receipt.eml"), "to": "Archive"})
-    assert r.status == 200 and r.json["ok"], r.json
+    r = app.move("Archive", world.copy("ada-inbox-05-receipt.eml"))
+    assert (r.status, r.json["count"]) == (200, 1), r.json
     app.settle()
     sent = asked(world, since, w.ADA)
     within(MOVE_ONE, len(sent), sent)
@@ -57,8 +57,8 @@ def test_moving_one_message(app, world):
 
 def test_marking_one_message_read(app, world):
     since = world.mark()
-    r = app.post("/api/seen", {**world.copy(CONFIRM), "seen": True})
-    assert r.status == 200 and r.json["ok"], r.json
+    r = app.flag("seen", world.copy(CONFIRM))
+    assert (r.status, r.json["count"]) == (200, 1), r.json
     app.settle()
     sent = asked(world, since, w.ADA)
     within(MARK_READ_ONE, len(sent), sent)
@@ -96,7 +96,7 @@ def dee_synced_first(app, world):
     app.settle()
     since = world.mark()
     app.work("sync", DEE, "INBOX")
-    stored = app.get(f"/api/messages?account={DEE}&folder=INBOX").json["items"]
+    stored = app.folder(DEE)
     assert len(stored) == 3, stored
     return asked(world, since, DEE), len(stored)
 

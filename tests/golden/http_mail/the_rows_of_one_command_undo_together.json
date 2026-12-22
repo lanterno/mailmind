@@ -1,10 +1,24 @@
 [
  {
   "body": {
-   "msg": "archived",
-   "ok": true,
-   "status": "accepted",
-   "undoable": true
+   "count": 2,
+   "failed": 0,
+   "filed": [
+    {
+     "folder": "INBOX",
+     "key": 5,
+     "uid": 5
+    },
+    {
+     "folder": "INBOX",
+     "key": 9,
+     "uid": 9
+    }
+   ],
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -16,17 +30,18 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "archive ada-inbox-05-receipt.eml in group g1",
+  "request": "archive two",
   "status": 200
  },
  {
-  "note": "archive ada-inbox-05-receipt.eml in group g1: server writes",
+  "note": "archive two: server writes",
   "value": [
-   "ada@example.test [INBOX] UID MOVE 5 \"Archive\""
+   "ada@example.test [INBOX] UID MOVE 5 \"Archive\"",
+   "ada@example.test [INBOX] UID MOVE 9 \"Archive\""
   ]
  },
  {
-  "note": "archive ada-inbox-05-receipt.eml in group g1: where ada-inbox-05-receipt.eml is",
+  "note": "archive two: where ada-inbox-05-receipt.eml is",
   "value": {
    "db": [
     {
@@ -51,33 +66,7 @@
   }
  },
  {
-  "body": {
-   "msg": "archived",
-   "ok": true,
-   "status": "accepted",
-   "undoable": true
-  },
-  "headers": {
-   "cache-control": "no-store",
-   "content-type": "application/json",
-   "cross-origin-opener-policy": "same-origin",
-   "cross-origin-resource-policy": "same-origin",
-   "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
-   "referrer-policy": "no-referrer",
-   "x-content-type-options": "nosniff",
-   "x-frame-options": "DENY"
-  },
-  "request": "archive ada-inbox-09-rfc2047-folded.eml in group g1",
-  "status": 200
- },
- {
-  "note": "archive ada-inbox-09-rfc2047-folded.eml in group g1: server writes",
-  "value": [
-   "ada@example.test [INBOX] UID MOVE 9 \"Archive\""
-  ]
- },
- {
-  "note": "archive ada-inbox-09-rfc2047-folded.eml in group g1: where ada-inbox-09-rfc2047-folded.eml is",
+  "note": "archive two: where ada-inbox-09-rfc2047-folded.eml is",
   "value": {
    "db": [
     {
@@ -103,13 +92,12 @@
  },
  {
   "body": {
-   "account": "ada@example.test",
+   "count": 2,
    "failed": 0,
-   "folder": "INBOX",
-   "label": "Archived",
-   "ok": true,
-   "remaining": 0,
-   "reversed": 2,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undone": "Archived",
    "waiting_for_full_run": 0
   },
   "headers": {
@@ -122,18 +110,18 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "undo group g1",
+  "request": "undo the two",
   "status": 200
  },
  {
-  "note": "undo group g1: server writes",
+  "note": "undo the two: server writes",
   "value": [
    "ada@example.test [Archive] UID MOVE 3 \"INBOX\"",
    "ada@example.test [Archive] UID MOVE 2 \"INBOX\""
   ]
  },
  {
-  "note": "undo group g1: where ada-inbox-05-receipt.eml is",
+  "note": "undo the two: where ada-inbox-05-receipt.eml is",
   "value": {
    "db": [
     {
@@ -158,7 +146,7 @@
   }
  },
  {
-  "note": "undo group g1: where ada-inbox-09-rfc2047-folded.eml is",
+  "note": "undo the two: where ada-inbox-09-rfc2047-folded.eml is",
   "value": {
    "db": [
     {

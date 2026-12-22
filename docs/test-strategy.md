@@ -63,7 +63,7 @@ what a lower ring already holds.
 | --- | --- | --- | --- |
 | R0 Core logic | Pure functions and domain rules: parsing, threading, classification, the grammar, the sanitizer, time words | The core's own tests (`core/crates/*/tests`, `just core-verify`), property tests, fuzzing | Every PR, under 2 min; fuzzing nightly |
 | R1 Core contracts | What the MailMind server answers over HTTP; how the core talks to IMAP, SMTP, DNS and the AI providers | The served suites (`tests/api`) on the server as a program; each adapter's tests against a scripted server (`mm-smtp/tests/smtp.rs`, `mm-claude/tests/api.rs`, `mm-openai/tests/chat.rs`, `mm-mailbox/tests/session.rs`) | Every PR |
-| R2 Client logic | A client's models and words over a stand-in server | Swift tests over `FakeServer`, `DeskRoutes`, `FakeRoutes`; Vitest over stubs | Every PR |
+| R2 Client logic | A client's models and words over a stand-in server | Swift tests over `FakeCore`, the core's stand-in; Vitest over stubs | Every PR |
 | R3 Client UI in process | Views, keys, focus, menus and windows, through the toolkit's own dispatch | A hosted Mac test target with the real app scene and menu bar; Playwright on the real build | Every PR (page), every merge (Mac) |
 | R4 Whole app, scripted | A person's flows end to end against a fake world, with the consistency oracle after each step | The Mac app launched with an in-app test driver; Playwright on the page; one scenario catalogue for both | Lane A on any Mac; lane B on every merge (section 4.5) |
 | R5 Hostile and long | Real latency, outages, renumbering, a long session, big worlds, fuzzed mail, exploratory review passes | Chaos and soak runs, the performance lab, agent-driven review passes | Nightly and before a release |
@@ -71,7 +71,7 @@ what a lower ring already holds.
 
 ### 3.1 R0: core logic
 
-The core has about 1,900 Rust tests, most a file a subject under `core/crates/<crate>/tests/`, which `just core-verify`
+The core's own tests are most of them a file a subject under `core/crates/<crate>/tests/`, which `just core-verify`
 runs: examples, recorded answers (`mm-compose/tests/fixtures/resume_oracle.json`) and a few that draw their own inputs
 (`mm-imap/tests/quoting.rs`). It has no property-testing library, no fuzzing and no benchmarks of its own.
 
@@ -90,7 +90,7 @@ runs: examples, recorded answers (`mm-compose/tests/fixtures/resume_oracle.json`
 
 ### 3.2 R1: core contracts
 
-The served suites (`tests/api`, 730 tests, and the browser suite's 498 on top) are the contract the server keeps:
+The served suites (`tests/api`, and the browser suite on top) are the contract the server keeps:
 what it answers over HTTP, as a program, over a fictional world. The schema document, `api/openapi.json`, is part of
 it: each JSON answer a served test gets is held to the schema the document gives its route and status
 (`tests/support/schema_document.py`). Beneath them each adapter's own conversation is held in its crate, against a
@@ -290,9 +290,9 @@ search. They replace the ad-hoc ratio tests where they can.
 
 | Claim | Holds today | Add |
 | --- | --- | --- |
-| Only loopback, only same-origin, only with the CSRF token | `tests/api/test_http_perimeter_matrix.py`: every route in the schema document, and what no route matches, against 9 ways any request is wrong, 6 more for a POST and 2 for an API read, other sites' links and frames, other methods and 20 oddly written paths, each refused with the perimeter's 403 and nothing written, and an honest request reaching every route; each check on its own in `mm-server/tests/perimeter.rs` (11) | |
+| Only loopback, only same-origin, only with the CSRF token | `tests/api/test_http_perimeter_matrix.py`: every route in the schema document, and what no route matches, against 9 ways any request is wrong, 6 more for a POST and 2 for an API read, other sites' links and frames, other methods and 20 oddly written paths, each refused with the perimeter's 403 and nothing written, and an honest request reaching every route; each check on its own in `mm-server/tests/perimeter.rs` | |
 | A program reads only the accounts its token was given, from this machine, and changes nothing but what it was let: drafts of its own, what is read or starred, and which folder a message is in, the Trash and Junk aside | `mm-server/tests/mcp_door.rs`: each refusal over a socket, the path off by default and no route of the Mac app's window, another account's mail, what a mail server is asked as a message is read, and a draft written, replaced and deleted on it, out of the program's reach once the person saves it, and messages marked, archived and moved on it and put back, while it is away and where it refuses too; `mcp_serve.rs` (the background mode: mail brought in unasked, no route of the page's, and a mail server asked only what reads); `mm-host/tests/programs.rs` (the Mac app's port: shut until it is turned on, `/mcp` alone at it, shut with every connection it had as it is turned off or the app closes, a port another program has); `mcp_command.rs` (a token in its own file, readable by its owner, and nowhere else); `mm-mcp/tests` (`changes.rs`: whose a draft is, what was marked or moved, how many an hour, the undo; `protocol.rs`: which copy of a message is moved, and to which folders) and `mm-store/tests/mcp.rs` | A fuzzer over the protocol's bodies |
-| A request that won't read gets a 400, never a 500 | `tests/api/test_http_malformed_input.py`: the cases, a walk of every POST route with junk in each field a route has choked on (73 routes, 5,037 posts), and one with junk in each field its body names, read from the schema document (150 fields, 750 posts) | A fuzzer over routes and bodies |
+| A request that won't read gets a 400, never a 500 | `tests/api/test_http_malformed_input.py`: the cases, a walk of every POST route with junk in each field a route has choked on, and one with junk in each field its body names, read from the schema document; `test_http_request_bodies.py`: the same of the contract's calls, whose bodies are its types' | A fuzzer over routes and bodies |
 | The mail frame runs nothing of the mail's | Browser frame tests, sanitized and not (`tests/e2e/browser/test_mail_frame.py`, `test_mail_frame_scripts.py`); the frame's document in `mm-content/tests/frame.rs`; `MailFrameTests` | A WKWebView policy test of the Mac's configuration (JavaScript off in content, navigation decisions, the frame world); the same `wall` cases in WebKit and Chromium |
 | The sanitizer removes everything active | `mm-content/tests/sanitize.rs` and `css.rs`: each output, hostile input's above all, read back as a browser reads it and held to the allowlist; `mm-server/tests/hostile_mail.rs`: broken, hostile and huge mail through the whole app, nothing in one reaching the frame that could run there | Each output parsed by real browsers' own parsers (Chromium, Firefox, WebKit), serialized and parsed again, over the mutation-XSS classics and drawn inputs; the output as its own sanitizing; a fuzz target in the core |
 | Nothing hostile reaches IMAP or SMTP | `mailbox_arg`, `imap_quote`; `mm-imap/tests/quoting.rs` (every string of up to three risky pieces and 200,000 drawn ones, through `imap_quote`, `mailbox_arg` and `gmail_labels`: one token on one line that reads back as itself, or refused); SMTP sends nothing for an address with a line break (`mm-smtp/tests/smtp.rs`), and a recipient typed with one makes no header (`mm-compose/tests/typed_recipients.rs`); `test_project_rules` (no value quoted by hand) | A fuzzer over the session's whole commands, and addresses through the builder's envelope |

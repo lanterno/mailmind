@@ -17,8 +17,7 @@ CLIENT = "bea-inbox-01-client.eml"         # Ivo's, which Bea hasn't answered: h
 
 def waiting(app):
     """The threads Bea's Waiting lists."""
-    rows = app.get("/api/messages?" + urlencode({"account": w.BEA, "folder": "__waiting__", "limit": 500})).json["items"]
-    return [r["thread_id"] for r in rows]
+    return [row["thread"] for row in app.rows("waiting", account=w.BEA)]
 
 
 def awaiting_her_reply(app, world):

@@ -138,7 +138,7 @@ def test_sweep_moves_the_junk_buckets_out_of_the_inbox(app, golden, world):
     flagged_elsewhere(app, world, {name: ("\\Seen",) for name in JUNK})    # a sweep takes only read mail
     post(app, golden, "sweep Ada, dry run", "/api/sweep", {"account": w.ADA, "dry_run": True})
     since = world.mark()
-    post(app, golden, "sweep Ada", "/api/sweep", {"account": w.ADA, "undo_group": "ug-sweep-ada"})
+    golden.alias(post(app, golden, "sweep Ada", "/api/sweep", {"account": w.ADA}).json["undo_group"], "<undo group>")
     golden.note("server writes", world.writes(since))
     golden.note("Ada's INBOX on the server", sorted(
         str(m.headers()["Message-ID"]) for m in world.server.messages(w.ADA, "INBOX").values()))
@@ -240,7 +240,7 @@ def test_a_sweep_reads_the_inbox_off_the_server_once_and_moves_what_it_says_is_s
     assert (plan["planned"], plan["held_back"]) == (3, 0)
     world.server_flags("ada-inbox-04-ci.eml", "\\Seen", "\\Flagged")
     world.server_flags("ada-inbox-12-scam.eml")
-    [swept] = app.post("/api/sweep", {"account": w.ADA, "undo_group": "ug-still"}).json["results"]
+    [swept] = app.post("/api/sweep", {"account": w.ADA}).json["results"]
     assert (swept["planned"], swept["held_back"], swept["moved"], swept["capped"]) == (1, 2, 1, False)
     assert header_reads(world) - since == 1                    # Ada's Inbox is one FETCH, read once
     assert [box for _, box, *_ in world.where("ada-inbox-03-newsletter.eml")["server"]] == ["Trash"]
@@ -260,7 +260,7 @@ def test_a_sweep_after_its_preview_from_the_stored_inbox_leaves_the_mail_older_t
     [plan] = app.post("/api/sweep", {"account": w.ADA, "dry_run": True}).json["results"]
     assert (plan["planned"], plan["held_back"], plan["error"]) == (2, 0, None)
     assert "newsletters/marketing" not in [b["bucket"] for b in plan["going"]]
-    [swept] = app.post("/api/sweep", {"account": w.ADA, "undo_group": "ug-older"}).json["results"]
+    [swept] = app.post("/api/sweep", {"account": w.ADA}).json["results"]
     assert (swept["planned"], swept["moved"], swept["error"]) == (2, 2, None)
     assert [box for _, box, *_ in world.where("ada-inbox-03-newsletter.eml")["server"]] == ["INBOX"]
     for name in ("ada-inbox-04-ci.eml", "ada-inbox-12-scam.eml"):
@@ -292,15 +292,15 @@ def test_the_stats_count_a_mark_another_client_changed_as_soon_as_a_sync_reads_i
 
 
 def test_one_undo_takes_back_all_a_sweep_moved(app, world):
-    """The page names the sweep's undo group, and Undo puts each message back in the Inbox, read as it was."""
+    """The answer names the group it made, and Undo of that puts each message back in the Inbox, read as it was."""
     for name in JUNK:
         world.server_flags(name, "\\Seen")
-    swept = app.post("/api/sweep", {"account": w.ADA, "undo_group": "ug-sweep-1"}).json
-    assert (swept["undo_group"], swept["results"][0]["moved"], swept["results"][0]["no_undo"]) == ("ug-sweep-1", 3, 0)
+    swept = app.post("/api/sweep", {"account": w.ADA}).json
+    assert (bool(swept["undo_group"]), swept["results"][0]["moved"], swept["results"][0]["no_undo"]) == (True, 3, 0)
     for name in JUNK:
         assert [box for _, box, *_ in world.where(name)["server"]] == ["Trash"], name
-    undone = app.post("/api/undo", {}).json
-    assert (undone["ok"], undone["label"], undone["reversed"], undone["failed"]) == (True, "Swept junk", 3, 0)
+    undone = app.undo(swept["undo_group"]).json
+    assert (undone["undone"], undone["count"], undone["failed"]) == ("Swept junk", 3, 0)
     for name in JUNK:
         [(_, box, _, flags)] = world.where(name)["server"]
         assert (box, "\\Seen" in flags) == ("INBOX", True), name
@@ -311,10 +311,10 @@ def test_one_undo_of_a_sweep_logs_in_at_most_twice_however_much_went(app, world)
     logins a message; a server that keeps the account's connection for its jobs needs neither."""
     for name in JUNK:
         world.server_flags(name, "\\Seen")
-    app.post("/api/sweep", {"account": w.ADA, "undo_group": "ug-sweep-2"})
+    app.post("/api/sweep", {"account": w.ADA})
     since = len(world.server.commands_for(w.ADA, "LOGIN"))
-    undone = app.post("/api/undo", {}).json
-    assert (undone["reversed"], undone["failed"]) == (3, 0)
+    undone = app.undo().json
+    assert (undone["count"], undone["failed"]) == (3, 0)
     assert len(world.server.commands_for(w.ADA, "LOGIN")) - since <= 2
     for name in JUNK:
         assert [box for _, box, *_ in world.where(name)["server"]] == ["INBOX"], name
@@ -326,16 +326,18 @@ def test_a_sweep_the_server_drops_gives_a_way_back_only_to_what_went(app, world)
     for name in JUNK:
         world.server_flags(name, "\\Seen")
     world.server.drop("UID MOVE", user=w.ADA)
-    [res] = (dropped := app.post("/api/sweep", {"account": w.ADA, "undo_group": "ug-dropped-1"}).json)["results"]
+    dropped = app.post("/api/sweep", {"account": w.ADA}).json
+    [res] = dropped["results"]
     assert (bool(res["error"]), res["moved"], dropped["undo_group"]) == (True, 0, None)
-    assert app.post("/api/undo", {}).status == 404
+    assert app.undo().status == 404
     world.server.drop_after("UID MOVE", user=w.ADA)
-    [res] = (dropped := app.post("/api/sweep", {"account": w.ADA, "undo_group": "ug-dropped-2"}).json)["results"]
-    assert (bool(res["error"]), res["moved"], dropped["undo_group"]) == (True, 3, "ug-dropped-2")
+    dropped = app.post("/api/sweep", {"account": w.ADA}).json
+    [res] = dropped["results"]
+    assert (bool(res["error"]), res["moved"], bool(dropped["undo_group"])) == (True, 3, True)
     for name in JUNK:
         assert [box for _, box, *_ in world.where(name)["server"]] == ["Trash"], name
-    undone = app.post("/api/undo", {}).json
-    assert (undone["label"], undone["reversed"], undone["failed"]) == ("Swept junk", 3, 0)
+    undone = app.undo(dropped["undo_group"]).json
+    assert (undone["undone"], undone["count"], undone["failed"]) == ("Swept junk", 3, 0)
     for name in JUNK:
         assert [box for _, box, *_ in world.where(name)["server"]] == ["INBOX"], name
 
@@ -345,8 +347,7 @@ def test_sync_retry_runs_a_sync_for_that_account(app, golden, world):
                                                   Subject="Your parcel was delivered"))
     post(app, golden, "retry Cy", "/api/sync-retry-account", {"account": w.CY})
     app.settle()
-    golden.note("Cy's INBOX in the database", [r["subject"] for r in app.get(
-        f"/api/messages?account={w.CY}").json["items"]])
+    golden.note("Cy's INBOX in the database", [r["subject"] for r in app.folder(w.CY)])
     post(app, golden, "retry an unknown account", "/api/sync-retry-account", {"account": "zed@example.test"})
 
 
@@ -355,7 +356,7 @@ def test_refresh_syncs_every_account(app, golden, world):
                                                    Message_ID="<lunch-3@example.test>", Subject="Re: Lunch, one more thing"))
     post(app, golden, "refresh", "/api/refresh", {})
     app.settle()
-    golden.note("Ada's INBOX subjects", [r["subject"] for r in app.get(f"/api/messages?account={w.ADA}").json["items"]])
+    golden.note("Ada's INBOX subjects", [r["subject"] for r in app.folder(w.ADA)])
     golden.record("the digest's sync status", app.get("/api/accounts"))
 
 

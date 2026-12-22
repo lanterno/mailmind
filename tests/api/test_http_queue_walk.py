@@ -21,6 +21,9 @@ After every step:
   exactly what its action moved: each message it names is where it came from, on the server and listed, with the flags
   it had, and no other message moved or changed.
 
+An Undo and a Discard are answered once they were carried out, so all of this holds as they are answered. What is only
+accepted, a filing, a move or a flag change, is held to it once its try is over.
+
 And every dozen steps or so, and as the walk ends, with the server back and the queue run dry (in at most eight passes)
 and every folder synced and reconciled: nothing is hidden, each message is in one place on the server, and the rows and
 each folder's list are that place, with the flags the server has.
@@ -41,11 +44,11 @@ import os
 import random
 import re
 from datetime import timedelta
-from urllib.parse import quote
 
 import pytest
 
 import stored
+from contract import whole
 from fixtures import world as w
 
 LUNCH = ("ada-inbox-01-lunch.eml", "ada-inbox-02-lunch-confirm.eml")     # one conversation in the Inbox
@@ -58,7 +61,9 @@ HALFWAY = ("UID STORE", "UID EXPUNGE")           # what a move by COPY does once
 PAST_ANY_BACKOFF = timedelta(minutes=16)         # MailCommands' BACKOFF_CAP is 15 minutes
 KEEP_FOR = timedelta(hours=24)                   # undo::KEEP_FOR
 
-SEEDS = [int(s) for s in os.environ.get("QUEUE_WALK_SEEDS", "1,2,3,21,48,53,250").split(",")]
+# 42 is there for its Undos of a whole conversation, which none of the others makes: all of it back, a part, and none;
+# and 43 for its Retry of a message its folder holds twice, which takes the copy it was asked of.
+SEEDS = [int(s) for s in os.environ.get("QUEUE_WALK_SEEDS", "1,2,3,21,42,43,48,53,250").split(",")]
 STEPS = int(os.environ.get("QUEUE_WALK_STEPS", "40"))
 SETTLE_EVERY = 13
 
@@ -83,7 +88,6 @@ class Walk:
         if not has_move:
             self.server.without.add("MOVE")
         self.ids = {w.message_id(n): n for n in NAMES}
-        self.mutation = 0
         self.down = False
         self.half_moved = False       # a move by COPY may have stopped halfway
         self.shifted = timedelta(0)   # how far the clock has moved
@@ -105,15 +109,15 @@ class Walk:
         return {box for box, flags in self.copies(name) if "\\Deleted" not in flags}
 
     def rows_of(self, name, folder=None):
-        """The message's rows, hidden ones too."""
-        found = stored.q("SELECT message_key AS key, folder, uid, seen, flagged, pending_removal FROM messages "
-                         "WHERE account=? AND message_id=? ORDER BY folder, uid", w.ADA, w.message_id(name))
+        """The message's rows, hidden ones too, each named as a list's row is."""
+        found = stored.q("SELECT message_key AS key, account, folder, uid, thread_id AS thread, seen, flagged, "
+                         "pending_removal FROM messages WHERE account=? AND message_id=? ORDER BY folder, uid",
+                         w.ADA, w.message_id(name))
         return [r for r in found if folder in (None, r["folder"])]
 
     def in_inbox(self, name):
-        """The message's copy in the Inbox as a request names one, if the lists show it."""
-        shown = [r for r in self.rows_of(name, "INBOX") if r["pending_removal"] is None]
-        return {k: shown[0][k] for k in ("key", "folder", "uid")} if shown else None
+        """The message's row in the Inbox, if the lists show it."""
+        return next((r for r in self.rows_of(name, "INBOX") if r["pending_removal"] is None), None)
 
     def commands(self):
         return stored.q("SELECT * FROM mail_commands WHERE account=? ORDER BY id", w.ADA)
@@ -129,10 +133,8 @@ class Walk:
         return [json.loads(r["entry"]) for r in stored.q("SELECT entry FROM undo_entries ORDER BY id")]
 
     def listed(self, folder):
-        """(folder, uid) of each row the page's list of Ada's `folder` shows."""
-        said = self.app.get(f"/api/messages?account={w.ADA}&folder={quote(folder)}&limit=500")
-        assert said.status == 200, (folder, said.status, said.body)
-        return {(i["folder"], i["uid"]) for i in said.json["items"]}
+        """(folder, uid) of each row the list of Ada's `folder` shows."""
+        return {(r["folder"], r["uid"]) for r in self.app.folder(w.ADA, folder)}
 
     def stored_in(self, folder, hidden=False):
         """(folder, uid) of Ada's rows in `folder`: the ones the lists show, or the hidden ones."""
@@ -149,6 +151,15 @@ class Walk:
         self.heard = self.world.mark()
         self.taken.append(step + "".join(f"\n       {line}" for line in wrote))
         print(f"{len(self.taken):3}. {self.taken[-1]}")
+
+    def answered(self, what, got):
+        """One more step taken: a command asked, and what it was answered."""
+        self.say(f"{what} -> {got.status} { {k: got.json[k] for k in ('count', 'failed', 'detail') if k in got.json} }")
+
+    def accepted(self, what, got):
+        """The same of a command answered once it is accepted: its try, which comes after the answer, is over."""
+        self.app.settle()
+        self.answered(what, got)
 
     def allow(self, name, *boxes):
         self.may.setdefault(name, set()).update(boxes)
@@ -174,47 +185,40 @@ class Walk:
 
     def file(self):
         name, op = self.pick.choice(NAMES), self.pick.choice(sorted(OPS))
-        self.file_one(name, f"/api/{op}", OPS[op], {})
+        self.file_one(name, OPS[op], self.app.file, op)
 
     def move(self):
         name, to = self.pick.choice(NAMES), self.pick.choice((CLIENTS, "Archive"))
-        self.file_one(name, "/api/move", to, {"to": to})
+        self.file_one(name, to, self.app.move, to)
 
-    def file_one(self, name, path, dest, more):
-        copy = self.in_inbox(name)
-        if not copy or "INBOX" not in self.boxes(name):
+    def file_one(self, name, dest, ask, word):
+        row = self.in_inbox(name)
+        if not row or "INBOX" not in self.boxes(name):
             return self.say(f"(nothing to file: {name} isn't in the Inbox)")
-        self.mutation += 1
         self.allow(name, dest)
-        got = self.app.post(path, {**copy, **more, "mutation_id": f"m-{self.mutation}"})
-        self.app.settle()                             # its try, after the answer
-        self.say(f"POST {path} {name} {more or ''} -> {got.status} {got.json.get('status') or got.json.get('msg')}")
+        got = ask(word, row)
+        self.accepted(f"{ask.__name__} {word} {name}", got)
         # Accepted, its try after the answer; gone; or, read only, refused.
         assert got.status in (200, 404, 409), got.json
 
     def file_the_conversation(self):
         name, op = self.pick.choice(NAMES), self.pick.choice(("archive", "trash"))
-        copy = self.in_inbox(name)
-        if not copy:
+        row = self.in_inbox(name)
+        if not row:
             return self.say(f"(no conversation to file: {name} isn't listed in the Inbox)")
-        self.mutation += 1
         for member in (LUNCH if name in LUNCH else (name,)):
             self.allow(member, OPS[op])
-        got = self.app.post(f"/api/thread/{op}", {**copy, "mutation_id": f"t-{self.mutation}",
-                                                  "undo_group": f"walk-{self.seed}-{self.mutation}"})
-        self.app.settle()
-        self.say(f"POST /api/thread/{op} {name} -> {got.status} "
-                 f"{ {k: got.json.get(k) for k in ('count', 'failed', 'queued')} }")
+        got = self.app.file(op, whole(row))
+        self.accepted(f"{op} the conversation of {name}", got)
         assert got.status in (200, 404, 409), got.json
 
     def flag(self):
         name, flag, on = self.pick.choice(NAMES), self.pick.choice(("flagged", "seen")), self.pick.choice((True, False))
-        copy = self.in_inbox(name)
-        if not copy:
+        row = self.in_inbox(name)
+        if not row:
             return self.say(f"(nothing to flag: {name} isn't listed in the Inbox)")
-        self.mutation += 1
-        got = self.app.post("/api/flag", {**copy, "flag": flag, "on": on, "mutation_id": f"f-{self.mutation}"})
-        self.say(f"POST /api/flag {name} {flag}={on} -> {got.status} {got.json.get('status') or got.json.get('msg')}")
+        got = self.app.flag(flag, row, on=on)
+        self.accepted(f"{name} {flag}={on}", got)
         assert got.status in (200, 404, 409), got.json
 
     def undo(self):
@@ -227,9 +231,8 @@ class Walk:
                 back[name] = src
                 self.allow(name, src)
         before = {n: self.copies(n) for n in NAMES}
-        got = self.app.post("/api/undo", {})
-        self.say(f"POST /api/undo ({top.get('label', 'nothing')} {sorted(back)}) -> {got.status} "
-                 f"{ {k: got.json.get(k) for k in ('reversed', 'failed', 'remaining')} }")
+        got = self.app.undo()
+        self.answered(f"undo ({top.get('label', 'nothing')} {sorted(back)})", got)
         after = self.stack()
         if not stack:
             assert got.status == 404 and got.json.get("empty") is True, got.json
@@ -237,14 +240,13 @@ class Walk:
         if self.shifted < KEEP_FOR - timedelta(hours=1):          # no entry has aged off the stack
             assert got.status != 404, got.json
         if got.status != 200:
-            # Refused, not found or failed (the route's 409 or 500): nothing left the stack.
-            assert got.status in (404, 409, 500), got.json
+            # Refused, not found, or (502) stopped by a server that couldn't be asked: nothing left the stack.
+            assert got.status in (404, 409, 502), got.json
             assert len(after) == len(stack) or got.status == 404, (got.json, stack, after)
             return
-        went = len(back) if "children" not in top else got.json["reversed"]
-        assert got.json["remaining"] == len(after), (got.json, after)
-        assert len(after) == len(stack) - (0 if got.json.get("failed") else 1), (got.json, stack, after)
+        assert len(after) == len(stack) - (0 if got.json["failed"] else 1), (got.json, stack, after)
         home = [n for n, src in back.items() if src in self.live(n) and self.in_inbox(n)]
+        went = got.json["count"] if got.json["failed"] else len(back)       # every one, unless it says some didn't
         assert len(home) >= went, \
             f"undone, and not back where it came from: {back}, of which only {home} are: " + \
             f"{ {n: (self.copies(n), self.rows_of(n)) for n in back} }"
@@ -265,8 +267,8 @@ class Walk:
         row = self.pick.choice(rows)
         if row["kind"] != "flag" and row["message_id"] in self.ids:
             self.allow(self.ids[row["message_id"]], row["src_folder"])       # a move the server made goes back
-        got = self.app.post("/api/pending/discard", {"id": row["id"]})
-        self.say(f"POST /api/pending/discard #{row['id']} ({row['kind']}, {row['state']}) -> {got.status}")
+        got = self.app.command("discard_change", id=row["id"])
+        self.answered(f"discard #{row['id']} ({row['kind']}, {row['state']})", got)
         # Discarded, gone, or (502) a move that may have reached the server, which couldn't be asked to put it back.
         assert got.status in (200, 404, 409, 502), got.json
 
@@ -275,8 +277,8 @@ class Walk:
         if not rows:
             return self.say("(nothing given up on to retry)")
         row = self.pick.choice(rows)
-        got = self.app.post("/api/pending/retry", {"id": row["id"]})
-        self.say(f"POST /api/pending/retry #{row['id']} ({row['kind']}) -> {got.status}")
+        got = self.app.command("retry_change", id=row["id"])                  # its try waits for the worker
+        self.answered(f"retry #{row['id']} ({row['kind']})", got)
         assert got.status in (200, 404, 409), got.json
 
     # ── what the server and the process do ─────────────────────────────
@@ -373,13 +375,12 @@ class Walk:
     def no_list_shows_a_hidden_row(self):
         assert self.listed("INBOX") == self.stored_in("INBOX")
         hidden = {(w.ADA, folder, uid) for folder in FOLDERS for folder, uid in self.stored_in(folder, hidden=True)}
-        every = self.app.get("/api/inboxes?limit=500").json["items"]
-        assert not hidden & {(i["account"], i["folder"], i["uid"]) for i in every}, hidden
+        assert not hidden & {(r["account"], r["folder"], r["uid"]) for r in self.app.rows("inboxes")}, hidden
         for name in NAMES:
             if any(r["pending_removal"] is not None for r in self.rows_of(name)):
                 words = " ".join(sorted(re.findall(r"[A-Za-z]{4,}", self.subject(name)), key=len)[-2:])
-                found = self.app.get(f"/api/search?scope=account&account={w.ADA}&q={quote(words)}").json["items"]
-                assert not hidden & {(w.ADA, i["folder"], i["uid"]) for i in found}, (name, words, hidden)
+                found = self.app.search(words, account=w.ADA)
+                assert not hidden & {(r["account"], r["folder"], r["uid"]) for r in found}, (name, words, hidden)
 
     def subject(self, name):
         import email.parser
@@ -454,6 +455,16 @@ def live_boxes(world, name):
     return [box for _, box, _, flags in world.where(name)["server"] if "\\Deleted" not in flags]
 
 
+def take_back(app, way_out):
+    """The one change asked taken back, by Undo or by the tray's Discard."""
+    if way_out == "undo":
+        taken = app.undo()
+    else:
+        [waiting] = app.get("/api/pending").json["items"]
+        taken = app.command("discard_change", id=waiting["id"])
+    assert taken.status == 200, taken.json
+
+
 @pytest.mark.parametrize("way_out", ["undo", "discard"])
 @pytest.mark.parametrize("has_move", [True, False], ids=["move", "copy-and-expunge"])
 def test_a_move_the_server_made_unheard_is_put_back(app, world, has_move, way_out):
@@ -462,13 +473,9 @@ def test_a_move_the_server_made_unheard_is_put_back(app, world, has_move, way_ou
     else:
         world.server.without.add("MOVE")
         world.server.drop("UID EXPUNGE", user=w.ADA)              # copied, and flagged \Deleted where it was
-    assert app.post("/api/junk", world.copy(RECEIPT)).json["status"] == "accepted"
+    assert app.file("junk", world.copy(RECEIPT)).status == 200
     app.settle()
-    if way_out == "undo":
-        assert app.post("/api/undo", {}).json["ok"]
-    else:
-        [waiting] = app.get("/api/pending").json["items"]
-        assert app.post("/api/pending/discard", {"id": waiting["id"]}).json["ok"]
+    take_back(app, way_out)
     # The Inbox lists it again, so the Inbox is where it is.
     assert [r["folder"] for r in world.where(RECEIPT)["db"]] == ["INBOX"]
     assert live_boxes(world, RECEIPT) == ["INBOX"]
@@ -477,14 +484,13 @@ def test_a_move_the_server_made_unheard_is_put_back(app, world, has_move, way_ou
 def test_an_undo_leaves_listed_the_copy_it_left_behind(app, world):
     world.server.without.add("MOVE")
     world.server.drop("UID STORE", user=w.ADA)                    # the copy lands in Archive, and the move stops there
-    assert app.post("/api/archive", world.copy(RECEIPT)).json["status"] == "accepted"
+    assert app.file("archive", world.copy(RECEIPT)).status == 200
     app.settle()
-    [waiting] = app.get("/api/pending").json["items"]
-    assert app.post("/api/pending/discard", {"id": waiting["id"]}).json["ok"]
-    assert app.post("/api/archive", world.copy(RECEIPT)).json["msg"] == "archived"      # and a second copy with it
+    take_back(app, "discard")
+    assert app.file("archive", world.copy(RECEIPT)).status == 200  # and a second copy with it
     app.settle()
     app.work("sync", w.ADA, "Archive")
-    assert app.post("/api/undo", {}).json["ok"]                   # one of the two goes back
+    take_back(app, "undo")                                         # one of the two goes back
     app.work("sync", w.ADA, "Archive")
     app.work("reconcile", w.ADA)
     where = world.where(RECEIPT)
@@ -499,14 +505,10 @@ PARCEL = "cy-inbox-03-unrelated.eml"                               # Cy's accoun
 def test_a_gmail_archive_the_server_made_unheard_is_put_back(app, world, way_out):
     before = world.where(PARCEL)
     world.server.drop_after("UID STORE", user=w.CY)               # \Inbox comes off, and the answer never comes
-    assert app.post("/api/archive", world.copy(PARCEL)).json["status"] == "accepted"
+    assert app.file("archive", world.copy(PARCEL)).status == 200
     app.settle()
     assert "INBOX" not in [box for _, box, _, _ in world.where(PARCEL)["server"]]
-    if way_out == "undo":
-        assert app.post("/api/undo", {}).json["ok"]
-    else:
-        [waiting] = app.get("/api/pending").json["items"]
-        assert app.post("/api/pending/discard", {"id": waiting["id"]}).json["ok"]
+    take_back(app, way_out)
     after = world.where(PARCEL)
     assert sorted(box for _, box, _, _ in after["server"]) == sorted(box for _, box, _, _ in before["server"])
     assert [r["folder"] for r in after["db"]] == [r["folder"] for r in before["db"]]
@@ -515,13 +517,15 @@ def test_a_gmail_archive_the_server_made_unheard_is_put_back(app, world, way_out
 def test_a_flag_change_on_its_way_shows_on_a_copy_undo_read_back_as_its_folder_syncs(app, world):
     """Undo reads its copy back without moving the folder's watermark, so the folder's next sync stores it again: the flag
     change still on its way stays on its row, not the flags the server has before it lands."""
-    assert app.post("/api/trash", world.copy(RECEIPT)).json["msg"] == "trashed"
+    assert app.file("trash", world.copy(RECEIPT)).status == 200
     app.settle()
-    assert app.post("/api/undo", {}).json["ok"]
+    take_back(app, "undo")
     [back] = world.where(RECEIPT)["db"]
     world.server.drop_after("SELECT", user=w.ADA)                 # the flag's try gets no answer
     copy = {"key": world.key(RECEIPT), "folder": "INBOX", "uid": back["uid"]}
-    assert app.post("/api/flag", {**copy, "flag": "flagged", "on": True}).json["status"] == "queued"
+    assert app.flag("flagged", copy).status == 200
+    app.settle()
+    assert app.get("/api/pending").json["waiting"] == 1
     app.work("sync", w.ADA, "INBOX")
     assert [r["flagged"] for r in world.where(RECEIPT)["db"]] == [1]
 
@@ -532,16 +536,15 @@ def test_an_original_a_refused_expunge_left_flagged_deleted_isnt_listed_beside_t
     hides it, so the Inbox lists the one copy, and a flag change shows on the row it was asked on."""
     world.server.without.add("MOVE")
     world.server.fail("UID EXPUNGE", user=w.ADA)                  # copied, and flagged \Deleted where it was
-    assert app.post("/api/archive", world.copy(RECEIPT)).json["msg"] == "archived"
+    assert app.file("archive", world.copy(RECEIPT)).status == 200
     app.settle()
-    assert app.post("/api/undo", {}).json["ok"]
+    take_back(app, "undo")
     app.work("sync", w.ADA, "INBOX")
     [(_, uid, flags)] = [(box, uid, flags) for _, box, uid, flags in world.where(RECEIPT)["server"]
                          if box == "INBOX" and "\\Deleted" not in flags]
     assert [(r["folder"], r["uid"]) for r in world.where(RECEIPT)["db"]] == [("INBOX", uid)]
-    listed = [i for i in app.get(f"/api/messages?account={w.ADA}&folder=INBOX").json["items"]
-              if i["key"] == world.key(RECEIPT)]
-    assert [i["uid"] for i in listed] == [uid]
-    copy = {"key": world.key(RECEIPT), "folder": "INBOX", "uid": uid}
-    assert app.post("/api/seen", {**copy, "seen": True}).status == 200
+    [listed] = [row for row in app.folder(w.ADA) if row["key"] == world.key(RECEIPT)]
+    assert listed["uid"] == uid
+    assert app.flag("seen", listed).status == 200
+    app.settle()
     assert [r["seen"] for r in world.where(RECEIPT)["db"]] == [1]

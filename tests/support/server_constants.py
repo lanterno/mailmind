@@ -11,16 +11,15 @@ OUTBOX_BACKOFF_CAP = 900
 # mm-server, events.rs: MAX_LISTENERS, the event streams open at once.
 MAX_LISTENERS = 8
 
-# mm-assistant, governor.rs: PRESENCE_SECONDS, how long after the last request someone still counts as here.
+# mm-assistant, governor.rs: PRESENCE_SECONDS, how long after the last thing they did someone still counts as here.
 PRESENCE_SECONDS = 45 * 60
 
 # mm-attention, followups.rs: EXPIRE_DAYS, how long a received nudge nags.
 EXPIRE_DAYS = 14
 
-# mm-server, assistant_wiring.rs: UI_QUIET, the API routes a hidden tab fetches on its own, which say nothing of
-# someone being here.
-UI_QUIET = frozenset({"/api/events", "/api/folders", "/api/outbox", "/api/pending", "/api/stats", "/api/upcoming",
-                      "/api/ai/draft-ahead", "/api/debug/health", "/api/places"})
+# mm-server, assistant_wiring.rs: UNATTENDED, the POSTs a window makes with nobody at it, beside its lists'
+# (/api/view/), which say nothing of someone being here.
+UNATTENDED = frozenset({"/api/briefing/since", "/api/places"})
 
 # mm-server, perimeter/csp.rs: page_policy(), the page's Content-Security-Policy.
 PAGE_POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; "

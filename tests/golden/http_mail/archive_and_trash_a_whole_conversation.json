@@ -15,10 +15,10 @@
      "uid": 1
     }
    ],
-   "msg": "filed",
-   "ok": true,
-   "queued": 0,
-   "undoable": true
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -122,13 +122,12 @@
  },
  {
   "body": {
-   "account": "ada@example.test",
+   "count": 2,
    "failed": 0,
-   "folder": "INBOX",
-   "label": "Archived",
-   "ok": true,
-   "remaining": 0,
-   "reversed": 2,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undone": "Archived",
    "waiting_for_full_run": 0
   },
   "headers": {
@@ -247,10 +246,10 @@
      "uid": 1
     }
    ],
-   "msg": "filed",
-   "ok": true,
-   "queued": 0,
-   "undoable": true
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -362,13 +361,12 @@
  },
  {
   "body": {
-   "account": "cy@example.test",
+   "count": 2,
    "failed": 0,
-   "folder": "INBOX",
-   "label": "Trashed",
-   "ok": true,
-   "remaining": 0,
-   "reversed": 2,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undone": "Trashed",
    "waiting_for_full_run": 0
   },
   "headers": {

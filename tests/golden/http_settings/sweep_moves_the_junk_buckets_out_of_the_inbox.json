@@ -146,7 +146,7 @@
      "stragglers": []
     }
    ],
-   "undo_group": "ug-sweep-ada"
+   "undo_group": "<undo group>"
   },
   "headers": {
    "cache-control": "no-store",

@@ -1,6 +1,6 @@
 [
  {
-  "note": "a control route over 1 MB: /api/seen",
+  "note": "a control route over 1 MB: /api/places",
   "value": {
    "body": "{\"type\": \"about:blank\", \"title\": \"Content Too Large\", \"status\": 413, \"detail\": \"payload too large\"}",
    "status": 413
@@ -8,6 +8,13 @@
  },
  {
   "note": "the send route over 38 MB: /api/send",
+  "value": {
+   "body": "{\"type\": \"about:blank\", \"title\": \"Content Too Large\", \"status\": 413, \"detail\": \"payload too large\"}",
+   "status": 413
+  }
+ },
+ {
+  "note": "a command over 38 MB: /api/command",
   "value": {
    "body": "{\"type\": \"about:blank\", \"title\": \"Content Too Large\", \"status\": 413, \"detail\": \"payload too large\"}",
    "status": 413

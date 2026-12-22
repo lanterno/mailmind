@@ -256,7 +256,7 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "GET /api/messages?account=ada@example.test&limit=lots",
+  "request": "GET /api/audit?limit=lots",
   "status": 400
  }
 ]

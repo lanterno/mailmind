@@ -1,0 +1,71 @@
+[
+ {
+  "note": "muted",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 3,
+    "date": 1793097600,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 2,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Lin Mori",
+    "sender_address": "lin@example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "12:30 is perfect. See you there.",
+    "subject": "Re: Lunch on Thursday?",
+    "summary": "",
+    "thread": "rf:ada@example.test:f55e4e75612a3def",
+    "thread_count": 3,
+    "uid": 2,
+    "unread": false,
+    "when": "6d ago",
+    "whole": true
+   },
+   {
+    "account": "bea@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 1,
+    "date": 1792404000,
+    "flagged": false,
+    "folder": "Folders/Clients",
+    "junk": false,
+    "key": 20,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Ivo Brandt",
+    "sender_address": "ivo@harbor.example.test",
+    "sent_to": [
+     {
+      "address": "bea@example.test",
+      "name": "Bea Novak"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "Kickoff notes",
+    "summary": "",
+    "thread": "rf:bea@example.test:b8304c2862f5ab91",
+    "thread_count": 1,
+    "uid": 1,
+    "unread": false,
+    "when": "2w ago",
+    "whole": false
+   }
+  ]
+ }
+]

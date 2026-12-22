@@ -236,14 +236,12 @@ def test_no_export_of_the_mail_holds_it(app, world):
 def test_no_list_or_search_names_them(app, world):
     """What the lists and a search say of the Sent copy is read from its bytes too."""
     sent_and_synced(app, world)
-    listed = app.get(f"/api/messages?account={w.ADA}&folder=Sent")
-    assert listed.status == 200 and "Fabric order" in json.dumps(listed.json)
-    no_trace(json.dumps(listed.json, ensure_ascii=False), "the Sent list")
+    listed = app.folder(w.ADA, "Sent")
+    assert "Fabric order" in [row["subject"] for row in listed]
+    no_trace(json.dumps(listed, ensure_ascii=False), "the Sent list")
 
     def found(q):
-        r = app.get(f"/api/search?q={q}")
-        assert r.status == 200
-        return [item["subject"] for item in r.json["items"]]
+        return [row["subject"] for row in app.search(q)]
     assert "Fabric order" in found("Fabric") and "Fabric order" in found("to:lin@example.test")
     for q in ("hidden.person", HIDDEN, "Ferris", f"to:{HIDDEN}"):
         assert found(q) == [], q

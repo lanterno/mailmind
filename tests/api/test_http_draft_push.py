@@ -26,7 +26,7 @@ def swatches_in_drafts(world):
 
 
 def listed(app, subject):
-    return [i for i in app.get(f"/api/messages?account={w.ADA}&folder=Drafts").json["items"] if i["subject"] == subject]
+    return [row for row in app.folder(w.ADA, "Drafts") if row["subject"] == subject]
 
 
 def test_a_draft_another_app_saved_twice_has_one_copy_once_saved_here(app, world):
@@ -47,14 +47,13 @@ def test_the_push_job_waits_its_turn_while_another_job_holds_the_account(app, wo
     assert r.status == 200 and r.json["pushed"] is False, r.json
     app.clock.shift(timedelta(minutes=2))
     world.server.hold("UID MOVE", user=w.ADA)
-    filed = threading.Thread(target=lambda: app.post("/api/archive", world.copy("ada-inbox-05-receipt.eml")))
     app.settle()
-    filed.start()
+    assert app.file("archive", world.copy("ada-inbox-05-receipt.eml")).status == 200
     assert world.server.held()               # the archive holds Ada's account, waiting for its server
     # It lets go a moment after the job asks: a job that only asked whenever the account was free found it taken.
     threading.Timer(0.5, world.server.let_go).start()
     app.work("drafts")
-    filed.join(30)
+    app.settle()
     [copy] = swatches_in_drafts(world)
     assert b"Two of each." in copy
     assert app.get("/api/outbox").json["drafts"] == []

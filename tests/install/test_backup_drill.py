@@ -245,9 +245,7 @@ def _listed(browser, name, subject, until):
     """Whether the webmail lists `subject` in `name`'s INBOX, once a refresh has synced it, by `until`."""
     while True:
         assert browser.post("/api/refresh", {}).status == 200
-        r = browser.get(f"/api/messages?account={sw.address(name)}&folder=INBOX&limit=500")
-        assert r.status == 200, r
-        if subject in {item["subject"] for item in r.json["items"]}:
+        if subject in {row["subject"] for row in browser.folder(sw.address(name))}:
             return
         assert time.monotonic() < until, f"{subject!r} wasn't listed for {name}"
         time.sleep(3)

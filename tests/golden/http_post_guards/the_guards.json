@@ -16,7 +16,7 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "POST /api/seen without the CSRF token",
+  "request": "POST /api/command without the CSRF token",
   "status": 403
  },
  {
@@ -36,7 +36,7 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "POST /api/seen with a wrong CSRF token",
+  "request": "POST /api/command with a wrong CSRF token",
   "status": 403
  },
  {
@@ -56,7 +56,7 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "POST /api/seen from a rebinding host",
+  "request": "POST /api/command from a rebinding host",
   "status": 403
  },
  {
@@ -76,12 +76,8 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "POST /api/seen with a foreign Origin",
+  "request": "POST /api/command with a foreign Origin",
   "status": 403
- },
- {
-  "note": "the message is still unread",
-  "value": 0
  },
  {
   "body": {
@@ -100,8 +96,12 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "POST /api/seen without an Origin",
+  "request": "POST /api/command without an Origin",
   "status": 403
+ },
+ {
+  "note": "the message is still unread",
+  "value": 0
  },
  {
   "body": {

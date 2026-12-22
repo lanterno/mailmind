@@ -36,8 +36,8 @@ def a_long_archive(world, n=MANY):
     """`n` messages in Ada's Archive, each a conversation of its own, the newest "Note 0", synced as one."""
     for i in range(n):
         world.server.deliver(w.ADA, "Archive", w.variant(
-            "ada-inbox-02-lunch-confirm.eml", Message_ID=f"<note-{i}@example.test>", Subject=f"Note {i}",
-            In_Reply_To=f"<note-none-{i}@example.test>", References=f"<note-none-{i}@example.test>",
+            "ada-inbox-02-lunch-confirm.eml", Message_ID=f"<old-{i}@example.test>", Subject=f"Note {i}",
+            In_Reply_To=f"<old-none-{i}@example.test>", References=f"<old-none-{i}@example.test>",
             Date=f"Sun, 01 Nov 2026 {(i // 60) % 24:02d}:{i % 60:02d}:00 +0000"))
     world.sync(w.ADA, "Archive")
 
@@ -158,13 +158,6 @@ def lands(app, world, n, tag="late"):
     app.settle()
 
 
-def asks(page, path):
-    """The bodies of each request the page sends to `path` from now on."""
-    asked = []
-    page.pw.on("request", lambda req: asked.append(req.post_data) if req.url.endswith(path) else None)
-    return asked
-
-
 def test_mail_that_lands_moves_the_rows_held_without_opening_the_list_again_and_the_row_on_screen_stays(page, app, world):
     a_long_inbox(world)
     everything(page)
@@ -172,7 +165,7 @@ def test_mail_that_lands_moves_the_rows_held_without_opening_the_list_again_and_
     on_screen = page.locator(f'#rows .row[data-at="{first_on_screen(page) + 2}"]')
     subject = on_screen.locator(".sj").text_content()
     at, top = int(on_screen.get_attribute("data-at")), on_screen.bounding_box()["y"]
-    opened, heard = asks(page, "/api/view/open"), asks(page, "/api/view/changed")
+    opened, heard = page.views("open"), page.views("hear")
     lands(app, world, 3)
     expect(page.locator("#count")).to_have_text(re.compile(rf"^{MANY + CORPUS + 3} conversations"))
     again = held(page).filter(has=page.locator(".sj", has_text=re.compile(f"^{re.escape(subject)}$")))
@@ -216,7 +209,7 @@ def test_a_message_read_in_the_unread_tab_stays_where_it_stands_as_the_list_hear
     expect(unread).to_have_attribute("aria-selected", "true")
     row = page.locator('#rows .row[data-at="1"]')
     subject = row.locator(".sj").text_content()
-    with page.pw.expect_response(re.compile(r"/api/command/flag$")) as seen:   # read once the reader dwells on it
+    with page.expect_command("flag", flag="seen", on=True) as seen:   # read once the reader dwells on it
         row.click()
     assert seen.value.status == 200, seen.value.text()
     total = int(re.match(r"\d+ of (\d+)$", page.locator(".rd-pos").text_content()).group(1))
@@ -230,13 +223,6 @@ def test_a_message_read_in_the_unread_tab_stays_where_it_stands_as_the_list_hear
     clean(page)
 
 
-def asks_for_rows(page):
-    """Each window the page asks a held list's view for, from now on."""
-    asked = []
-    page.pw.on("request", lambda req: asked.append(req.post_data) if req.url.endswith("/api/view/visible") else None)
-    return asked
-
-
 @pytest.mark.parametrize("how", ["phone", "focus reading"])
 def test_a_hidden_list_asks_for_no_rows_and_keeps_the_one_open_in_the_reader(page, world, how):
     a_long_inbox(world)
@@ -244,7 +230,7 @@ def test_a_hidden_list_asks_for_no_rows_and_keeps_the_one_open_in_the_reader(pag
         page.set_viewport_size({"width": 400, "height": 800})
     everything(page)
     page.wait_for_timeout(300)
-    asked = asks_for_rows(page)
+    asked = page.views("show")
     page.locator('#rows .row[data-at="5"]').click()
     total = MANY + CORPUS
     expect(page.locator(".rd-pos")).to_have_text(f"6 of {total}")
@@ -260,6 +246,217 @@ def test_a_hidden_list_asks_for_no_rows_and_keeps_the_one_open_in_the_reader(pag
     else:
         page.keyboard.press("j")
     expect(page.locator(".rd-pos")).to_have_text(f"7 of {total}")
+    clean(page)
+
+
+@pytest.mark.parametrize("landed", [0, 5])
+@pytest.mark.parametrize("how", ["phone", "focus reading", "narrow window"])
+def test_a_list_stands_where_it_was_scrolled_once_it_shows_again(page, app, world, how, landed):
+    a_long_inbox(world)
+    if how != "focus reading":
+        page.set_viewport_size({"width": 400 if how == "phone" else 1024, "height": 800})
+    everything(page)
+    scroll_to(page, 0.4)
+    row = page.locator(f'#rows .row[data-at="{first_on_screen(page) + 1}"]')
+    subject, stood = row.locator(".sj").text_content(), row.bounding_box()["y"]
+    row.click()
+    if how == "focus reading":
+        page.keyboard.press("Enter")
+    elif how == "narrow window":
+        page.set_viewport_size({"width": 800, "height": 800})
+    expect(page.locator("#list")).to_be_hidden()
+    page.wait_for_timeout(300)                              # drawn again, hidden, as the message is read
+    if landed:
+        lands(app, world, landed)
+        expect(page.locator(".rd-pos")).to_have_text(re.compile(rf" of {MANY + CORPUS + landed}$"))
+    if how == "focus reading":
+        page.keyboard.press("Escape")
+    elif how == "narrow window":
+        page.set_viewport_size({"width": 1024, "height": 800})
+    else:
+        page.go_back()
+    expect(page.locator("#list")).to_be_visible()
+    page.wait_for_timeout(300)
+    again = held(page).filter(has=page.locator(".sj", has_text=re.compile(f"^{re.escape(subject)}$")))
+    assert abs(again.bounding_box()["y"] - stood) < 2
+    clean(page)
+
+
+# A row well inside the list's screen, and where one stands now.
+WELL_IN = """() => {
+    const top = document.querySelector('#list').getBoundingClientRect().top + 250;
+    const row = [...document.querySelectorAll('#rows .row[data-at]')].find((r) => r.getBoundingClientRect().top > top);
+    return [row.dataset.key, row.getBoundingClientRect().top];
+}"""
+TOP_OF = "(key) => document.querySelector(`#rows .row[data-key='${key}']`)?.getBoundingClientRect().top"
+
+
+def test_the_row_on_screen_stays_in_sight_as_the_list_is_made_wider(page, world):
+    a_long_inbox(world)
+
+    def with_gists(route):
+        answer = route.fetch(headers={**route.request.headers, "sec-fetch-site": "same-origin"})     # as the page's own
+        said = answer.json()
+        for sent in (said.get("batch") or {}).get("ranges", []):
+            for row in sent["rows"]:
+                row["summary"] = " ".join(["words"] * (6 + row["key"] % 17))     # one line or two, by the list's width
+        route.fulfill(response=answer, json=said)
+
+    for asked in ("open", "show", "hear"):
+        page.pw.route(f"**/api/view/{asked}", with_gists)
+    everything(page)
+    scroll_to(page, 0.5)
+    page.wait_for_timeout(500)
+    key, stood = page.evaluate(WELL_IN)
+    bar = page.get_by_role("separator").bounding_box()
+    page.mouse.move(bar["x"] + bar["width"] / 2, bar["y"] + 300)
+    page.mouse.down()
+    for by in range(20, 201, 20):
+        page.mouse.move(bar["x"] + bar["width"] / 2 + by, bar["y"] + 300)
+        page.wait_for_timeout(40)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    # The first row on screen is the one held, and those between the two take fewer lines.
+    assert stood - 120 < page.evaluate(TOP_OF, key) <= stood + 2
+    clean(page)
+
+
+def test_the_word_of_new_mail_moves_no_row_of_a_list_scrolled(page, app, world):
+    a_long_archive(world)
+    page.goto("/")
+    folder(page, "Archive", "Archive")
+    expect(held(page).first).to_be_visible()
+    scroll_to(page, 0.4)
+    page.wait_for_timeout(500)
+    key, stood = page.evaluate(WELL_IN)
+    page.evaluate("""(key) => {
+        const top = () => document.querySelector(`#rows .row[data-key='${key}']`).getBoundingClientRect().top;
+        window.stoodAt = [top()];
+        const look = () => { window.stoodAt.push(top()); requestAnimationFrame(look); };
+        requestAnimationFrame(look);
+    }""", key)
+    lands(app, world, 1)
+    expect(page.locator("#newPill")).to_be_attached()
+    page.wait_for_timeout(300)
+    assert max(abs(at - stood) for at in page.evaluate("window.stoodAt")) < 2
+    clean(page)
+
+
+def test_a_list_at_its_very_top_shows_mail_as_it_lands(page, app, world):
+    a_long_inbox(world, 40)
+    everything(page)
+    expect(held(page).first).to_be_visible()
+    page.wait_for_timeout(300)
+    lands(app, world, 2)
+    subject_shown(page, "Late 0")
+    page.wait_for_timeout(300)
+    assert page.locator("#list").evaluate("el => el.scrollTop") == 0
+    # The marked rows' bar comes over the rows, and the row marked stays under the pointer.
+    row = page.locator('#rows .row[data-at="3"]')
+    stood = row.bounding_box()["y"]
+    row.hover()
+    row.locator(".cbx").click()
+    expect(page.locator(".bulkbar")).to_be_visible()
+    page.wait_for_timeout(100)
+    assert abs(row.bounding_box()["y"] - stood) < 2
+    clean(page)
+
+
+@pytest.mark.parametrize("marked", [1, 3])
+def test_a_list_at_its_top_stays_there_as_its_first_rows_are_marked_and_filed(page, app, world, marked):
+    a_long_inbox(world, 40)
+    everything(page)
+    for at in range(marked):
+        row = page.locator(f'#rows .row[data-at="{at}"]')
+        row.hover()
+        row.locator(".cbx").click()
+    expect(page.locator(".bulkbar .bcount")).to_have_text(f"{marked} selected")
+    page.locator(".bulkbar .bb").filter(has_text="Archive").click()
+    expect(page.locator("#toast")).to_have_text(f"Archived {marked}")
+    expect(page.locator("#count")).to_have_text(re.compile(rf"^{40 + CORPUS - marked} conversations"))
+    page.wait_for_timeout(300)
+    assert page.locator("#list").evaluate("el => el.scrollTop") == 0
+    lands(app, world, 1)
+    subject_shown(page, "Late 0")
+    clean(page)
+
+
+def test_a_first_row_that_leaves_its_tab_leaves_no_gap(page, world):
+    page.goto("/")
+    page.get_by_role("tab", name=re.compile("^Unread")).click()
+    first = page.locator('#rows .row[data-at="0"]')
+    stood = first.bounding_box()["y"]
+    with page.expect_command("flag", flag="seen", on=True):            # read once the reader dwells on it
+        first.click()
+    page.keyboard.press("Escape")
+    expect(first).to_have_count(0)
+    page.wait_for_timeout(300)
+    assert abs(held(page).first.bounding_box()["y"] - stood) < 2
+    clean(page)
+
+
+def test_a_list_come_to_from_one_that_was_scrolled_starts_at_its_top(page, world):
+    a_long_inbox(world)
+    a_long_archive(world)
+    everything(page)
+    folder(page, "Archive", "Archive")
+    expect(page.locator(".rd-pos")).to_have_text(re.compile(r"^1 of "))
+    scroll_to(page, 0.4)
+    expect(held(page).first).not_to_have_attribute("data-at", "0")
+    folder(page, "INBOX", "Inbox")
+    expect(held(page).first).to_have_attribute("data-at", "0")
+    expect(held(page).first).to_be_in_viewport()
+    assert page.locator("#list").evaluate("el => el.scrollTop") == 0
+    clean(page)
+
+
+def test_k_brings_the_row_it_opens_out_from_under_the_lists_head(page, world):
+    a_long_inbox(world, 40)
+    everything(page)
+    scroll_to(page, 0.5)
+    page.locator(f'#rows .row[data-at="{first_on_screen(page) + 3}"]').click()
+    for _ in range(6):
+        page.keyboard.press("k")
+        page.wait_for_timeout(100)
+    row, head = page.locator('#rows .row[aria-selected="true"]').bounding_box(), page.locator(".listhead").bounding_box()
+    assert row["y"] >= head["y"] + head["height"] - 1
+    clean(page)
+
+
+def test_marks_stay_as_other_messages_open_and_as_a_row_is_filed_or_snoozed_on_its_own(page, world):
+    a_long_inbox(world, 12)
+    everything(page)
+    count = page.locator(".bulkbar .bcount")
+    page.locator('#rows .row[data-at="0"]').click()
+    for n in (1, 2, 3):
+        page.keyboard.press("x")
+        expect(count).to_have_text(f"{n} selected")
+        page.keyboard.press("j")
+    expect(count).to_have_text("3 selected")
+    away = held(page).nth(6)
+    subject = away.locator(".sj").text_content()
+    away.hover()
+    away.locator('[data-racts="snooze"]').click()
+    page.get_by_role("dialog", name="Snooze until").locator('button[data-preset="tomorrow"]').click()
+    expect(held(page).filter(has=page.locator(".sj", has_text=re.compile(f"^{re.escape(subject)}$")))).to_have_count(0)
+    expect(count).to_have_text("3 selected")
+    folder(page, "Archive", "Archive")
+    expect(page.locator(".bulkbar")).to_be_hidden()          # marks are of the list they were made in
+    clean(page)
+
+
+def test_the_word_of_new_mail_elsewhere_stays_in_sight_over_a_list_at_its_top(page, app, world):
+    a_long_archive(world, 40)
+    page.goto("/")
+    folder(page, "Archive", "Archive")
+    expect(held(page).first).to_be_visible()
+    lands(app, world, 1)
+    pill = page.locator("#newPill")
+    expect(pill).to_be_in_viewport()
+    page.wait_for_timeout(1500)                             # the digest read again draws the page once more
+    assert page.locator("#list").evaluate("el => el.scrollTop") == 0
+    pill.click()                                            # nothing stands over it
+    expect(page.locator("#listTitle")).to_have_text("Inbox")
     clean(page)
 
 
@@ -331,7 +528,7 @@ def test_the_reader_keeps_its_place_as_the_list_scrolls_away_from_it_and_j_k_and
     clean(page)
 
 
-VISIBLE, CHANGED = (re.compile(rf"/api/view/{verb}$") for verb in ("visible", "changed"))
+SHOW, HEAR = "**/api/view/show", "**/api/view/hear"
 
 
 @pytest.mark.parametrize("key, said", [("w", "^Muted$"), ("e", "^Archived")], ids=["muted", "archived"])
@@ -340,15 +537,15 @@ def test_a_list_told_twice_at_once_that_it_changed_hears_it_from_the_view_it_sho
     r = held(page).filter(has=page.locator(".thr-count")).filter(has_text="unch").first
     r.click()
     expect(page.locator("#thread .tmsg")).to_have_count(3)
-    opened, closed = asks(page, "/api/view/open"), asks(page, "/api/view/close")
+    opened, closed = page.views("open"), page.views("close")
     first = []
-    page.pw.route(CHANGED, lambda route: first.append(route) if not first else route.continue_())
-    with page.pw.expect_request(CHANGED):                 # told as the server answers, and as its event says
+    page.pw.route(HEAR, lambda route: first.append(route) if not first else route.continue_())
+    with page.pw.expect_request(HEAR):                    # told as the server answers, and as its event says
         page.keyboard.press(key)
     expect(page.locator("#toast")).to_have_text(re.compile(said))
-    with page.pw.expect_response(CHANGED):                # the first told answers late, and the other waits for it
+    with page.pw.expect_response(HEAR):                   # the first told answers late, and the other waits for it
         first[0].continue_()
-    with page.pw.expect_response(VISIBLE) as shown:
+    with page.pw.expect_response(SHOW) as shown:
         page.set_viewport_size({"width": 1440, "height": 500})     # the list shows fewer rows, and says so to its view
     assert shown.value.status == 200, shown.value.text()
     expect(r).to_have_count(0)
@@ -362,8 +559,7 @@ def test_a_message_read_from_a_search_for_unread_mail_stays_in_it_until_the_read
     notes = held(page).filter(has=page.locator(".sj", has_text=re.compile(r"^Note \d$")))
     expect(notes).to_have_count(5)
     name = notes.nth(1).locator(".sj").text_content()
-    read = re.compile(r"/api/command/flag$")
-    with page.pw.expect_response(read):                   # read once the reader dwells on it
+    with page.expect_command("flag", flag="seen", on=True):   # read once the reader dwells on it
         notes.nth(1).click()
     lands(app, world, 1)                                  # and the search hears of a change
     late = held(page).filter(has=page.locator(".sj", has_text=re.compile("^Late 0$")))
@@ -371,7 +567,7 @@ def test_a_message_read_from_a_search_for_unread_mail_stays_in_it_until_the_read
     expect(notes).to_have_count(5)
     expect(notes.nth(1).locator(".sj")).to_have_text(name)
     expect(notes.nth(1)).to_have_attribute("aria-selected", "true")
-    with page.pw.expect_response(read):
+    with page.expect_command("flag", flag="seen", on=True):
         page.keyboard.press("j")
     lands(app, world, 1, tag="later")
     expect(late).to_have_count(2)

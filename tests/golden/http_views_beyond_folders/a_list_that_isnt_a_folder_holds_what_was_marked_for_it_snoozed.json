@@ -1,0 +1,71 @@
+[
+ {
+  "note": "snoozed",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "receipts/transactional",
+    "count": 1,
+    "date": 1793271900,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 5,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Thimble & Co",
+    "sender_address": "orders@thimble.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": "Ada Park"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Thanks for your order. Order 1042 1 x Linen thread, natural 4.50 Total 4.50 Paid with card ending 0000.",
+    "subject": "Your receipt for order 1042",
+    "summary": "",
+    "thread": "rf:ada@example.test:d6830290e0dcf6f0",
+    "thread_count": 1,
+    "uid": 5,
+    "unread": true,
+    "when": "wakes tomorrow 8:00 AM",
+    "whole": false
+   },
+   {
+    "account": "bea@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "personal/protected",
+    "count": 1,
+    "date": 1793484600,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 19,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Example Bank",
+    "sender_address": "alerts@bank.example.test",
+    "sent_to": [
+     {
+      "address": "bea@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "We noticed a new sign-in from a Mac. If this was you, no action is needed.",
+    "subject": "New sign-in to your account",
+    "summary": "",
+    "thread": "rf:bea@example.test:b3330a7a33c000ec",
+    "thread_count": 1,
+    "uid": 2,
+    "unread": false,
+    "when": "wakes Nov 9",
+    "whole": false
+   }
+  ]
+ }
+]

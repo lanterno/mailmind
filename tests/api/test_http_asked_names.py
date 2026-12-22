@@ -1,19 +1,20 @@
 """Every name a route reads of a request is one api/openapi.json declares for it.
 
-The document is kept by hand, and the server reads a request name by name (core/crates/mm-server/src/posted.rs, body.rs,
-schema.rs and query.rs), so nothing else would notice a field a route reads that the document never offers the page:
+The document is kept by hand, and the server reads a request name by name (core/crates/mm-server/src/body.rs and
+query.rs), so nothing else would notice a field a route reads that the document never offers the page:
 the page's types wouldn't have it, and the Mac app's wouldn't either. The test launcher's build records each name a
 route asks of a request's body or query string, given or not (core/crates/mm-server/src/asked.rs, the `asked` line of
 support/served.py). This walks every route, each POST with a body it takes (test_http_declared_fields.py's) and each
 GET with no query, and holds each name asked to the route's request schema, or its query parameters. A name read inside
-a field's value (`draft.host`, `copies.key`) is held to that field's schema, and each name the document declares inside
-a field is held the other way, to be one its route reads: the walk gives every such field a value. A value a use case
+a field's value (`draft.host`, `credential.value`) is held to that field's schema, and each name the document declares
+inside a field is held the other way, to be one its route reads: the walk gives every such field a value. A value a use case
 judges itself (a composer's `attachments` and `resume`, an account's `credential`, an import's `held`) is handed on with
 only the names its route picked out of it (`Fields::picked`), so those are asked too. A route or a field added tomorrow is
 walked with no edit here.
 
 A name read only on a path the walk doesn't take goes unseen; what the walk does reach is most of what a route reads,
-since a route reads its fields before it judges them."""
+since a route reads its fields before it judges them. A call the document leaves to the core's contract is read by the
+contract's type alone, so it asks no name, and none is declared: test_http_request_bodies.py holds those."""
 import urllib.parse
 
 import pytest
@@ -22,6 +23,7 @@ import route_tables
 import schema_document
 from api.test_http_declared_fields import ALSO, FITTING, body_schema, taken, words
 from api.test_http_malformed_input import WALK_LEAVES_OUT
+from api.test_http_request_bodies import left_to_the_contract
 from fixtures import world as w
 
 # The event stream goes on until the server stops.
@@ -179,9 +181,10 @@ def test_every_name_a_route_reads_is_one_the_document_declares(app, world, ai):
     assert found == [], "names read that api/openapi.json doesn't declare:\n" + "\n".join(map(str, found))
     unread = unread_inside(asked)
     assert unread == [], "names api/openapi.json declares inside a field that no route read:\n" + "\n".join(map(str, unread))
+    assert not {p for _, p, _, _ in asked} & left_to_the_contract().keys()
     # The walk reads what it holds: every POST but the few that take no body asks a name of it, and every GET that
     # declares a parameter asks one of its query string.
-    assert len({(m, p) for m, p, part, _ in asked if part == "body"}) > 60
+    assert len({(m, p) for m, p, part, _ in asked if part == "body"}) > 50
     assert len({(m, p) for m, p, part, _ in asked if part == "query"}) > 20
 
 

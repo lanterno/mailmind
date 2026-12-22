@@ -1,0 +1,71 @@
+[
+ {
+  "note": "reply_later",
+  "value": [
+   {
+    "account": "ada@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "newsletters/marketing",
+    "count": 1,
+    "date": 1793170800,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": true,
+    "key": 3,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "The Weekly Loom",
+    "sender_address": "news@loom.example.test",
+    "sent_to": [
+     {
+      "address": "ada@example.test",
+      "name": null
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "",
+    "subject": "This week: five new patterns",
+    "summary": "",
+    "thread": "rf:ada@example.test:744c453dcb89c684",
+    "thread_count": 1,
+    "uid": 3,
+    "unread": true,
+    "when": "Reply later",
+    "whole": false
+   },
+   {
+    "account": "cy@example.test",
+    "action": "",
+    "attachment": false,
+    "bucket": "other/personal-ish",
+    "count": 3,
+    "date": 1793201400,
+    "flagged": false,
+    "folder": "INBOX",
+    "junk": false,
+    "key": 23,
+    "needs_you": false,
+    "reply_worthy": false,
+    "sender": "Mae Lindqvist",
+    "sender_address": "mae@guild.example.test",
+    "sent_to": [
+     {
+      "address": "cy@example.test",
+      "name": "Cy Okafor"
+     }
+    ],
+    "sent_to_more": 0,
+    "snippet": "Booked for the 14th.",
+    "subject": "Re: Guild meetup venue",
+    "summary": "",
+    "thread": "gm:cy@example.test:1800000000000000001",
+    "thread_count": 3,
+    "uid": 2,
+    "unread": true,
+    "when": "Reply later",
+    "whole": true
+   }
+  ]
+ }
+]

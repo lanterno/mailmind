@@ -2,8 +2,13 @@
  {
   "body": {
    "count": 1,
-   "ok": true,
-   "until": 1793642400
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "until": 1793642400,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -21,8 +26,13 @@
  {
   "body": {
    "count": 1,
-   "ok": true,
-   "until": 1793698200
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "until": 1793698200,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -39,75 +49,71 @@
  },
  {
   "note": "Ada's INBOX while both sleep",
-  "value": {
-   "rows": [
-    [
-     "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
-     false
-    ],
-    [
-     "The finished quilt",
-     false
-    ],
-    [
-     "Menu d’août — nouveautés ☕",
-     false
-    ],
-    [
-     "Monthly statement",
-     false
-    ],
-    [
-     "Fwd: Fabric samples",
-     false
-    ],
-    [
-     "Design review",
-     false
-    ],
-    [
-     "[quilt] Build #412 passed",
-     true
-    ],
-    [
-     "This week: five new patterns",
-     false
-    ],
-    [
-     "Re: Lunch on Thursday?",
-     false
-    ],
-    [
-     "Lunch on Thursday?",
-     true
-    ]
+  "value": [
+   [
+    "CONGRATULATIONS you have WON $1,000,000 - claim your prize now",
+    true
    ],
-   "status": 200
-  }
+   [
+    "The finished quilt",
+    true
+   ],
+   [
+    "Menu d’août — nouveautés ☕",
+    true
+   ],
+   [
+    "Monthly statement",
+    true
+   ],
+   [
+    "Fwd: Fabric samples",
+    true
+   ],
+   [
+    "Design review",
+    true
+   ],
+   [
+    "[quilt] Build #412 passed",
+    false
+   ],
+   [
+    "This week: five new patterns",
+    true
+   ],
+   [
+    "Re: Lunch on Thursday?",
+    true
+   ],
+   [
+    "Lunch on Thursday?",
+    false
+   ]
+  ]
  },
  {
   "note": "Ada's Snoozed",
-  "value": {
-   "rows": [
-    [
-     "Your receipt for order 1042",
-     false
-    ],
-    [
-     "Projet d’atelier — planning de novembre",
-     false
-    ]
+  "value": [
+   [
+    "Your receipt for order 1042",
+    true
    ],
-   "status": 200
-  }
+   [
+    "Projet d’atelier — planning de novembre",
+    true
+   ]
+  ]
  },
  {
   "body": {
-   "account": null,
-   "folder": null,
-   "label": "Snoozed",
-   "ok": true,
-   "remaining": 1
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undone": "Snoozed",
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -124,15 +130,12 @@
  },
  {
   "note": "Ada's Snoozed after undo",
-  "value": {
-   "rows": [
-    [
-     "Your receipt for order 1042",
-     false
-    ]
-   ],
-   "status": 200
-  }
+  "value": [
+   [
+    "Your receipt for order 1042",
+    true
+   ]
+  ]
  },
  {
   "note": "after 18:00 the receipt wakes unread",
@@ -146,9 +149,6 @@
  },
  {
   "note": "Ada's Snoozed after the wake",
-  "value": {
-   "rows": [],
-   "status": 200
-  }
+  "value": []
  }
 ]

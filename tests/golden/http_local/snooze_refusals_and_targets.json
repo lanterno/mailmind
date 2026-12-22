@@ -81,7 +81,7 @@
  },
  {
   "body": {
-   "detail": "bad snooze time",
+   "detail": "bad request",
    "status": 400,
    "title": "Refused",
    "type": "/problems/refused"
@@ -101,13 +101,14 @@
  },
  {
   "body": {
-   "count": 0,
-   "ok": true,
-   "until": 1793692800
+   "detail": "bad request",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
   },
   "headers": {
    "cache-control": "no-store",
-   "content-type": "application/json",
+   "content-type": "application/problem+json",
    "cross-origin-opener-policy": "same-origin",
    "cross-origin-resource-policy": "same-origin",
    "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
@@ -116,17 +117,18 @@
    "x-frame-options": "DENY"
   },
   "request": "snooze: no target",
-  "status": 200
+  "status": 400
  },
  {
   "body": {
-   "count": 0,
-   "ok": true,
-   "until": 1793692800
+   "detail": "not found",
+   "status": 404,
+   "title": "Not found",
+   "type": "/problems/not-found"
   },
   "headers": {
    "cache-control": "no-store",
-   "content-type": "application/json",
+   "content-type": "application/problem+json",
    "cross-origin-opener-policy": "same-origin",
    "cross-origin-resource-policy": "same-origin",
    "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
@@ -135,13 +137,18 @@
    "x-frame-options": "DENY"
   },
   "request": "snooze: a missing message",
-  "status": 200
+  "status": 404
  },
  {
   "body": {
    "count": 3,
-   "ok": true,
-   "until": 1793692800
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "undo_group": "<undo group>",
+   "until": 1793692800,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -159,8 +166,13 @@
  {
   "body": {
    "count": 2,
-   "ok": true,
-   "until": 1793692800
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 1,
+   "undo_group": "<undo group>",
+   "until": 1793692800,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -172,7 +184,7 @@
    "x-content-type-options": "nosniff",
    "x-frame-options": "DENY"
   },
-  "request": "snooze: a list of copies",
+  "request": "snooze: two messages and one that is missing",
   "status": 200
  },
  {
@@ -228,7 +240,11 @@
  {
   "body": {
    "count": 3,
-   "ok": true
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -245,12 +261,14 @@
  },
  {
   "body": {
-   "count": 0,
-   "ok": true
+   "detail": "bad request",
+   "status": 400,
+   "title": "Refused",
+   "type": "/problems/refused"
   },
   "headers": {
    "cache-control": "no-store",
-   "content-type": "application/json",
+   "content-type": "application/problem+json",
    "cross-origin-opener-policy": "same-origin",
    "cross-origin-resource-policy": "same-origin",
    "permissions-policy": "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=()",
@@ -259,7 +277,7 @@
    "x-frame-options": "DENY"
   },
   "request": "unsnooze nothing",
-  "status": 200
+  "status": 400
  },
  {
   "note": "snoozed rows after",

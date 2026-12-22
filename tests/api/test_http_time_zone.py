@@ -62,7 +62,7 @@ def test_a_snooze_wakes_in_the_zone_the_person_keeps_from_the_moment_they_keep_i
     keep_zone(ada, "Asia/Tokyo")
     assert tomorrow(ada) == TOMORROW_TOKYO, "her App reads the clock in Tokyo at once"
     [item] = inbox(ada, ADA)
-    r = ada.post("/api/snooze", {"key": item["key"], "folder": item["folder"], "uid": item["uid"], "preset": "tomorrow"})
+    r = ada.snooze(item, preset="tomorrow")
     assert r.status == 200, r
     assert r.json["until"] == TOMORROW_TOKYO
 

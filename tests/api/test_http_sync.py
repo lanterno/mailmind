@@ -1,29 +1,23 @@
 """What a sync keeps of new mail beyond its row, over HTTP: an Inbox message that carries an invite is stored with its
 body, as opening it would store it, so Today & next has the invite without the message ever being opened; so is one
 short enough for the first 64 KiB a sync reads of it to hold all of it, and a longer one waits for the body backfill or
-to be opened. Of mail past sixty days a sync reads 16 KiB, its preview the same, but for what Undo brings back. And when a folder is caught up as it opens: once a minute at most, never the Inbox, and at once after
-MailMind put mail there. An account's first sync stores what its Inbox held before, which is no new mail."""
+to be opened. Of mail past sixty days a sync reads 16 KiB, its preview the same, but for what Undo brings back. And when
+a folder is caught up as it opens: once a minute at most, never the Inbox, and at once after MailMind put mail there. An
+account's first sync stores what its Inbox held before, which is no new mail."""
 import json
 from email.message import EmailMessage
 from email.policy import SMTP
-from urllib.parse import quote, urlencode
+from urllib.parse import urlencode
 
 import pytest
 
 from event_stream import Stream
 from fixtures import world as w
 import stored as store
+from stored import rows
 
 INVITE = "ada-inbox-06-outlook-invite.eml"
 DEE = "dee@example.test"            # not one of the world's accounts
-
-
-def rows(sql, *args):
-    c = store.conn()
-    try:
-        return [dict(r) for r in c.execute(sql, args)]
-    finally:
-        c.close()
 
 
 def row(uid, folder="INBOX"):
@@ -53,8 +47,7 @@ def with_pdf(message_id):
 
 
 def found(app, words):
-    return [r["uid"] for r in app.get(f"/api/search?scope=all&account={w.ADA}&q={quote(words)}").json["items"]
-            if r["folder"] == "INBOX"]
+    return [r["uid"] for r in app.search(words, account=w.ADA) if r["folder"] == "INBOX"]
 
 
 def test_a_short_message_is_kept_whole_as_it_arrives_and_a_longer_one_waits_to_be_fetched(app, world):
@@ -97,10 +90,9 @@ def catch_ups(world, folder):
 
 
 def opened(app, folder):
-    r = app.get(f"/api/messages?account={w.ADA}&folder={folder}")
-    assert r.status == 200, r.json
+    listed = app.folder(w.ADA, folder)
     app.settle()                                 # the catch-up it set going has ended
-    return r.json
+    return listed
 
 
 def test_a_folder_opened_again_soon_is_caught_up_once(app, world):
@@ -130,24 +122,20 @@ def test_a_draft_saved_says_what_it_says_in_the_drafts_list(app, world):
                                     "subject": "Swatch order", "text": "Two of each, in the blue."}).json
     assert saved["ok"] and saved["pushed"]
     opened(app, "Drafts")
-    [draft] = [r for r in opened(app, "Drafts")["items"] if r["subject"] == "Swatch order"]
+    [draft] = [r for r in opened(app, "Drafts") if r["subject"] == "Swatch order"]
     assert "Two of each, in the blue." in draft["snippet"]
 
 
-@pytest.mark.parametrize("how", ["one", "conversation", "marked"])
-def test_a_move_lets_its_folder_catch_up_on_its_next_open(app, world, how):
+@pytest.mark.parametrize("named", ["copy", "whole"])
+def test_a_move_lets_its_folder_catch_up_on_its_next_open(app, world, named):
     world.server.add_folder(w.ADA, CLIENTS)
     world.server.deliver(w.ADA, CLIENTS, w.variant(CONFIRM, Message_ID="<filed-before@example.test>"))
     opened(app, CLIENTS)                         # its first scan
     opened(app, CLIENTS)                         # read just now: no catch-up
     assert catch_ups(world, CLIENTS) == []
-    copy = world.copy(CONFIRM)
-    path, body = {"one": ("/api/move", {**copy, "to": CLIENTS}),
-                  "conversation": ("/api/thread/move", {**copy, "to": CLIENTS}),
-                  "marked": ("/api/bulk/move", {"to": CLIENTS, "rows": [{**copy, "whole": False}]})}[how]
-    assert app.post(path, body).status == 200
+    assert app.move(CLIENTS, getattr(world, named)(CONFIRM)).status == 200
     app.work("commands")
-    assert opened(app, CLIENTS)["items"]
+    assert opened(app, CLIENTS)
     assert len(catch_ups(world, CLIENTS)) == 1
 
 
@@ -179,7 +167,7 @@ def test_an_accounts_first_sync_is_no_new_mail_and_what_comes_after_it_is(app, w
     app.post("/api/refresh", {})
     app.settle()
     # Muting a thread says so on the stream: everything the sync said comes before it.
-    app.post("/api/mute", {"account": w.CY, "thread_id": world.row("cy-inbox-01-thread-start.eml")["thread_id"]})
+    app.command("mute", world.copy("cy-inbox-01-thread-start.eml"))
     said = heard_until(stream, "mute")
     assert any(is_a(f, "sync-done") and DEE in f for f in said), said
     assert not any(is_a(f, "new-mail") for f in said), said
@@ -209,7 +197,7 @@ def test_a_first_sync_of_one_message_names_none_and_the_one_after_it_names_its_u
 
     app.post("/api/refresh", {})
     app.settle()
-    app.post("/api/mute", {"account": w.CY, "thread_id": world.row("cy-inbox-01-thread-start.eml")["thread_id"]})
+    app.command("mute", world.copy("cy-inbox-01-thread-start.eml"))
     said = heard_until(stream, "mute")
     assert any(is_a(f, "sync-done") and DEE in f for f in said), said
     assert not any(is_a(f, "new-mail") for f in said), said
@@ -286,11 +274,11 @@ def test_older_mail_undo_brings_back_is_read_as_far_as_recent_mail(app, world):
     uid = world.deliver(w.ADA, "INBOX", dated("<ada-old-plans@example.test>", OLD, "The old plans, attached.", 30))
     assert row(uid)["body_fetched"] == 0
     key = row(uid)["message_key"]
-    assert app.post("/api/archive", {"key": key, "folder": "INBOX", "uid": uid}).status == 200
+    assert app.file("archive", {"key": key, "folder": "INBOX", "uid": uid}).status == 200
     app.settle()
     app.work("commands")
     since = world.mark()
-    assert app.post("/api/undo", {}).status == 200
+    assert app.undo().status == 200
     app.work("commands")
     assert [asked for _, asked in openings_read(world, since, w.ADA)] == [65536]
     [back] = rows("SELECT snippet, body_fetched FROM messages WHERE account=? AND folder='INBOX' AND message_key=?",

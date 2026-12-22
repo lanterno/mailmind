@@ -203,13 +203,12 @@ def test_a_brief_read_later_leaves_out_a_message_filed_since(app, world, ai):
     assert app.post("/api/briefing", {}).status == 200
     [group] = app.get("/api/briefing").json["groups"]
     assert (group["count"], [m["folder"] for m in group["messages"]]) == (1, ["INBOX"])
-    assert app.post("/api/archive", world.copy(name)).status == 200
+    assert app.file("archive", world.copy(name)).status == 200
     app.settle()
     app.work("commands")
     [group] = app.get("/api/briefing").json["groups"]
     assert (group["count"], group["messages"]) == (0, [])
-    assert [m["folder"] for m in app.get("/api/search?scope=all&q=contract+draft+v2").json["items"]
-            if m["key"] == world.copy(name)["key"]] == ["Archive"]
+    assert [m["folder"] for m in app.search("contract draft v2") if m["key"] == world.key(name)] == ["Archive"]
 
 
 def test_the_weeks_numbers_count_all_that_needs_you_and_all_you_wait_on_not_only_what_it_lists(app, world, ai):
@@ -398,7 +397,7 @@ def test_since_you_last_looked_and_the_brief_read_the_inbox_alone(app, world, ai
     """Both are written with no one asking, as the new-mail pill shows and as the Inbox opens: what a person sent,
     drafted, filed or deleted since goes to no provider, and nor does what triage summarized before it was filed."""
     triaged(app, ai)
-    assert app.post("/api/archive", world.copy("bea-inbox-01-client.eml")).status == 200        # summarized, then filed
+    assert app.file("archive", world.copy("bea-inbox-01-client.eml")).status == 200        # summarized, then filed
     app.settle()
     app.work("commands")
     for folder, name, subject in (("Sent", "ada-sent-01-lunch-reply.eml", "Sent just now"),

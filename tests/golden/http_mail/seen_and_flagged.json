@@ -1,9 +1,12 @@
 [
  {
   "body": {
-   "msg": "ok",
-   "ok": true,
-   "undoable": false
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -53,9 +56,12 @@
  },
  {
   "body": {
-   "msg": "ok",
-   "ok": true,
-   "undoable": false
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -103,9 +109,12 @@
  },
  {
   "body": {
-   "msg": "ok",
-   "ok": true,
-   "undoable": false
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -155,9 +164,12 @@
  },
  {
   "body": {
-   "msg": "ok",
-   "ok": true,
-   "undoable": false
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",
@@ -205,9 +217,12 @@
  },
  {
   "body": {
-   "msg": "ok",
-   "ok": true,
-   "undoable": false
+   "count": 1,
+   "failed": 0,
+   "filed": [],
+   "partial": false,
+   "rows_failed": 0,
+   "waiting_for_full_run": 0
   },
   "headers": {
    "cache-control": "no-store",

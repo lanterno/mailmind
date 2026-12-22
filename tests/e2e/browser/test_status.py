@@ -233,15 +233,13 @@ def test_axe_finds_nothing_on_status_help_or_settings(page, world, every_theme):
     clean(page)
 
 
-def test_with_no_accounts_the_welcome_offers_settings(page, world):
-    page.pw.route(re.compile(r"/api/digest"), lambda route: route.fulfill(json={**route.fetch(headers={**route.request.headers, "sec-fetch-site": "same-origin"}).json(), "accounts": [], "send_accounts": []}))
+def test_with_no_accounts_the_welcome_offers_settings(page, app, world):
+    page.pw.route(re.compile(r"/api/digest"), lambda route: route.fulfill(
+        json={**app.get("/api/digest").json, "accounts": [], "send_accounts": []}))
     page.goto("/")
     expect(page.locator(".firstrun .fr-h")).to_have_text("Welcome to MailMind")
     page.locator("#frAdd").click()
     expect(page.locator("#setClose")).to_be_visible()
-    # Settings asks for the digest again as it opens. The answer this test's route is still fetching for it is let finish:
-    # cut off by the page closing, it fails the next test as that one opens its page.
-    page.pw.unroute_all(behavior="wait")
     clean(page)
 
 
