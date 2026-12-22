@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import app.mailmind.core.CoreEvent
 import app.mailmind.core.MessageRow
 import java.time.LocalTime
 import org.json.JSONObject
@@ -25,10 +26,23 @@ internal data class NotificationTarget(val account: String, val folder: String, 
     }
 }
 
-internal class MailNotifications(private val context: Context) {
+/** New mail told in the phone's notifications, as far as the person's preferences and quiet hours let it. */
+internal class MailNotifications(private val context: Context, private val mail: MailClient) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
-    fun allowed(preferences: MailPreferences): Boolean {
+    /** Tell of the mail that a `new-mail` event names. It asks the engine, which may have closed meanwhile. */
+    fun tell(event: CoreEvent) {
+        val preferences = runCatching { mail.preferences() }.getOrNull() ?: return
+        if (!allowed(preferences)) return
+        val said = runCatching { JSONObject(event.data) }.getOrDefault(JSONObject())
+        val account = said.string("account")
+        val folder = said.string("folder").ifBlank { "INBOX" }
+        val uid = said.optLong("uid")
+        val named = account.isNotBlank() && uid > 0
+        deliver(said, if (named) runCatching { mail.row(account, folder, uid) }.getOrNull() else null)
+    }
+
+    private fun allowed(preferences: MailPreferences): Boolean {
         if (!preferences.notifyNewMail || manager?.areNotificationsEnabled() != true) return false
         if (!preferences.quietHours) return true
         val now = LocalTime.now()
@@ -38,7 +52,7 @@ internal class MailNotifications(private val context: Context) {
         return !quiet
     }
 
-    fun deliver(event: JSONObject, message: MessageRow?) {
+    private fun deliver(event: JSONObject, message: MessageRow?) {
         val count = event.optInt("count")
         if (count < 1) return
         val notices = manager ?: return

@@ -30,15 +30,14 @@ import androidx.lifecycle.ViewModelProvider
 class MainActivity : ComponentActivity() {
     private var composeLink by mutableStateOf<MailTo?>(null)
     private var notificationTarget by mutableStateOf<NotificationTarget?>(null)
-    private var mailbox: MailModel? = null
 
     override fun onStart() {
         super.onStart()
-        mailbox?.setForeground(true)
+        MailEngine.shown(true)
     }
 
     override fun onStop() {
-        mailbox?.setForeground(false)
+        MailEngine.shown(false)
         super.onStop()
     }
 
@@ -77,7 +76,6 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 val model = ViewModelProvider(this)[MailModel::class.java]
-                mailbox = model
                 val link = composeLink
                 LaunchedEffect(model.ready, model.accounts, model.composition, link) {
                     if (link != null && model.ready && model.composition == null && model.composeLink(link)) {

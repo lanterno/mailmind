@@ -178,10 +178,10 @@ internal class MailListModel(
         hear()
     }
 
-    /** Ask nothing more. Whoever holds the views lets go of them. */
+    /** Ask nothing more, and let the view go: what holds it may go on for another activity. */
     fun end() {
         ended = true
-        threads.shutdown()
+        view?.let(::letGo)
     }
 
     /** Ask the next thing the list needs, if nothing is on its way. */
@@ -208,7 +208,7 @@ internal class MailListModel(
         }
     }
 
-    /** One call, on a thread of its own. An answer that comes after the list was opened again goes to `late`. */
+    /** One call, on a thread of its own. An answer that comes after the list opened again, or ended, goes to `late`. */
     private fun <T> ask(call: MailViews.() -> T, late: (T) -> Unit = {}, taken: (T) -> Unit) {
         asking = true
         val opening = openings
@@ -216,20 +216,18 @@ internal class MailListModel(
         threads.execute {
             val answer = runCatching { views().call() }
             main.post {
-                when {
-                    ended -> Unit // the views go with what holds them
-                    opening != openings -> answer.onSuccess(late)
-                    else -> {
-                        asking = false
-                        answer.onSuccess {
-                            problem = null
-                            taken(it)
-                            leaving -= settled
-                            gone -= settled
-                            if (!changed) onAnswer() // else what it answers with is already out of date
-                            next()
-                        }.onFailure(::refused)
-                    }
+                if (ended || opening != openings) {
+                    answer.onSuccess(late)
+                } else {
+                    asking = false
+                    answer.onSuccess {
+                        problem = null
+                        taken(it)
+                        leaving -= settled
+                        gone -= settled
+                        if (!changed) onAnswer() // else what it answers with is already out of date
+                        next()
+                    }.onFailure(::refused)
                 }
             }
         }
@@ -291,7 +289,7 @@ internal class MailListModel(
 
     private fun letGo(view: UInt) {
         // One the core already let go is refused, and there is nothing left to do for it.
-        if (!ended) threads.execute { runCatching { views().closeView(view) } }
+        threads.execute { runCatching { views().closeView(view) } }
     }
 
     /** A window no wider than the core shows at once: it refuses more. */

@@ -448,9 +448,11 @@ internal class MailClient private constructor(private val host: CoreHost) : Mail
 
     fun cancelSend(id: Long) = post("/api/outbox/cancel", JSONObject().put("id", id))
 
+    /** The engine has ended once this returns: what it was sending has gone, or waits for the next to send it. */
     override fun close() {
         subscription?.cancel()
         subscription?.close()
+        host.shutDown()
         host.close()
     }
 

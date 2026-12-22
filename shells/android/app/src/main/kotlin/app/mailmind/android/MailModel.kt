@@ -108,9 +108,6 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     var preferences by mutableStateOf(MailPreferences())
         private set
 
-    private val notifications = MailNotifications(application)
-    private var foreground = true
-
     var bulkPlan by mutableStateOf<JSONObject?>(null)
         private set
     var pendingChanges by mutableStateOf<List<JSONObject>>(emptyList())
@@ -142,6 +139,9 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
     @Volatile
     private var client: MailClient? = null
 
+    /** What the engine tells of its events, from when this joins it until it leaves. */
+    private val hears: (CoreEvent) -> Unit = ::heard
+
     /** The list on the screen. */
     val list = MailListModel(
         { checkNotNull(client) }, reading = { reader?.first?.let(::named) }, onAnswer = ::followList,
@@ -165,11 +165,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
             if (cleared) return@post
             val data = runCatching { JSONObject(event.data) }.getOrDefault(JSONObject())
             when (event.name) {
-                "new-mail" -> {
-                    list.hear()
-                    notifyOf(data)
-                }
-                "snooze-wake", "mute", "flags-changed", "followup", "undo-done", "summarized" -> list.hear()
+                "new-mail", "snooze-wake", "mute", "flags-changed", "followup", "undo-done", "summarized" -> list.hear()
                 // An account that was removed has no lists of its own to hear anything.
                 "reconcile" -> if (!data.optBoolean("removed") || data.string("account") != folderAccount) list.hear()
                 "folder-synced" -> list.synced(data.string("account"), data.string("folder"), data.optBoolean("ok"))
@@ -189,23 +185,6 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
                     list.hear()
                     trayChanged()
                 }
-            }
-        }
-    }
-
-    private fun notifyOf(newMail: JSONObject) {
-        if (foreground || !notifications.allowed(preferences)) return
-        worker.execute {
-            val account = newMail.string("account")
-            val folder = newMail.string("folder").ifBlank { "INBOX" }
-            val uid = newMail.optLong("uid")
-            val row = if (account.isNotBlank() && uid > 0) {
-                runCatching { client?.row(account, folder, uid) }.getOrNull()
-            } else {
-                null
-            }
-            ui.post {
-                if (!cleared && !foreground && notifications.allowed(preferences)) notifications.deliver(newMail, row)
             }
         }
     }
@@ -263,10 +242,6 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         if (wanted != list.of) list.open(wanted)
         notice = "Preferences saved."
         after()
-    }
-
-    fun setForeground(active: Boolean) {
-        foreground = active
     }
 
     var inlineDocument by mutableStateOf<FormattedDocument?>(null)
@@ -977,10 +952,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         }
         worker.execute {
             try {
-                val mail = client ?: MailClient.open(getApplication()).also {
-                    client = it
-                    it.listen(::heard)
-                }
+                val mail = client ?: MailEngine.join(getApplication(), hears).also { client = it }
                 val result = mail.work()
                 answer { finished(result) }
             } catch (failure: Exception) {
@@ -1009,10 +981,10 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         changes.shutdown()
         threads.shutdown()
         worker.execute {
-            // What was asked last still reaches the core before it closes. One it is still answering keeps it open.
+            // What was asked last still reaches the engine before this leaves it, which may close it.
             changes.awaitTermination(10, TimeUnit.SECONDS)
             threads.awaitTermination(10, TimeUnit.SECONDS)
-            client?.close()
+            if (client != null) MailEngine.leave(hears)
         }
         worker.shutdown()
     }

@@ -11,7 +11,7 @@ Two Gradle modules:
 | Module | What it is |
 | --- | --- |
 | `core` | The core as an Android library: UniFFI's generated Kotlin (`app.mailmind.core`), JNA, and `libmailmind_core.so` per ABI in `src/main/jniLibs`. |
-| `app` | The app. `MailClient` is the core in this process, `MailModel` holds the screen's state and `MailScreens` draws it. `MailListModel` holds the list on the screen as the core's view and `MailList` draws it, for the mailbox and for the scrolling demo (`DemoMailbox`) alike. `MailRows` names rows to the core and words what came of a command. |
+| `app` | The app. `MailClient` is the core in this process, `MailEngine` the one of them that every activity shares, `MailModel` holds the screen's state and `MailScreens` draws it. `MailListModel` holds the list on the screen as the core's view and `MailList` draws it, for the mailbox and for the scrolling demo (`DemoMailbox`) alike. `MailRows` names rows to the core and words what came of a command. |
 
 ## Commands
 
@@ -44,6 +44,12 @@ emulator at `minSdk`, the oldest Android the core is compiled for.
   A list of mail (`MailList`), one row of it (`findRow`) and every change to mail (`Command`) go through the
   contract's typed calls, with its own `MessageRow`, `MessageCopy` and `RowName`. Everything else goes through the
   routes in `api/openapi.json`. `MailClient` turns a refusal of either into the same `MailProblem`.
+- **One engine a process.** Two activities can be alive at once, as another app opens one for an address or as one is
+  left while it still sends. Each `MailModel` joins `MailEngine` with the first thing it asks, and leaves it once what
+  it asked last was answered. The last to leave closes the engine and waits for that, and whoever joins meanwhile
+  waits too: the core refuses a second engine over the same mail. What an activity asked for it lets go of as it ends,
+  its list's view among it, as the engine may go on for another. New mail is told in a notification by the engine,
+  once, and only while no activity is on the screen (`MailNotifications`).
 - **A list is held as a view, never read by offset.** `MailListModel` keeps the rows each `ViewBatch` says to hold,
   by place, and drops the others, so memory does not grow with the mailbox. It asks one call at a time, and opens
   the list again where its view is gone. The screen draws a placeholder at every place without a row.
