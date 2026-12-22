@@ -871,6 +871,42 @@ final class ListKeysTests: XCTestCase {
         withExtendedLifetime(controller) {}
     }
 
+    /// A conversation marked stays marked as mail comes in it, by the row it has now, and a verb takes it whole: so is a
+    /// message alone, which the mail makes a conversation, and the reader goes on from it with its row.
+    func testAConversationMarkedStaysMarkedAsMailComesInItAndIsFiledWhole() async throws {
+        let listed = Locked([Fixture.row(1, thread: "t1", from: "Ada Lovelace"), Fixture.row(3, from: "Grace Hopper"),
+                             Fixture.row(2, count: 3, thread: "t2", from: "Lin Mori")])
+        let server = shrinking(listed)
+        let (app, controller) = try await table(server: server)
+        let list = try XCTUnwrap(app.list)
+        let rows = (0..<3).compactMap { list.row(at: $0) }
+        app.mailbox.chose([rows[0]])                    // read, and marked where it is open
+        app.mailbox.markOpen()
+        app.mailbox.toggleMark(rows[2])
+        let asked = app.mailbox.marked
+        for (gone, came) in [(2, Fixture.row(9, unread: true, count: 4, thread: "t2", from: "Lin Mori")),
+                             (1, Fixture.row(8, unread: true, count: 2, thread: "t1", from: "Ada Lovelace"))] {
+            listed.take(gone)
+            listed.put(came)
+        }
+        list.refresh()
+        await until { list.row(at: 0)?.key == 8 }
+        XCTAssertEqual(app.mailbox.chosenRows.map(\.key), [8, 9])
+        XCTAssertEqual(controller.table.selectedRowIndexes, IndexSet([0, 1]), "each checked where it stands")
+        XCTAssertEqual(app.selection.copy?.key, 1, "a message read alone is still the one open")
+        let whole = app.mailbox.chosenRows.map { MailCopy($0).whole($0.thread) }
+        let about = await app.mailbox.about(asked)
+        XCTAssertEqual(about.names, whole, "what was asked before the mail came is asked of them still")
+
+        app.mailbox.markOpen()
+        XCTAssertEqual(app.mailbox.marked.map(\.key), [9], "x takes the mark off the row of the message open")
+        app.mailbox.markOpen()
+        press("e", controller.table, code: 14)
+        await until { !server.commands.isEmpty }
+        XCTAssertEqual(server.commands, [.file(verb: .archive, rows: whole)])
+        XCTAssertEqual(app.selection.copy?.key, 3, "the reader goes on from the message that left with its row")
+    }
+
     /// A list of messages holds one row a message: another message of the conversation open is a row of its own there,
     /// and the one open has only left it.
     func testAListOfMessagesIsNotFollowedToAnotherOfTheConversationsMessages() async throws {
