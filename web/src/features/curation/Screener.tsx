@@ -46,8 +46,8 @@ export function ScreenerPane({ account }: { account: string | undefined }) {
   const decide = async (addr: string, name: string | null | undefined, verdict: Verdict) => {
     setDecided(new Set([...decided, addr]));
     try {
-      const d = await post("/api/rules", { token: addr, verdict });
-      toast(decisionWords(verdict, name, addr, Boolean((d as { trashed?: unknown }).trashed)));
+      await post("/api/rules", { token: addr, verdict });
+      toast(decisionWords(verdict, name, addr));
       readAgain(qc);
       void qc.invalidateQueries({ queryKey: ["screener"] });
     } catch {

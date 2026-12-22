@@ -139,10 +139,10 @@ final class ScreenerModel {
         decided.insert(sender)
         if chosen == sender { chosen = nil }
         do {
-            let changed = try await routes.post(API.Post.Rules.self, API.RuleBody(token: sender, verdict: verdict == .keep ? .keep : .block))
+            _ = try await routes.post(API.Post.Rules.self,
+                                      API.RuleBody(token: sender, verdict: verdict == .keep ? .keep : .block))
             let who = Self.calling(item, sender)
-            notices.say(verdict == .keep ? String(localized: "Let in \(who)")
-                : String(localized: "Screened out \(who)") + (changed.trashed ? " · trashed" : ""))
+            notices.say(verdict == .keep ? String(localized: "Let in \(who)") : String(localized: "Screened out \(who)"))
             if let item { recent.insert(Decided(sender: item, verdict: verdict, at: AppSeams.clock.now), at: 0) }
             self.changed()
             await load()

@@ -24,7 +24,7 @@
   asked for it shows it already), a wait as `outbox` (the tray), and a refusal as `commands-changed` with `given_back:
   {op, why}`, the tray's words, which every client says (`OutboxTray.givenBack` on the Mac and the iPhone), the page
   once none of its own commands is still to be answered, as the refusal may be of one of them (`givenBack` in
-  `actions.ts`). Tidy's run, a sender's cleanup and a block's trash wait for their tries (`MailCommands::submit`,
+  `actions.ts`). Tidy's run and a sender's cleanup wait for their tries (`MailCommands::submit`,
   `Filing::file_rows_now`). A sweep goes through none of this: it moves its mail on a session of its own
   (`mm_curation::sweeping`).
 - A change is of one copy, and names it by its UID while its folder keeps its UIDVALIDITY (`params.uid`, `epoch`). A
@@ -152,7 +152,7 @@
   mail unread on the server), a cleanup, a sweep, a folder made, renamed or deleted, and a plan the Assistant froze.
   Each answers 409 `/problems/read-only` ("MailMind is running read-only", `read_only: true`): `answer::failure`
   in `mm-server`, from `mm_kernel::errors::READ_ONLY`. What only changes
-  this Mac still works: a draft saved here, a rule (a block's trash of the message it names is skipped), reading, AI.
+  this Mac still works: a draft saved here, a rule, reading, AI.
   What a full run queued waits for the next: neither queue drains read-only, and a try that got as far as a server
   would meet `ReadOnlyError`, which counts as unreachable, and stay queued. Nor does what a sync or a job does on
   its own queue anything: a person's filters ask nothing of new mail
@@ -463,7 +463,7 @@
   answer: a list row, the reader, filing's `filed`, a thread's `reply_key`, the brief, the review, Ask's sources, the
   Document Hub, an invite and `draft-ready`. The uid tells apart two copies in one folder under one key, which a sender
   who reuses a Message-ID makes. `mm_store::copies` looks up the pk the row has as the request comes. What acts on a
-  copy (a command's row, the reader's body, frame and attachment, a block's trash, a draft reopened) takes the row with
+  copy (a command's row, the reader's body, frame and attachment, a draft reopened) takes the row with
   that key, folder and uid and no other. With no uid it takes the only copy in that folder, and of two neither
   (`copies::copy_pk`). A uid from before a new UIDVALIDITY names nothing, even where one copy is left. One that acts on
   the message (a summary, a reply drafted now or ahead, an RSVP, a send's `original_key`, mute, reply later, a

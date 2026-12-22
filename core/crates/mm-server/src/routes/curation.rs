@@ -8,7 +8,7 @@ use axum::extract::{Request, State};
 use axum::http::{Method, Response, Uri};
 use axum::routing::{get, post};
 use mm_curation::filters::Change;
-use mm_kernel::errors::{Failure, Fault, Problem};
+use mm_kernel::errors::{Failure, Problem};
 
 use crate::answer;
 use crate::app::App;
@@ -52,26 +52,21 @@ async fn rules_expiry(State(app): State<Arc<App>>, method: Method, uri: Uri) -> 
     super::run(&app, &method, &uri, move |app| app.cleanups.expiry.preview(token.as_deref(), hours)).await
 }
 
-/// What a rule's request says: the token, the verdict, the hours a shelf life gives, and the copy a block trashes too,
-/// as its key, folder and uid.
+/// What a rule's request says: the token, the verdict and the hours a shelf life gives.
 struct RuleAsked {
     token: Option<String>,
     verdict: Option<String>,
     hours: Option<i64>,
-    copy: Option<(i64, String, Option<i64>)>,
 }
 
 fn rule_asked(body: &Fields) -> Result<RuleAsked, Problem> {
-    let (key, folder, uid) = (body.number("key")?, body.text("folder")?.map(str::to_owned), body.number("uid")?);
     let token = body.text("token")?.map(str::to_owned);
     let verdict = body.one_of("verdict", &["keep", "block", "remove", "expire"])?.map(str::to_owned);
-    let hours = body.number("hours")?;
-    Ok(RuleAsked { token, verdict, hours, copy: key.map(|key| (key, folder.unwrap_or_default(), uid)) })
+    Ok(RuleAsked { token, verdict, hours: body.number("hours")? })
 }
 
 /// A keep, block or remove on a sender or a domain, or the shelf life `expire` gives its mail: `hours`, and 0 for
-/// none. A block that names a copy trashes it too: that is a change on its mail server, so the rule is saved and the
-/// rest answered as not yet served.
+/// none.
 async fn rule(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
     let (method, uri) = (request.method().clone(), request.uri().clone());
     let asked = match body::fields(request).await.map(|body| rule_asked(&body)) {
@@ -79,26 +74,11 @@ async fn rule(State(app): State<Arc<App>>, request: Request) -> Response<Body> {
         Ok(Err(problem)) => return refused(problem, &method, &uri),
         Err(answer) => return *answer,
     };
-    let work = {
-        let app = app.clone();
-        move || -> Result<serde_json::Value, Failure> {
-            if asked.verdict.as_deref() == Some("expire") {
-                return app.cleanups.expiry.set(asked.token.as_deref(), asked.hours);
-            }
-            let curation = &app.curation;
-            // A copy that isn't there any more is no pk, and the rule still stands.
-            let pk = match &asked.copy {
-                Some((key, folder, uid)) => curation.copy_pk(*key, folder, *uid)?,
-                None => None,
-            };
-            curation.screener.rule(asked.token.as_deref(), asked.verdict.as_deref(), pk)
-        }
-    };
-    let done = tokio::task::spawn_blocking(work).await;
-    match done.unwrap_or(Err(Failure::Fault(Fault::new("Panicked")))) {
-        Ok(value) => answer::json(200, &value),
-        Err(failure) => answer::failure(&failure, method.as_str(), uri.path()),
-    }
+    super::run(&app, &method, &uri, move |app| match asked.verdict.as_deref() {
+        Some("expire") => app.cleanups.expiry.set(asked.token.as_deref(), asked.hours),
+        verdict => app.curation.screener.rule(asked.token.as_deref(), verdict),
+    })
+    .await
 }
 
 fn filter_change(body: &Fields) -> Result<Change, Problem> {

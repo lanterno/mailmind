@@ -269,9 +269,7 @@ impl Expiry {
         Ok(json!({
             "ok": true,
             "token": token,
-            "placed_in": (!clears).then_some("expire_hours"),
             "reclassified": 0,
-            "trashed": false,
             "rules": self.rules.load()?.to_json(),
         }))
     }

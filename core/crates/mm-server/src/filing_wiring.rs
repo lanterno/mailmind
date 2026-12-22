@@ -35,9 +35,9 @@ impl mm_attention::ports::Flags for FilingFlags {
     }
 }
 
-/// What Curation asks of the Mailbox: a blocked sender's copy trashed with nothing for Undo; a cleanup's trashing,
-/// under its undo group, and the block's reversal on the undo stack beside it; the counts let go once a rule moved
-/// them; and what expiry moved on a server told as a reconcile's prune.
+/// What Curation asks of the Mailbox: a cleanup's trashing, under its undo group, and its block's reversal on the undo
+/// stack beside it; the counts let go once a rule moved them; and what expiry moved on a server told as a reconcile's
+/// prune.
 #[derive(Debug)]
 pub(crate) struct CurationFiling {
     pub(crate) filing: Arc<Filing>,
@@ -49,10 +49,6 @@ pub(crate) struct CurationFiling {
 }
 
 impl mm_curation::ports::Filing for CurationFiling {
-    fn trash_now(&self, pk: i64) -> Result<bool, Fault> {
-        self.filing.trash_now(pk)
-    }
-
     fn trash(&self, copies: &[MessageCopy], group: &str) -> Result<Trashed, Fault> {
         let rows: Vec<RowName> = copies.iter().cloned().map(RowName::from).collect();
         let Filed { taken, queued, failed, .. } = self.filing.file_rows_now("trash", &rows, group, None)?;

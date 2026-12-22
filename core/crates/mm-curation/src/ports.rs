@@ -118,8 +118,6 @@ pub struct Trashed {
 
 /// What Curation asks of the Mailbox: a change that reaches a mail server, the undo stack, and the counts it keeps.
 pub trait Filing: Send + Sync + fmt::Debug {
-    /// Trash the stored copy `pk` now, with nothing for Undo to reverse: whether it went or will go.
-    fn trash_now(&self, pk: i64) -> Result<bool, Fault>;
     /// Trash these copies as filing rows a person marked does, under the undo group, and wait for what becomes of them.
     fn trash(&self, copies: &[MessageCopy], group: &str) -> Result<Trashed, Fault>;
     /// Put `entries` on the undo stack under `group`, at one write.

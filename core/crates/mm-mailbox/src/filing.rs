@@ -236,19 +236,6 @@ impl Filing {
         self.try_each(&accepting.kind, &accepting.accepted, Told::Later);
     }
 
-    /// Trash message `pk` with nothing for Undo to reverse, as blocking its sender does: whether it went or will go.
-    /// One that has gone, or that its server wouldn't take, is where it was.
-    pub fn trash_now(&self, pk: i64) -> Result<bool, Fault> {
-        let one = match self.commands.accept_move("trash", pk)? {
-            Some(accepted) => self.became(&accepted, self.commands.submit(&accepted)?),
-            None => One::never(Went::Gone),
-        };
-        if one.went == Went::Landed {
-            self.lists_changed();
-        }
-        Ok(one.taken())
-    }
-
     /// Flag changes another program asked for (`mm_server::mcp_marks`), left to the worker: what the lists show of
     /// them is read again now, as it is when each reaches its server.
     pub fn queue_flags(&self, changes: &[(i64, Vec<(&str, bool)>)]) -> Result<(), Fault> {

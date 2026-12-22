@@ -165,8 +165,6 @@ pub struct Curation {
     pub filters: Filters,
     pub audit: Audit,
     pub cleanup: Cleanup,
-    /// The database, for the copy a request names.
-    pub(crate) database: Arc<Database>,
 }
 
 impl Curation {
@@ -190,13 +188,7 @@ impl Curation {
             filters: Filters::new(store.clone(), Arc::new(ArrivalConditions(zone.clone())), Arc::new(Drawn)),
             audit: Audit::new(store.clone()),
             cleanup: Cleanup::new(store.clone(), store, clock.clone(), zone.clone()),
-            database: database.clone(),
         }
-    }
-
-    /// The pk the copy `key`, `folder` and `uid` name has now, or None where that copy isn't there.
-    pub(crate) fn copy_pk(&self, key: i64, folder: &str, uid: Option<i64>) -> Result<Option<i64>, Fault> {
-        self.database.read(|c| mm_store::copies::copy_pk(c, key, folder, uid))
     }
 }
 

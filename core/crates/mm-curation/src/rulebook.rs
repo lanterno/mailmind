@@ -153,8 +153,8 @@ impl Rules {
     }
 
     /// Put `token` under `verdict` (`keep` or `block`) and take it out of the opposite one, so a token is never in
-    /// both. Returns the list it went in.
-    pub fn add(&mut self, token: &str, verdict: &str) -> &'static str {
+    /// both.
+    pub fn add(&mut self, token: &str, verdict: &str) {
         let domain = is_domain(token);
         let keep = verdict == "keep";
         let (placed, other) = match (keep, domain) {
@@ -165,7 +165,6 @@ impl Rules {
         };
         self.lists[placed].push(token.to_owned());
         self.lists[other].retain(|x| x != token);
-        KEYS[placed]
     }
 
     /// Drop a keep or block entry. Any shelf life stays: a shelf life of 0 clears that.

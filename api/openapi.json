@@ -9793,19 +9793,8 @@
     "type": "object"
    },
    "RuleBody": {
-    "description": "A block trashes the copy `key` and `folder` name too, if it is still there. `expire` gives the sender's or the domain's mail a shelf life of `hours`, in place of any it had, and 0 clears it.",
+    "description": "`expire` gives the sender's or the domain's mail a shelf life of `hours`, in place of any it had, and 0 clears it.",
     "properties": {
-     "folder": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Folder"
-     },
      "hours": {
       "anyOf": [
        {
@@ -9817,17 +9806,6 @@
       ],
       "title": "Hours"
      },
-     "key": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Key"
-     },
      "token": {
       "anyOf": [
        {
@@ -9838,17 +9816,6 @@
        }
       ],
       "title": "Token"
-     },
-     "uid": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Uid"
      },
      "verdict": {
       "anyOf": [
@@ -9900,17 +9867,6 @@
       "title": "Ok",
       "type": "boolean"
      },
-     "placed_in": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Placed In"
-     },
      "reclassified": {
       "title": "Reclassified",
       "type": "integer"
@@ -9921,18 +9877,12 @@
      "token": {
       "title": "Token",
       "type": "string"
-     },
-     "trashed": {
-      "title": "Trashed",
-      "type": "boolean"
      }
     },
     "required": [
      "ok",
      "token",
-     "placed_in",
      "reclassified",
-     "trashed",
      "rules"
     ],
     "title": "RuleChanged",

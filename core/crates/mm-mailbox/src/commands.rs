@@ -251,11 +251,6 @@ impl MailCommands {
         Ok(row.filter(|row| !row.is_mark()).map(|row| command::reversal_of(row.id, &row.account)))
     }
 
-    /// Accept a move of message `pk` in a block of its own, with nothing for an Undo to reverse.
-    pub fn accept_move(&self, kind: &str, pk: i64) -> Result<Option<Accepted>, Fault> {
-        command_ports::write(&*self.store, |tx| self.accept_move_within(tx, kind, pk, None, None))
-    }
-
     /// Accept a flag change on message `pk` in the caller's block, which shows on its row at once: None when there is
     /// no such message. Submit only once the block has committed. A read-only process refuses it (`READ_ONLY`) before
     /// anything is written.

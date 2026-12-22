@@ -79,46 +79,32 @@ impl Screener {
         )
     }
 
-    /// A keep, block or remove from the person, on a sender or a domain; a block with `pk` trashes that copy too.
-    /// `verdict` is what the request said, if anything. A keep or block names one address or one domain; a removal
-    /// takes any rule kept before that was held to less.
-    pub fn rule(&self, token: Option<&str>, verdict: Option<&str>, pk: Option<i64>) -> Result<Value, Failure> {
+    /// A keep, block or remove from the person, on a sender or a domain. `verdict` is what the request said, if
+    /// anything. A keep or block names one address or one domain; a removal takes any rule kept before that was held
+    /// to less.
+    pub fn rule(&self, token: Option<&str>, verdict: Option<&str>) -> Result<Value, Failure> {
         let token = token_of(token.unwrap_or_default());
         let named = if verdict == Some("remove") { is_token(&token) } else { names_a_sender(&token) };
         if !named {
             return Err(Problem::refused(NOT_A_SENDER).into());
         }
-        let placed = match verdict {
-            Some("remove") => {
-                self.rules.change(&mut |rules| {
-                    rules.remove(&token);
-                    Ok(())
-                })?;
-                None
-            }
-            Some(v) if VERDICTS.contains(&v) => {
-                let mut placed = "";
-                self.rules.change(&mut |rules| {
-                    placed = rules.add(&token, v);
-                    Ok(())
-                })?;
-                Some(placed)
-            }
-            _ => return Err(Problem::refused("verdict must be keep|block|remove|expire").into()),
+        let Some(verdict) = verdict.filter(|v| *v == "remove" || VERDICTS.contains(v)) else {
+            return Err(Problem::refused("verdict must be keep|block|remove|expire").into());
         };
-        let trashed = match (verdict, pk) {
-            // Block closes the loop: it trashes the message too, and isn't undone. However that goes, the rule stands.
-            (Some("block"), Some(pk)) => self.filing.trash_now(pk).unwrap_or(false),
-            _ => false,
-        };
+        self.rules.change(&mut |rules| {
+            if verdict == "remove" {
+                rules.remove(&token)
+            } else {
+                rules.add(&token, verdict)
+            }
+            Ok(())
+        })?;
         let reclassified = self.reclassify(&token)?;
         self.filing.stats_changed();
         Ok(json!({
             "ok": true,
             "token": token,
-            "placed_in": placed,
             "reclassified": reclassified,
-            "trashed": trashed,
             "rules": self.rules.load()?.to_json(),
         }))
     }
