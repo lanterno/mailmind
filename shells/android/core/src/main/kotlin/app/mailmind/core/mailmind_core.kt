@@ -4678,6 +4678,18 @@ sealed class Command {
         companion object
     }
     
+    /**
+     * The rows' own messages were opened, so they are read: the shell says so by itself, and nobody asked.
+     */
+    data class Opened(
+        val `rows`: List<app.mailmind.core.RowName>) : Command()
+        
+    {
+        
+
+        companion object
+    }
+    
     data class Snooze(
         val `rows`: List<app.mailmind.core.RowName>, 
         val `when`: app.mailmind.core.SnoozeWhen) : Command()
@@ -4793,33 +4805,36 @@ public object FfiConverterTypeCommand : FfiConverterRustBuffer<Command>{
                 FfiConverterBoolean.read(buf),
                 FfiConverterSequenceTypeRowName.read(buf),
                 )
-            4 -> Command.Snooze(
+            4 -> Command.Opened(
+                FfiConverterSequenceTypeRowName.read(buf),
+                )
+            5 -> Command.Snooze(
                 FfiConverterSequenceTypeRowName.read(buf),
                 FfiConverterTypeSnoozeWhen.read(buf),
                 )
-            5 -> Command.Unsnooze(
+            6 -> Command.Unsnooze(
                 FfiConverterSequenceTypeRowName.read(buf),
                 )
-            6 -> Command.Mute(
+            7 -> Command.Mute(
                 FfiConverterSequenceTypeRowName.read(buf),
                 )
-            7 -> Command.Unmute(
+            8 -> Command.Unmute(
                 FfiConverterSequenceTypeRowName.read(buf),
                 )
-            8 -> Command.ReplyLater(
+            9 -> Command.ReplyLater(
                 FfiConverterBoolean.read(buf),
                 FfiConverterSequenceTypeRowName.read(buf),
                 )
-            9 -> Command.DismissFollowUp(
+            10 -> Command.DismissFollowUp(
                 FfiConverterSequenceTypeRowName.read(buf),
                 )
-            10 -> Command.Undo(
+            11 -> Command.Undo(
                 FfiConverterOptionalString.read(buf),
                 )
-            11 -> Command.RetryChange(
+            12 -> Command.RetryChange(
                 FfiConverterLong.read(buf),
                 )
-            12 -> Command.DiscardChange(
+            13 -> Command.DiscardChange(
                 FfiConverterLong.read(buf),
                 )
             else -> throw RuntimeException("invalid enum value, something is very wrong!!")
@@ -4849,6 +4864,13 @@ public object FfiConverterTypeCommand : FfiConverterRustBuffer<Command>{
                 4UL
                 + FfiConverterTypeMailFlag.allocationSize(value.`flag`)
                 + FfiConverterBoolean.allocationSize(value.`on`)
+                + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
+            )
+        }
+        is Command.Opened -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
                 + FfiConverterSequenceTypeRowName.allocationSize(value.`rows`)
             )
         }
@@ -4940,50 +4962,55 @@ public object FfiConverterTypeCommand : FfiConverterRustBuffer<Command>{
                 FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
                 Unit
             }
-            is Command.Snooze -> {
+            is Command.Opened -> {
                 buf.putInt(4)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.Snooze -> {
+                buf.putInt(5)
                 FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
                 FfiConverterTypeSnoozeWhen.write(value.`when`, buf)
                 Unit
             }
             is Command.Unsnooze -> {
-                buf.putInt(5)
-                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
-                Unit
-            }
-            is Command.Mute -> {
                 buf.putInt(6)
                 FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
                 Unit
             }
-            is Command.Unmute -> {
+            is Command.Mute -> {
                 buf.putInt(7)
                 FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
                 Unit
             }
-            is Command.ReplyLater -> {
+            is Command.Unmute -> {
                 buf.putInt(8)
+                FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
+                Unit
+            }
+            is Command.ReplyLater -> {
+                buf.putInt(9)
                 FfiConverterBoolean.write(value.`on`, buf)
                 FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
                 Unit
             }
             is Command.DismissFollowUp -> {
-                buf.putInt(9)
+                buf.putInt(10)
                 FfiConverterSequenceTypeRowName.write(value.`rows`, buf)
                 Unit
             }
             is Command.Undo -> {
-                buf.putInt(10)
+                buf.putInt(11)
                 FfiConverterOptionalString.write(value.`group`, buf)
                 Unit
             }
             is Command.RetryChange -> {
-                buf.putInt(11)
+                buf.putInt(12)
                 FfiConverterLong.write(value.`id`, buf)
                 Unit
             }
             is Command.DiscardChange -> {
-                buf.putInt(12)
+                buf.putInt(13)
                 FfiConverterLong.write(value.`id`, buf)
                 Unit
             }

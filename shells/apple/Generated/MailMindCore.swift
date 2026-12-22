@@ -2944,6 +2944,11 @@ public enum Command: Equatable, Hashable {
     )
     case flag(flag: MailFlag, on: Bool, rows: [RowName]
     )
+    /**
+     * The rows' own messages were opened, so they are read: the shell says so by itself, and nobody asked.
+     */
+    case opened(rows: [RowName]
+    )
     case snooze(rows: [RowName], when: SnoozeWhen
     )
     case unsnooze(rows: [RowName]
@@ -2995,31 +3000,34 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
         case 3: return .flag(flag: try FfiConverterTypeMailFlag.read(from: &buf), on: try FfiConverterBool.read(from: &buf), rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
         )
         
-        case 4: return .snooze(rows: try FfiConverterSequenceTypeRowName.read(from: &buf), when: try FfiConverterTypeSnoozeWhen.read(from: &buf)
+        case 4: return .opened(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
         )
         
-        case 5: return .unsnooze(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        case 5: return .snooze(rows: try FfiConverterSequenceTypeRowName.read(from: &buf), when: try FfiConverterTypeSnoozeWhen.read(from: &buf)
         )
         
-        case 6: return .mute(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        case 6: return .unsnooze(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
         )
         
-        case 7: return .unmute(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        case 7: return .mute(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
         )
         
-        case 8: return .replyLater(on: try FfiConverterBool.read(from: &buf), rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        case 8: return .unmute(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
         )
         
-        case 9: return .dismissFollowUp(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
+        case 9: return .replyLater(on: try FfiConverterBool.read(from: &buf), rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
         )
         
-        case 10: return .undo(group: try FfiConverterOptionString.read(from: &buf)
+        case 10: return .dismissFollowUp(rows: try FfiConverterSequenceTypeRowName.read(from: &buf)
         )
         
-        case 11: return .retryChange(id: try FfiConverterInt64.read(from: &buf)
+        case 11: return .undo(group: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 12: return .discardChange(id: try FfiConverterInt64.read(from: &buf)
+        case 12: return .retryChange(id: try FfiConverterInt64.read(from: &buf)
+        )
+        
+        case 13: return .discardChange(id: try FfiConverterInt64.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -3049,50 +3057,55 @@ public struct FfiConverterTypeCommand: FfiConverterRustBuffer {
             FfiConverterSequenceTypeRowName.write(rows, into: &buf)
             
         
-        case let .snooze(rows,when):
+        case let .opened(rows):
             writeInt(&buf, Int32(4))
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .snooze(rows,when):
+            writeInt(&buf, Int32(5))
             FfiConverterSequenceTypeRowName.write(rows, into: &buf)
             FfiConverterTypeSnoozeWhen.write(when, into: &buf)
             
         
         case let .unsnooze(rows):
-            writeInt(&buf, Int32(5))
-            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
-            
-        
-        case let .mute(rows):
             writeInt(&buf, Int32(6))
             FfiConverterSequenceTypeRowName.write(rows, into: &buf)
             
         
-        case let .unmute(rows):
+        case let .mute(rows):
             writeInt(&buf, Int32(7))
             FfiConverterSequenceTypeRowName.write(rows, into: &buf)
             
         
-        case let .replyLater(on,rows):
+        case let .unmute(rows):
             writeInt(&buf, Int32(8))
+            FfiConverterSequenceTypeRowName.write(rows, into: &buf)
+            
+        
+        case let .replyLater(on,rows):
+            writeInt(&buf, Int32(9))
             FfiConverterBool.write(on, into: &buf)
             FfiConverterSequenceTypeRowName.write(rows, into: &buf)
             
         
         case let .dismissFollowUp(rows):
-            writeInt(&buf, Int32(9))
+            writeInt(&buf, Int32(10))
             FfiConverterSequenceTypeRowName.write(rows, into: &buf)
             
         
         case let .undo(group):
-            writeInt(&buf, Int32(10))
+            writeInt(&buf, Int32(11))
             FfiConverterOptionString.write(group, into: &buf)
             
         
         case let .retryChange(id):
-            writeInt(&buf, Int32(11))
+            writeInt(&buf, Int32(12))
             FfiConverterInt64.write(id, into: &buf)
             
         
         case let .discardChange(id):
-            writeInt(&buf, Int32(12))
+            writeInt(&buf, Int32(13))
             FfiConverterInt64.write(id, into: &buf)
             
         }
