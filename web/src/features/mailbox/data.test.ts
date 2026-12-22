@@ -444,11 +444,12 @@ describe("a list", () => {
   });
   it("opens at its top again, come back to from another list, rather than where it was scrolled", async () => {
     const lists: ListSource = { kind: "folder", account: A, folder: "Lists" };
+    let opened: (answer: unknown) => void = () => undefined;
     api.post
       .mockResolvedValueOnce({ ok: true, view: 1, total: 1000, batch: from(0, 100, [0, 100], 1000) })
       .mockResolvedValueOnce({ ok: true, batch: from(300, 150, [300, 150], 1000) })
       .mockResolvedValueOnce({ ok: true, view: 2, total: 2, batch: batch(0, [1, 2], [0, 2], 2) })
-      .mockResolvedValueOnce({ ok: true, view: 3, total: 1000, batch: from(0, 100, [0, 100], 1000) })
+      .mockImplementationOnce(() => new Promise((done) => { opened = done; }))
       .mockResolvedValue({ ok: true });
     const { r, settled } = await listing(inbox);
     await settled();
@@ -458,6 +459,7 @@ describe("a list", () => {
     await waitFor(() => expect(r.result.held!.view).toBe(2));
     await r.rerender({ source: inbox, only: null, kept: null });
     expect(r.result.rows).toEqual([]);          // nothing of where it was scrolled shows first
+    await act(async () => opened({ ok: true, view: 3, total: 1000, batch: from(0, 100, [0, 100], 1000) }));
     await waitFor(() => expect(r.result.held!.view).toBe(3));
     expect(posted()[3]).toEqual(["/api/view/open", { list: "folder", account: A, folder: "INBOX", grouped: false, first: 0, count: 50 }]);
     expect(r.result.rows[0]!.at).toBe(0);
