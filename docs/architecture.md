@@ -162,9 +162,10 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   `web/src/app/realtime.ts` listens for each one, and for `resync` and `hello`: a new topic is added in both, by hand.
   Data carries ids and counts, never a subject. Golden files write the
   run as `<run>`.
-- `mm_mailbox::workers::Queue` is what the outbox and the offline move queue give their worker, `run_forever`
-  (see [Writes, undo, and offline](writes-and-undo.md)): rows a crash left running go back, then a pass whenever one is
-  kicked or comes due. The rows are the store's (`mm-store/src/mailbox_commands.rs`, `mm-store/src/compose.rs`).
+- `mm_mailbox::workers::Queue` is what the outbox and the change queue give their worker, `run_forever`
+  (see [Writes, undo, and offline](writes-and-undo.md)): rows a crash left running go back, then it looks at what is due
+  as it starts, whenever kicked and as the next row comes due, and each account's rows go in a lane of their own. The
+  rows are the store's (`mm-store/src/mailbox_commands.rs`, `mm-store/src/compose/book.rs`).
 - `mm_assistant::flights::SingleFlight` makes each costly AI read once. Only one
   run goes at a time for each key. A caller that finds one going waits, then reads what it
   stored. The leader reads again before it makes, unless `recheck` false asks for a fresh one.

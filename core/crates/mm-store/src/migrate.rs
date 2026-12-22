@@ -79,8 +79,8 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration::new(60, m60_a_silent_servers_change),
 ];
 
-/// Migration 60: until when the server of a change may be at it still, having said nothing to the last try: apart from
-/// when it is next due, which a server that answers again brings forward, and which holds back no other change.
+/// Migration 60: until when the server of a change may be at it still, having said nothing to the last try. It is apart
+/// from when the change is next due, which a server that answers again brings forward.
 fn m60_a_silent_servers_change(c: &Connection) -> rusqlite::Result<()> {
     add_column(c, "mail_commands", "silent_until INTEGER NOT NULL DEFAULT 0")
 }

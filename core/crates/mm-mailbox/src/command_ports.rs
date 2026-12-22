@@ -52,9 +52,12 @@ pub struct NewCommand<'a> {
 /// An entry of the undo stack, as stored.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UndoRow {
+    /// Its place: the newest has the highest.
     pub id: i64,
     pub group: Option<String>,
     pub entry: Value,
+    /// When it was made.
+    pub at: String,
 }
 
 /// The store, inside one block of work.
@@ -65,35 +68,35 @@ pub trait Tx {
     fn message_by_msgid(&self, account: &str, message_id: &str) -> Result<Option<Message>, Fault>;
     /// The pk of the newest copy of a message in `folder`, on its way out or not.
     fn newest_copy_in(&self, account: &str, folder: &str, message_id: &str) -> Result<Option<i64>, Fault>;
-    /// Whether a copy of a message is in `folder`; with `listed`, one not on its way out.
-    fn copy_in(&self, account: &str, folder: &str, message_id: &str, listed: bool) -> Result<bool, Fault>;
     /// The pks of a conversation's messages in `folder`, none on its way out, newest first.
     fn thread_pks_in(&self, account: &str, folder: &str, thread_id: &str) -> Result<Vec<i64>, Fault>;
     /// The pk the copy of a message in `folder` has now: the one at `uid`, or without one the only copy there.
     fn copy_pk(&self, key: i64, folder: &str, uid: Option<i64>) -> Result<Option<i64>, Fault>;
+    /// The pk of what `folder` holds at `uid`.
+    fn pk_at(&self, account: &str, folder: &str, uid: u32) -> Result<Option<i64>, Fault>;
     /// The copy each of `pks` that has a row is, by its pk.
     fn names_of(&self, pks: &[i64]) -> Result<BTreeMap<i64, MessageCopy>, Fault>;
     /// A message's row goes, and its identity once no copy is left, as of `now` (seconds).
     fn delete_message(&self, pk: i64, now: i64) -> Result<(), Fault>;
     /// A message's row follows it to the copy at `uid` in `folder`, listed again there, its body and what was said of
-    /// it kept: false, and nothing changed, when `folder` holds that UID or that message already.
-    fn relocate(&self, pk: i64, folder: &str, uid: i64) -> Result<bool, Fault>;
+    /// it kept: false, and nothing changed, when another row holds that place already.
+    fn relocate(&self, pk: i64, folder: &str, uid: u32) -> Result<bool, Fault>;
     fn set_local_flags(&self, pk: i64, flags: &[(String, bool)]) -> Result<(), Fault>;
     fn mark_pending_removal(&self, pk: i64, command: i64) -> Result<(), Fault>;
     /// The command `command` won't happen: its message is listed again. How many rows came back.
     fn restore_pending(&self, command: i64) -> Result<usize, Fault>;
     fn pending_removal_pks(&self, command: i64) -> Result<Vec<i64>, Fault>;
-    fn uidvalidity(&self, account: &str, folder: &str) -> Result<Option<i64>, Fault>;
+    /// The UIDVALIDITY a folder had at its last sync.
+    fn uidvalidity(&self, account: &str, folder: &str) -> Result<Option<u32>, Fault>;
 
     // ── the command log ──
-    /// (id, created): created is false when the key was seen already.
-    fn insert_command(&self, new: &NewCommand<'_>) -> Result<(Option<i64>, bool), Fault>;
+    /// Its id, or None when the key was seen already, and nothing is written.
+    fn insert_command(&self, new: &NewCommand<'_>) -> Result<Option<i64>, Fault>;
     fn command(&self, id: i64) -> Result<Option<Command>, Fault>;
-    /// The newest move of a message, in any state.
-    fn latest_move(&self, account: &str, message_id: &str) -> Result<Option<Command>, Fault>;
-    /// The other changes of the message `row` changes that are on their way to its server, waiting or held by a try, in
-    /// the order they were asked.
-    fn on_their_way_with(&self, row: &Command) -> Result<Vec<Command>, Fault>;
+    /// The changes of every copy of a message that its server doesn't hold yet, given up on or not, in the order they
+    /// were asked: which copy each is of, it says (`Command::is_of`). With no Message-ID, those of every message
+    /// without.
+    fn open_changes_of(&self, account: &str, message_id: &str) -> Result<Vec<Command>, Fault>;
     /// A try at it may have reached its server from now on.
     fn set_begun(&self, id: i64) -> Result<(), Fault>;
     /// Its server said nothing: where a try may have reached it (`begun`), it may be at it still, until `until`.
@@ -101,8 +104,11 @@ pub trait Tx {
     /// The copy the change is of is in `folder` now, as `params` name it there.
     fn aim(&self, id: i64, folder: &str, params: &Value) -> Result<(), Fault>;
     /// Where the message went, and what a reversal needs of the server's answer.
-    fn record(&self, id: i64, dest: Option<&str>, outcome: Option<&Value>) -> Result<(), Fault>;
+    fn record(&self, id: i64, dest: Option<&str>, outcome: &Value) -> Result<(), Fault>;
     fn set_params(&self, id: i64, params: &Value) -> Result<(), Fault>;
+    /// Where the changes of a message but `but` had noted a copy of theirs was going to land says nothing any more
+    /// (`command::LANDING` and `RETURNING`), as another of it is about to land too.
+    fn forget_landings(&self, account: &str, message_id: &str, but: i64) -> Result<(), Fault>;
     /// An Undo took this move back.
     fn mark_reversed(&self, id: i64) -> Result<(), Fault>;
     /// The changes that haven't reached a server, newest first.
@@ -110,8 +116,9 @@ pub trait Tx {
     fn open_counts(&self) -> Result<BTreeMap<String, i64>, Fault>;
 
     // ── the queue over the log ──
-    /// The ids of queued rows due at `now`, oldest first: none while a change asked of its message before isn't due.
-    fn due(&self, now: i64) -> Result<Vec<i64>, Fault>;
+    /// The queued rows due at `now`, oldest first, each with its account. One its server may be at still, for at most
+    /// `silence` seconds more, isn't, nor is a mark of a copy whose move has begun and is to be tried again.
+    fn due(&self, now: i64, silence: i64) -> Result<Vec<(i64, String)>, Fault>;
     /// A queued row flipped to running, as it is now; None to every caller but the one that wins it.
     fn claim(&self, id: i64) -> Result<Option<Command>, Fault>;
     /// A running row back in the queue, due at `due`, no attempt counted.
@@ -139,9 +146,12 @@ pub trait Tx {
     fn undo_expire(&self, oldest_kept: &str) -> Result<(), Fault>;
     /// Every entry, newest first.
     fn undo_rows(&self) -> Result<Vec<UndoRow>, Fault>;
-    /// The newest entry of `group`, wherever it stands.
+    /// The newest entry, and the newest of `group`, wherever it stands.
+    fn undo_top(&self) -> Result<Option<UndoRow>, Fault>;
     fn undo_group_row(&self, group: &str) -> Result<Option<UndoRow>, Fault>;
-    fn undo_insert(&self, group: Option<&str>, entry: &Value, at: &str) -> Result<(), Fault>;
+    fn undo_insert(&self, group: &str, entry: &Value, at: &str) -> Result<(), Fault>;
+    /// An entry taken off goes back where it stood, as old as it was.
+    fn undo_restore(&self, row: &UndoRow) -> Result<(), Fault>;
     fn undo_update(&self, id: i64, entry: &Value) -> Result<(), Fault>;
     fn undo_delete(&self, id: i64) -> Result<(), Fault>;
     /// Keep only the newest `keep`.

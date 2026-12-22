@@ -8,14 +8,15 @@
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-use mm_kernel::errors::{Failure, Fault, Kind, Problem, READ_ONLY};
+use mm_kernel::errors::{Failure, Fault, Kind, Problem, READ_ONLY, caught};
 use mm_kernel::events::Topic;
 use mm_kernel::log::{self, Field};
 use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::when;
 use serde_json::{Value, json};
 
-use crate::command_ports::{self, CommandStore, Tx};
+use crate::command::reversed_by;
+use crate::command_ports::{self, CommandStore, Tx, UndoRow};
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::sync_ports::{Events, MailboxEvent};
 
@@ -80,12 +81,21 @@ fn oldest_kept(now: Moment) -> String {
     when::iso(Moment::from_micros(now.micros() - KEEP_FOR))
 }
 
-fn is_group(entry: &Value) -> bool {
-    entry.get("kind").and_then(Value::as_str) == Some("bulk")
+/// What an entry reverses, oldest first: a group's children, or an entry alone itself.
+fn members(entry: &Value) -> Vec<Value> {
+    match entry.get("children") {
+        Some(Value::Array(children)) => children.clone(),
+        _ => vec![entry.clone()],
+    }
 }
 
-fn children(entry: &Value) -> Vec<Value> {
-    entry.get("children").and_then(Value::as_array).cloned().unwrap_or_default()
+/// `entry` with only `left` to reverse.
+fn with_only(entry: &Value, left: Vec<Value>) -> Value {
+    let mut entry = entry.clone();
+    if let Some(children) = entry.get_mut("children") {
+        *children = Value::Array(left);
+    }
+    entry
 }
 
 fn kind_of(entry: &Value) -> &str {
@@ -98,71 +108,67 @@ fn gate_of(entry: &Value) -> Option<&str> {
     entry.get("account").and_then(Value::as_str).filter(|a| !a.is_empty())
 }
 
-/// Put `entries` on the stack as `group`'s children, written once however many they are: with those of the top where it
-/// gathers that group already, else on top in an entry of their own. Then keep only the newest `UNDO_MAX`, none older
-/// than a day.
+/// Put `entries` on the stack as `group`'s children, written once however many they are: with those it gathers already,
+/// wherever it stands, else on top in an entry of its own. Then keep only the newest `UNDO_MAX`, none older than a day.
 pub fn push(tx: &dyn Tx, entries: &[Value], group: &str, now: Moment) -> Result<(), Fault> {
     let Some(first) = entries.first() else { return Ok(()) };
     tx.undo_expire(&oldest_kept(now))?;
-    match tx.undo_rows()?.into_iter().next().filter(|top| top.group.as_deref() == Some(group)) {
-        Some(top) => {
-            let mut held = top.entry;
-            if let Some(Value::Array(children)) = held.get_mut("children") {
-                children.extend_from_slice(entries);
-            }
-            tx.undo_update(top.id, &held)?;
+    match tx.undo_group_row(group)? {
+        Some(row) => {
+            let gathered = [members(&row.entry).as_slice(), entries].concat();
+            tx.undo_update(row.id, &with_only(&row.entry, gathered))?;
         }
         None => {
             let label = first.get("label").cloned().unwrap_or_else(|| json!("Updated"));
             let held = json!({"kind": "bulk", "group": group, "label": label, "children": entries});
-            tx.undo_insert(Some(group), &held, &when::iso(now))?;
+            tx.undo_insert(group, &held, &when::iso(now))?;
         }
     }
     tx.undo_keep(UNDO_MAX)
 }
 
-/// Put an entry taken off the stack back on top: it, or what's left of its group, can be tried again.
-pub fn put_back(tx: &dyn Tx, entry: &Value, now: Moment) -> Result<(), Fault> {
-    let group = if is_group(entry) { entry.get("group").and_then(Value::as_str) } else { None };
-    tx.undo_insert(group, entry, &when::iso(now))
-}
-
-/// Take the newest entry off the stack: None when none is left that may be undone.
-pub fn pop(tx: &dyn Tx, now: Moment) -> Result<Option<Value>, Fault> {
+/// Take the newest entry off the stack, or the newest of `group`, wherever it stands: None when none is left that may
+/// be undone.
+fn take(tx: &dyn Tx, group: Option<&str>, now: Moment) -> Result<Option<UndoRow>, Fault> {
     tx.undo_expire(&oldest_kept(now))?;
-    let Some(top) = tx.undo_rows()?.into_iter().next() else { return Ok(None) };
-    tx.undo_delete(top.id)?;
-    Ok(Some(top.entry))
-}
-
-/// Take one group off the stack, wherever it stands; None when it has gone.
-pub fn pop_group(tx: &dyn Tx, group: &str, now: Moment) -> Result<Option<Value>, Fault> {
-    tx.undo_expire(&oldest_kept(now))?;
-    let Some(held) = tx.undo_group_row(group)? else { return Ok(None) };
-    tx.undo_delete(held.id)?;
-    Ok(Some(held.entry))
-}
-
-/// There is nothing to reverse any more: the newest entry `names` is true of leaves the stack, or its group.
-pub fn forget(tx: &dyn Tx, names: impl Fn(&Value) -> bool) -> Result<(), Fault> {
-    for row in tx.undo_rows()? {
-        if !is_group(&row.entry) {
-            if names(&row.entry) {
-                return tx.undo_delete(row.id);
-            }
-            continue;
-        }
-        let mut kids = children(&row.entry);
-        let Some(hit) = kids.iter().rposition(&names) else { continue };
-        kids.remove(hit);
-        if kids.is_empty() {
-            return tx.undo_delete(row.id);
-        }
-        let mut held = row.entry;
-        held["children"] = Value::Array(kids);
-        return tx.undo_update(row.id, &held);
+    let row = match group {
+        Some(group) => tx.undo_group_row(group)?,
+        None => tx.undo_top()?,
+    };
+    if let Some(row) = &row {
+        tx.undo_delete(row.id)?;
     }
-    Ok(())
+    Ok(row)
+}
+
+/// Put what is `left` of an entry taken off back where it stood, for another try, as old as it was: with what its group
+/// has gathered since, where it has.
+fn give_back(tx: &dyn Tx, taken: &UndoRow, left: Vec<Value>) -> Result<(), Fault> {
+    let since = taken.group.as_deref().map_or(Ok(None), |group| tx.undo_group_row(group))?;
+    match since {
+        Some(row) => {
+            let gathered = [left, members(&row.entry)].concat();
+            tx.undo_update(row.id, &with_only(&row.entry, gathered))
+        }
+        None => tx.undo_restore(&UndoRow { entry: with_only(&taken.entry, left), ..taken.clone() }),
+    }
+}
+
+/// The command `id` won't happen, or was dropped, so there is nothing to reverse: its entry leaves the stack. The group
+/// that has nothing left with it, whose Undo a client may still offer.
+pub fn forget(tx: &dyn Tx, id: i64) -> Result<Option<String>, Fault> {
+    for row in tx.undo_rows()? {
+        let mut left = members(&row.entry);
+        let Some(at) = left.iter().position(|entry| reversed_by(entry) == Some(id)) else { continue };
+        left.remove(at);
+        if left.is_empty() {
+            tx.undo_delete(row.id)?;
+            return Ok(row.group);
+        }
+        tx.undo_update(row.id, &with_only(&row.entry, left))?;
+        return Ok(None);
+    }
+    Ok(None)
 }
 
 /// The use case: Undo's button, and its count.
@@ -201,10 +207,6 @@ impl Undo {
         command_ports::read(&*self.store, |tx| tx.undo_entries(&oldest))
     }
 
-    fn reverser(&self, kind: &str) -> Option<&Arc<dyn Reverser>> {
-        self.reversers.iter().find(|r| r.reverses(kind))
-    }
-
     /// `work` on `account`'s gate, as a person waits; with no account, at once, on no gate.
     fn on_gate<T>(&self, account: Option<&str>, work: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
         let Some(account) = account else { return work() };
@@ -215,32 +217,25 @@ impl Undo {
         }
     }
 
-    /// One entry's reversal, on its account's gate: whether it went back.
-    fn reverse_one(&self, entry: &Value) -> Result<bool, Fault> {
-        let Some(reverser) = self.reverser(kind_of(entry)) else { return Ok(false) };
-        self.on_gate(gate_of(entry), || reverser.reverse(entry))
-    }
-
-    /// A group's members, newest first, each run of one kind and one account that goes back together (`together`) at
-    /// one turn of its gate and the rest one at a time: whether each went back, in their order, and what stopped any.
-    /// One run's or member's trouble never stops the rest.
+    /// Members, newest first, each run of one kind and one account that goes back together (`together`) at one turn of
+    /// its gate and the rest one at a time: whether each went back, in their order, and what stopped any. One run's or
+    /// member's trouble, a panic among them, never stops the rest.
     fn reverse_members(&self, newest_first: &[Value]) -> (Vec<bool>, Stopped) {
         let mut out = Vec::with_capacity(newest_first.len());
         let mut stopped = Stopped::default();
         let mut at = 0;
         while let Some(first) = newest_first.get(at) {
             let (kind, gate) = (kind_of(first), gate_of(first));
-            let Some(reverser) = self.reverser(kind).filter(|r| r.together(kind)) else {
-                out.push(self.reverse_one(first).unwrap_or_else(|fault| {
-                    stopped.by(fault, 1);
-                    false
-                }));
-                at += 1;
-                continue;
+            let reverser = self.reversers.iter().find(|r| r.reverses(kind));
+            let together = reverser.is_some_and(|r| r.together(kind));
+            let alike = |e: &&Value| kind_of(e) == kind && gate_of(e) == gate;
+            let run = if together { newest_first[at..].iter().take_while(alike).count() } else { 1 };
+            let reversal = || match reverser {
+                Some(reverser) if together => reverser.reverse_together(&newest_first[at..at + run]),
+                Some(reverser) => Ok(vec![reverser.reverse(first)?]),
+                None => Ok(Vec::new()),
             };
-            let run = newest_first[at..].iter().take_while(|e| kind_of(e) == kind && gate_of(e) == gate).count();
-            let members = &newest_first[at..at + run];
-            match self.on_gate(gate, || reverser.reverse_together(members)) {
+            match caught(|| self.on_gate(gate, reversal)).and_then(|went| went) {
                 Ok(went) => out.extend((0..run).map(|k| went.get(k).copied().unwrap_or(false))),
                 Err(fault) => {
                     stopped.by(fault, run);
@@ -253,20 +248,16 @@ impl Undo {
     }
 
     /// Take the last thing done off the stack and reverse it: what went back of it, and how much didn't. Nothing to
-    /// undo is NotFound (`empty`), and none of it going back a Conflict. What didn't go back is on the stack again for
-    /// another try, and so is all of it when a reversal failed and nothing went back, which goes on up: `READ_ONLY`
-    /// where a read-only process would have to ask a server.
+    /// undo is NotFound (`empty`), and none of it going back a Conflict, or the fault that stopped it: `READ_ONLY`
+    /// where a read-only process would have to ask a server. What didn't go back is on the stack again, where it stood,
+    /// for another try.
     pub fn undo_last(&self) -> Result<Undone, Failure> {
-        let now = self.clock.now();
-        let entry = self.on_stack(|tx| pop(tx, now))?;
-        self.reverse(entry)
+        self.undo(None)
     }
 
     /// As undo_last, for one group wherever it stands on the stack.
     pub fn undo_group(&self, group: &str) -> Result<Undone, Failure> {
-        let now = self.clock.now();
-        let entry = self.on_stack(|tx| pop_group(tx, group, now))?;
-        self.reverse(entry)
+        self.undo(Some(group))
     }
 
     /// Reverse `entries`, the oldest first, which are no part of the stack: another program's moves, which the person
@@ -281,64 +272,35 @@ impl Undo {
         went
     }
 
-    fn put_back(&self, entry: &Value) -> Result<(), Fault> {
+    fn undo(&self, group: Option<&str>) -> Result<Undone, Failure> {
         let now = self.clock.now();
-        self.on_stack(|tx| put_back(tx, entry, now))
-    }
-
-    fn reverse(&self, entry: Option<Value>) -> Result<Undone, Failure> {
-        let Some(entry) = entry else {
+        let Some(taken) = self.on_stack(|tx| take(tx, group, now))? else {
             return Err(Problem::new(Kind::NotFound, "").with("empty", Value::Bool(true)).into());
         };
-        let mut kept = false;
-        let done = self.reverse_entry(&entry, &mut kept);
-        if let Err(Failure::Fault(fault)) = &done {
-            if !kept {
-                self.put_back(&entry)?;
-            }
-            // A read-only process's refusal asked no server: it stays to undo on a full run, and isn't an error.
-            if *fault != READ_ONLY {
-                log::error(TAG, "error", &[], Some(fault.class));
-            }
+        // Newest first, as they were done.
+        let mut asked = members(&taken.entry);
+        asked.reverse();
+        let (went, stopped) = self.reverse_members(&asked);
+        let reversed = went.iter().filter(|went| **went).count();
+        let mut left: Vec<Value> = asked.into_iter().zip(&went).filter(|(_, went)| !**went).map(|(e, _)| e).collect();
+        let failed = left.len();
+        if failed > 0 {
+            left.reverse();
+            self.on_stack(|tx| give_back(tx, &taken, left))?;
         }
-        done
-    }
-
-    fn reverse_entry(&self, entry: &Value, kept: &mut bool) -> Result<Undone, Failure> {
-        let mut undone = if is_group(entry) {
-            let mut kids = children(entry);
-            // Newest first, as they were done.
-            kids.reverse();
-            let (went, stopped) = self.reverse_members(&kids);
-            let mut left: Vec<Value> =
-                kids.iter().zip(went).filter(|(_, went)| !went).map(|(child, _)| child.clone()).collect();
-            let (reversed, failed) = (kids.len() - left.len(), left.len());
-            if failed > 0 {
-                left.reverse();
-                let mut smaller = entry.clone();
-                smaller["children"] = Value::Array(left);
-                self.put_back(&smaller)?;
-                *kept = true;
-            }
-            if reversed == 0 {
-                // Nothing went back, and the answer says why: each would have asked a server, or one couldn't be asked.
-                let why = if stopped.refused > 0 { Some(READ_ONLY) } else { stopped.fault };
-                if let Some(fault) = why {
-                    return Err(fault.into());
+        if reversed == 0 {
+            return Err(match stopped {
+                // It asked no server: it stays to undo on a full run, and isn't an error.
+                Stopped { refused: 1.., .. } => READ_ONLY.into(),
+                Stopped { fault: Some(fault), .. } => {
+                    log::error(TAG, "error", &[], Some(fault.class));
+                    fault.into()
                 }
-            }
-            Undone { reversed, failed, waiting_for_full_run: stopped.refused, label: None }
-        } else {
-            Undone { reversed: usize::from(self.reverse_one(entry)?), ..Undone::default() }
-        };
-        if undone.reversed == 0 {
-            if !*kept {
-                self.put_back(entry)?;
-            }
-            return Err(Problem::new(Kind::Conflict, COULDNT).into());
+                _ => Problem::new(Kind::Conflict, COULDNT).into(),
+            });
         }
         self.events.publish(MailboxEvent::Page { topic: Topic::UndoDone, data: json!({}) });
-        undone.label = entry.get("label").and_then(Value::as_str).map(str::to_owned);
-        Ok(undone)
+        let label = taken.entry.get("label").and_then(Value::as_str).map(str::to_owned);
+        Ok(Undone { label, reversed, failed, waiting_for_full_run: stopped.refused })
     }
 }

@@ -3,7 +3,7 @@
 //! Jobs waiting for a gate go in priority order, then in the order they came. A job that passes several accounts
 //! (`run_each`) waits until every one of their gates is free and takes them together, so two such jobs can't each
 //! hold a gate the other waits for; while it waits, a job that would come after it for any of them waits too, so it
-//! is never starved. A job that yields first (`run_yielding`, a move's try after its answer) waits in the place it
+//! is never starved. A job that yields first (`run_yielding`, a change's try after its answer) waits in the place it
 //! asked in from the start, but until its time is up it stands aside for a job a person waits on (`Interactive`),
 //! which may take the gate meanwhile; any other job, the background's above all, waits behind it or is turned away.
 //! A job runs on its caller's own thread, and a thread already holding a gate may not wait for one. A yield and a

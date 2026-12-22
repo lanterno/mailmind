@@ -11,16 +11,14 @@
 //! one that went out owes its bookkeeping, one whose last bytes had begun to go waits for a person, and any other
 //! backs off.
 //!
-//! Each account's sends go in a lane of their own, so one waiting on its IMAP server for a Sent copy holds up no other
-//! account's. `deliver` runs each lane on a thread of its own and waits for them all; a lane is free again however its
-//! thread ends. The worker that calls it is the program's: it waits `until_due`, and a send queued, retried or brought
-//! forward wakes it (`Worker`).
+//! Each account's sends go in a lane of their own (`due`), so one waiting on its IMAP server for a Sent copy holds up
+//! no other account's. The worker that runs the lanes is the program's: it waits `until_due`, and a send queued,
+//! retried or brought forward wakes it (`Worker`).
 //!
 //! What happened is said as an event: Sent, Failed and DraftCopyRemoved (`Events`).
 
-use std::collections::{BTreeMap, HashSet};
 use std::fmt;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use mm_kernel::errors::{Fault, PANIC, READ_ONLY, caught};
@@ -77,27 +75,11 @@ pub struct DeliveryParts {
 
 pub struct Delivery {
     parts: DeliveryParts,
-    /// The lanes a pass is running now, each an account.
-    busy: Mutex<HashSet<String>>,
-    freed: Condvar,
 }
 
 impl fmt::Debug for Delivery {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Delivery").field("writes", &self.parts.writes).finish_non_exhaustive()
-    }
-}
-
-/// An account's lane, held by one pass: free again when dropped, however the pass's thread ends, so a later pass
-/// never waits on it for good.
-struct Lane<'a> {
-    delivery: &'a Delivery,
-    lane: String,
-}
-
-impl Drop for Lane<'_> {
-    fn drop(&mut self) {
-        self.delivery.free_lane(&self.lane);
     }
 }
 
@@ -107,7 +89,7 @@ fn text(row: &Row, name: &str) -> Option<String> {
 
 impl Delivery {
     pub fn new(parts: DeliveryParts) -> Delivery {
-        Delivery { parts, busy: Mutex::new(HashSet::new()), freed: Condvar::new() }
+        Delivery { parts }
     }
 
     /// The clock's seconds now.
@@ -540,49 +522,10 @@ impl Delivery {
         self.try_failed(row, &outbox_item::failed_try(now.wire_begun, false, PANICKED))
     }
 
-    /// One pass of the outbox (`drain`): every send due now, each account's in its lane on a thread of its own, one
-    /// lane after another's busy pass. It returns once every lane has run. One send that fails is logged and the rest
-    /// still go. A read-only process sends nothing and queued none: what a full run queued waits for the next.
-    pub fn deliver(&self) -> Result<(), Fault> {
-        if !self.parts.writes {
-            return Ok(());
-        }
-        let due = self.read(|book| book.outbox_due(self.now()))?;
-        let mut lanes: BTreeMap<String, Vec<i64>> = BTreeMap::new();
-        for (id, lane) in due {
-            lanes.entry(lane).or_default().push(id);
-        }
-        std::thread::scope(|scope| {
-            for (lane, ids) in lanes {
-                let held = self.take_lane(lane);
-                scope.spawn(move || {
-                    // Free again however this ends.
-                    let _held = held;
-                    for id in ids {
-                        // A send that panicked is put right in send_one; this catches what panics around it.
-                        if let Err(fault) = caught(|| self.send_one(id)).and_then(|sent| sent) {
-                            log::error(TAG, "send errored", &[(Field::Id, &id.to_string())], Some(fault.class));
-                        }
-                    }
-                });
-            }
-        });
-        Ok(())
-    }
-
-    /// Wait until no other pass runs `lane`, then hold it until what this answers is dropped.
-    fn take_lane(&self, lane: String) -> Lane<'_> {
-        let mut busy = self.busy.lock().unwrap_or_else(PoisonError::into_inner);
-        while busy.contains(&lane) {
-            busy = self.freed.wait(busy).unwrap_or_else(PoisonError::into_inner);
-        }
-        busy.insert(lane.clone());
-        Lane { delivery: self, lane }
-    }
-
-    fn free_lane(&self, lane: &str) {
-        self.busy.lock().unwrap_or_else(PoisonError::into_inner).remove(lane);
-        self.freed.notify_all();
+    /// The sends due now, oldest first, each with its lane, its account's. A read-only process sends nothing and queued
+    /// none: what a full run queued waits for the next.
+    pub fn due(&self) -> Result<Vec<(i64, String)>, Fault> {
+        if self.parts.writes { self.read(|book| book.outbox_due(self.now())) } else { Ok(Vec::new()) }
     }
 
     /// At start: sends a crash left going go back to the queue, but one that may have gone out to error, for a person

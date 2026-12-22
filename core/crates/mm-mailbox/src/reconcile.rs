@@ -38,9 +38,9 @@ pub fn next_round(interval: i64, accounts: usize) -> i64 {
 
 /// Why this folder can't be pruned, the server having renumbered it, or None when it hasn't as far as either side
 /// says.
-pub fn renumbered(server: Option<u32>, stored: Option<i64>) -> Option<String> {
+pub fn renumbered(server: Option<u32>, stored: Option<u32>) -> Option<String> {
     match (server.filter(|s| *s != 0), stored.filter(|s| *s != 0)) {
-        (Some(server), Some(stored)) if i64::from(server) != stored => {
+        (Some(server), Some(stored)) if server != stored => {
             Some(format!("UIDVALIDITY changed ({stored}->{server}) \u{2014} prune skipped"))
         }
         _ => None,

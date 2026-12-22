@@ -34,7 +34,7 @@ use mm_mailbox::ingest::{Ingest, SyncError};
 use mm_mailbox::ports::{FolderSyncs, StoredLists as _};
 use mm_mailbox::session::{MailServer, MailServers, Search, ServerError, find_role, found_by_message_id};
 use mm_mailbox::stats::LiveStats;
-use mm_mailbox::workers::{Kick, Queue};
+use mm_mailbox::workers::{self, Kick, Queue};
 use mm_store::Database;
 use mm_store::attention::AttentionStore;
 use serde_json::{Value, json};
@@ -748,6 +748,11 @@ impl Compose {
     /// The outbox as its worker drains it, kicked by each send.
     pub fn queue(&self) -> Arc<dyn Queue> {
         Arc::new(OutboxQueue { delivery: self.delivery.clone(), kick: self.kick.clone() })
+    }
+
+    /// One pass of the outbox, as the served suites run it: every send due now, to its end.
+    pub fn deliver(&self) -> Result<(), Fault> {
+        workers::drain(&*self.queue())
     }
 
     /// A copy of a message the request names, by its key alone.

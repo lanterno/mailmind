@@ -31,7 +31,7 @@ pub(crate) struct FilingFlags(pub(crate) Arc<Filing>);
 
 impl mm_attention::ports::Flags for FilingFlags {
     fn flags_queued(&self) {
-        self.0.flags_queued();
+        self.0.left_to_the_worker();
     }
 }
 

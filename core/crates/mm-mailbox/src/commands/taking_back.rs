@@ -1,0 +1,134 @@
+//! A change taken back: a move by its Undo, and any that hasn't landed by the tray's Discard.
+
+use mm_kernel::errors::{Failure, Fault, Kind, Problem};
+
+use super::{MailCommands, TryFailed};
+use crate::command::{Command, ServerAnswer};
+use crate::command_ports::{self, MoveAccount, Tx};
+use crate::server_ops::Back;
+use crate::session::ServerError;
+use crate::undo;
+
+/// What a Discard answers when the server didn't say where a change that may have reached it left the message.
+const NOT_PUT_BACK: &str = "the change may have reached the server, which couldn\u{2019}t put it back now";
+
+/// A change taken back: its message is where it was, with the marks it had.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TakenBack {
+    pub row: Command,
+    /// Whether it is to be read again there, as it came back to a place of its own, or no row of it was left.
+    pub to_read: bool,
+}
+
+impl MailCommands {
+    /// Take back the move `id`, whether it has landed or not, an Undo's way: whether its message is where it was. None
+    /// where it is in neither place, having left by no doing of ours, and where the command is gone.
+    pub fn take_back(&self, id: i64) -> Result<Option<TakenBack>, TryFailed> {
+        match command_ports::read(&*self.store, |tx| tx.command(id))? {
+            Some(row) => self.back(row),
+            None => Ok(None),
+        }
+    }
+
+    /// Drop a change that hasn't landed, the tray's way: its message is as the server has it again, and there is
+    /// nothing for Undo to reverse. None when it has landed or is gone. A server that can't be asked to put back a
+    /// change that may have reached it is `Unreachable`, and one that won't a `Conflict`: the change still waits, as it
+    /// was.
+    pub fn discard(&self, id: i64) -> Result<Option<TakenBack>, Failure> {
+        let row = command_ports::read(&*self.store, |tx| tx.command(id))?;
+        let Some(row) = row.filter(|row| !row.applied) else { return Ok(None) };
+        match self.back(row.clone()) {
+            // Gone where no one here knows: over, as its next try would have found it.
+            Ok(back) => Ok(Some(back.unwrap_or(TakenBack { row, to_read: false }))),
+            Err(TryFailed::Fault(fault)) => Err(fault.into()),
+            Err(TryFailed::Server(ServerError::Refused(_))) => Err(Problem::new(Kind::Conflict, NOT_PUT_BACK).into()),
+            Err(TryFailed::Server(_)) => Err(Problem::new(Kind::Unreachable, NOT_PUT_BACK).into()),
+        }
+    }
+
+    /// Take back the change `row`. One that no try reached a server with asks none: it is cancelled, and its message
+    /// listed again as it was. Any other is put back there first, so its message is listed only where it is. A server
+    /// that can't be asked, won't, or may be at the change still changes nothing here. A read-only process refuses one
+    /// that would ask a server (`READ_ONLY`). The caller holds the account's gate, so a try at it is over or hasn't
+    /// begun.
+    fn back(&self, row: Command) -> Result<Option<TakenBack>, TryFailed> {
+        let account = match self.reached(&row)? {
+            Some(account) => account,
+            None if row.applied => return Ok(None),
+            None => return Ok(Some(self.cancel(row)?)),
+        };
+        self.refuse_writes()?;
+        let silent = self.is_silent(&row);
+        if row.is_mark() {
+            // What it is at still would undo this.
+            if silent {
+                return Err(ServerError::STILL_AT_IT.into());
+            }
+            self.unless_silent(&row, self.server.unmark(&row, &account))?;
+            return Ok(Some(self.cancel(row)?));
+        }
+        let note = |name, landing| self.note(&row, name, landing);
+        let asked = self.server.bring_back(&row, &account, silent, &note);
+        let Some(back) = self.unless_silent(&row, asked)? else {
+            if !row.applied {
+                self.settle(&row, &ServerAnswer::default())?;
+            }
+            return Ok(None);
+        };
+        let followed = command_ports::write(&*self.store, |tx| self.came_back(tx, &row, &back))?;
+        self.kick();
+        Ok(Some(TakenBack { to_read: back.had_left || !followed, row }))
+    }
+
+    /// The account whose server the change `row` may have reached: a try at it had a session. None for one never begun,
+    /// for one whose account is gone, and for one given up on, which gave its message back as the server had it then:
+    /// it may have been filed again since, and nothing of what the server holds now is its to put back.
+    fn reached(&self, row: &Command) -> Result<Option<MoveAccount>, Fault> {
+        if row.begun && row.state != "error" { self.accounts.move_account(&row.account) } else { Ok(None) }
+    }
+
+    /// The change `row` is as if it was never asked: its message is listed again, or has the marks it had.
+    fn cancel(&self, row: Command) -> Result<TakenBack, Fault> {
+        let to_read = command_ports::write(&*self.store, |tx| {
+            // A newer mark may have taken its place meanwhile, or some of its flags.
+            let Some(now) = tx.command(row.id)? else { return Ok(false) };
+            let listed = if now.state == "error" {
+                // It was given back then, and its message may have been marked or filed again since.
+                true
+            } else if now.is_mark() {
+                Self::show(tx, &now, &now.was())?;
+                true
+            } else {
+                tx.restore_pending(now.id)? > 0
+            };
+            undo::forget(tx, now.id)?;
+            tx.cancel_unapplied(now.id)?;
+            Ok(!listed)
+        })?;
+        Ok(TakenBack { row, to_read })
+    }
+
+    /// The message of the move `row` is where it was, and so are its rows here and its marks still to come: whether a
+    /// row of it is listed there.
+    fn came_back(&self, tx: &dyn Tx, row: &Command, back: &Back) -> Result<bool, Fault> {
+        let mut rows = tx.pending_removal_pks(row.id)?;
+        if let Some(from) = &back.from {
+            rows.extend(tx.pk_at(&row.account, &from.folder, from.uid)?);
+        }
+        if let Some(to) = &back.to {
+            Self::aim_marks(tx, row, (&row.src_folder, row.uid()), to)?;
+            if let Some(from) = &back.from {
+                Self::aim_marks(tx, row, (&from.folder, Some(from.uid)), to)?;
+            }
+        }
+        let followed = self.follow(tx, rows, back.to.as_ref())?;
+        if row.applied {
+            // What counts a person's week leaves it out from now on.
+            tx.mark_reversed(row.id)?;
+        } else {
+            undo::forget(tx, row.id)?;
+            tx.cancel_unapplied(row.id)?;
+        }
+        Ok(followed)
+    }
+}

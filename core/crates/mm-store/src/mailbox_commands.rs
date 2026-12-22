@@ -95,10 +95,16 @@ impl Block<'_> {
         rows.collect::<Result<_, _>>().map_err(storage)
     }
 
-    fn undo_rows(&self, sql: &str, values: impl rusqlite::Params) -> Result<Vec<UndoRow>, Fault> {
-        let mut statement = self.0.prepare_cached(sql).map_err(storage)?;
+    /// The undo entries `which` picks: the rest of the statement, from its WHERE on.
+    fn undo_picked(&self, which: &str, values: impl rusqlite::Params) -> Result<Vec<UndoRow>, Fault> {
+        let mut statement = self
+            .0
+            .prepare_cached(&format!("SELECT id, grp, entry, created_at FROM undo_entries {which}"))
+            .map_err(storage)?;
         let rows = statement
-            .query_map(values, |r| Ok(UndoRow { id: r.get(0)?, group: r.get(1)?, entry: object(r.get(2)?) }))
+            .query_map(values, |r| {
+                Ok(UndoRow { id: r.get(0)?, group: r.get(1)?, entry: object(r.get(2)?), at: r.get(3)? })
+            })
             .map_err(storage)?;
         rows.collect::<Result<_, _>>().map_err(storage)
     }
@@ -129,15 +135,6 @@ impl Tx for Block<'_> {
             .copied())
     }
 
-    fn copy_in(&self, account: &str, folder: &str, message_id: &str, listed: bool) -> Result<bool, Fault> {
-        let sql = if listed {
-            "SELECT pk FROM messages WHERE account=? AND folder=? AND message_id=? AND pending_removal IS NULL LIMIT 1"
-        } else {
-            "SELECT pk FROM messages WHERE account=? AND folder=? AND message_id=? LIMIT 1"
-        };
-        Ok(!self.pks(sql, [account, folder, message_id])?.is_empty())
-    }
-
     fn thread_pks_in(&self, account: &str, folder: &str, thread_id: &str) -> Result<Vec<i64>, Fault> {
         // Left to itself, SQLite walks the folder in the order asked rather than sort the conversation's few.
         self.pks(
@@ -158,6 +155,12 @@ impl Tx for Block<'_> {
         Ok(if found.len() == 1 { Some(found[0]) } else { None })
     }
 
+    fn pk_at(&self, account: &str, folder: &str, uid: u32) -> Result<Option<i64>, Fault> {
+        let found =
+            self.pks("SELECT pk FROM messages WHERE account=? AND folder=? AND uid=?", params![account, folder, uid])?;
+        Ok(found.first().copied())
+    }
+
     fn names_of(&self, pks: &[i64]) -> Result<BTreeMap<i64, MessageCopy>, Fault> {
         let mut out = BTreeMap::new();
         let mut statement =
@@ -176,15 +179,13 @@ impl Tx for Block<'_> {
         delete_message(self.0, pk, now).map_err(storage)
     }
 
-    fn relocate(&self, pk: i64, folder: &str, uid: i64) -> Result<bool, Fault> {
+    fn relocate(&self, pk: i64, folder: &str, uid: u32) -> Result<bool, Fault> {
         // Its search row stays as it was: what the index holds of a message never names its folder.
         let moved = self.run(
-            "UPDATE messages SET folder=?1, uid=?2, pending_removal=NULL WHERE pk=?3 AND NOT EXISTS \
-             (SELECT 1 FROM messages t, messages here WHERE here.pk=?3 AND t.account=here.account AND t.folder=?1 \
-             AND (t.uid=?2 OR t.message_key=here.message_key))",
+            "UPDATE OR IGNORE messages SET folder=?, uid=?, pending_removal=NULL WHERE pk=?",
             params![folder, uid, pk],
         )?;
-        if moved > 0 {
+        if moved > 0 && folder != "INBOX" {
             // The Inbox's label went with it, where a server keeps labels.
             self.run("DELETE FROM message_labels WHERE message_pk=? AND label='\\Inbox'", [pk])?;
         }
@@ -223,25 +224,20 @@ impl Tx for Block<'_> {
         self.pks("SELECT pk FROM messages WHERE pending_removal=?", [command])
     }
 
-    fn uidvalidity(&self, account: &str, folder: &str) -> Result<Option<i64>, Fault> {
+    fn uidvalidity(&self, account: &str, folder: &str) -> Result<Option<u32>, Fault> {
         self.0
             .prepare_cached("SELECT uidvalidity FROM sync_state WHERE account=? AND folder=?")
-            .and_then(|mut s| s.query_row([account, folder], |r| r.get::<_, Option<i64>>(0)).optional())
+            .and_then(|mut s| s.query_row([account, folder], |r| r.get::<_, Option<u32>>(0)).optional())
             .map(Option::flatten)
             .map_err(storage)
     }
 
-    fn insert_command(&self, new: &NewCommand<'_>) -> Result<(Option<i64>, bool), Fault> {
-        let existing =
-            self.pks("SELECT id FROM mail_commands WHERE idempotency_key=?", [new.idempotency_key])?.first().copied();
-        if let Some(id) = existing {
-            return Ok((Some(id), false));
-        }
-        let id = self
-            .0
+    fn insert_command(&self, new: &NewCommand<'_>) -> Result<Option<i64>, Fault> {
+        self.0
             .prepare_cached(
                 "INSERT INTO mail_commands(account, idempotency_key, kind, message_id, src_folder, dest, params, \
-                 state, next_attempt_at, created_at) VALUES(?,?,?,?,?,?,?,'queued',0,?) RETURNING id",
+                 state, next_attempt_at, created_at) VALUES(?,?,?,?,?,?,?,'queued',0,?) \
+                 ON CONFLICT(idempotency_key) DO NOTHING RETURNING id",
             )
             .and_then(|mut s| {
                 s.query_row(
@@ -255,38 +251,25 @@ impl Tx for Block<'_> {
                         ascii_json(new.params),
                         new.created_at
                     ],
-                    |r| r.get::<_, i64>(0),
+                    |r| r.get(0),
                 )
+                .optional()
             })
-            .map_err(storage)?;
-        Ok((Some(id), true))
+            .map_err(storage)
     }
 
     fn command(&self, id: i64) -> Result<Option<Command>, Fault> {
         self.one_command(&format!("SELECT {COMMAND} FROM mail_commands WHERE id=?"), [id])
     }
 
-    fn latest_move(&self, account: &str, message_id: &str) -> Result<Option<Command>, Fault> {
-        self.one_command(
-            &format!(
-                "SELECT {COMMAND} FROM mail_commands WHERE account=? AND message_id=? AND kind!='flag' \
-                 ORDER BY id DESC LIMIT 1"
-            ),
-            [account, message_id],
-        )
-    }
-
-    fn on_their_way_with(&self, row: &Command) -> Result<Vec<Command>, Fault> {
-        // A message with no Message-ID is told by the row it was asked on.
+    fn open_changes_of(&self, account: &str, message_id: &str) -> Result<Vec<Command>, Fault> {
         let mut statement = self
             .0
             .prepare_cached(&format!(
-                "SELECT {COMMAND} FROM mail_commands WHERE account=? AND message_id=? AND id<>? AND applied=0 \
-                 AND state IN ('queued', 'running') AND (message_id<>'' OR json_extract(params, '$.pk')=?) ORDER BY id"
+                "SELECT {COMMAND} FROM mail_commands WHERE account=? AND message_id=? AND applied=0 ORDER BY id"
             ))
             .map_err(storage)?;
-        let pk = row.param("pk").and_then(Value::as_i64);
-        let rows = statement.query_map(params![row.account, row.message_id, row.id, pk], command).map_err(storage)?;
+        let rows = statement.query_map([account, message_id], command).map_err(storage)?;
         rows.collect::<Result<_, _>>().map_err(storage)
     }
 
@@ -303,16 +286,25 @@ impl Tx for Block<'_> {
             .map(|_| ())
     }
 
-    fn record(&self, id: i64, dest: Option<&str>, outcome: Option<&Value>) -> Result<(), Fault> {
+    fn record(&self, id: i64, dest: Option<&str>, outcome: &Value) -> Result<(), Fault> {
         self.run(
             "UPDATE mail_commands SET dest=COALESCE(?, dest), outcome=? WHERE id=?",
-            params![dest, outcome.map(ascii_json), id],
+            params![dest, ascii_json(outcome), id],
         )
         .map(|_| ())
     }
 
     fn set_params(&self, id: i64, params: &Value) -> Result<(), Fault> {
         self.run("UPDATE mail_commands SET params=? WHERE id=?", params![ascii_json(params), id]).map(|_| ())
+    }
+
+    fn forget_landings(&self, account: &str, message_id: &str, but: i64) -> Result<(), Fault> {
+        self.run(
+            "UPDATE mail_commands SET params=json_remove(params, '$.landing', '$.returning') \
+             WHERE account=? AND message_id=? AND message_id<>'' AND id<>?",
+            params![account, message_id, but],
+        )
+        .map(|_| ())
     }
 
     fn mark_reversed(&self, id: i64) -> Result<(), Fault> {
@@ -344,16 +336,21 @@ impl Tx for Block<'_> {
         rows.collect::<Result<_, _>>().map_err(storage)
     }
 
-    fn due(&self, now: i64) -> Result<Vec<i64>, Fault> {
-        // A message with no Message-ID is told by the row it was asked on, as in `on_their_way_with`.
-        self.pks(
-            "SELECT id FROM mail_commands c WHERE state='queued' AND next_attempt_at<=?1 AND silent_until<=?1 \
-             AND NOT EXISTS (SELECT 1 FROM mail_commands b WHERE b.account=c.account AND b.message_id=c.message_id \
-             AND b.id<c.id AND b.applied=0 AND b.state IN ('queued', 'running') \
-             AND MAX(b.next_attempt_at, b.silent_until)>?1 \
-             AND (b.message_id<>'' OR json_extract(b.params, '$.pk')=json_extract(c.params, '$.pk'))) ORDER BY id",
-            [now],
-        )
+    fn due(&self, now: i64, silence: i64) -> Result<Vec<(i64, String)>, Fault> {
+        let mut statement = self
+            .0
+            .prepare_cached(
+                "SELECT id, account FROM mail_commands c WHERE state='queued' AND next_attempt_at<=?1 \
+                 AND NOT silent_until BETWEEN ?1+1 AND ?1+?2 \
+                 AND NOT (kind='flag' AND EXISTS (SELECT 1 FROM mail_commands m WHERE m.account=c.account \
+                 AND m.message_id=c.message_id AND m.kind<>'flag' AND m.begun=1 AND m.applied=0 AND m.state<>'error' \
+                 AND m.src_folder=c.src_folder \
+                 AND json_extract(m.params, '$.uid') IS json_extract(c.params, '$.uid'))) \
+                 ORDER BY id",
+            )
+            .map_err(storage)?;
+        let rows = statement.query_map([now, silence], |r| Ok((r.get(0)?, r.get(1)?))).map_err(storage)?;
+        rows.collect::<Result<_, _>>().map_err(storage)
     }
 
     fn claim(&self, id: i64) -> Result<Option<Command>, Fault> {
@@ -430,20 +427,29 @@ impl Tx for Block<'_> {
     }
 
     fn undo_rows(&self) -> Result<Vec<UndoRow>, Fault> {
-        self.undo_rows("SELECT id, grp, entry FROM undo_entries ORDER BY id DESC", [])
+        self.undo_picked("ORDER BY id DESC", [])
+    }
+
+    fn undo_top(&self) -> Result<Option<UndoRow>, Fault> {
+        Ok(self.undo_picked("ORDER BY id DESC LIMIT 1", [])?.pop())
     }
 
     fn undo_group_row(&self, group: &str) -> Result<Option<UndoRow>, Fault> {
-        Ok(self
-            .undo_rows("SELECT id, grp, entry FROM undo_entries WHERE grp=? ORDER BY id DESC LIMIT 1", [group])?
-            .into_iter()
-            .next())
+        Ok(self.undo_picked("WHERE grp=? ORDER BY id DESC LIMIT 1", [group])?.pop())
     }
 
-    fn undo_insert(&self, group: Option<&str>, entry: &Value, at: &str) -> Result<(), Fault> {
+    fn undo_insert(&self, group: &str, entry: &Value, at: &str) -> Result<(), Fault> {
         self.run(
             "INSERT INTO undo_entries(grp, entry, created_at) VALUES(?,?,?)",
             params![group, ascii_json(entry), at],
+        )
+        .map(|_| ())
+    }
+
+    fn undo_restore(&self, row: &UndoRow) -> Result<(), Fault> {
+        self.run(
+            "INSERT INTO undo_entries(id, grp, entry, created_at) VALUES(?,?,?,?)",
+            params![row.id, row.group, ascii_json(&row.entry), row.at],
         )
         .map(|_| ())
     }
@@ -465,11 +471,8 @@ impl Tx for Block<'_> {
     }
 
     fn undo_entries(&self, oldest_kept: &str) -> Result<Vec<Value>, Fault> {
-        Ok(self
-            .undo_rows("SELECT id, grp, entry FROM undo_entries WHERE created_at >= ? ORDER BY id", [oldest_kept])?
-            .into_iter()
-            .map(|r| r.entry)
-            .collect())
+        let kept = self.undo_picked("WHERE created_at >= ? ORDER BY id", [oldest_kept])?;
+        Ok(kept.into_iter().map(|row| row.entry).collect())
     }
 
     fn record_sync_result(&self, account: &str, failed: Option<(&str, &str)>, when: &str) -> Result<(), Fault> {

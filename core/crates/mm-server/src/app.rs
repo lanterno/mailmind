@@ -20,6 +20,7 @@ use mm_mailbox::gates::Gates;
 use mm_mailbox::image_senders::ImageSenders;
 use mm_mailbox::ingest::Ingest;
 use mm_mailbox::labels::Labels;
+use mm_mailbox::read_back::ReadsBack;
 use mm_mailbox::reconcile::{Reconciler, ReconcilerParts};
 use mm_mailbox::reversal::Reversals;
 use mm_mailbox::server_ops::ServerOps;
@@ -545,11 +546,11 @@ impl App {
             tokens: tokens.clone(),
             read_only,
         }));
-        let reversals = Arc::new(Reversals::new(commands.clone(), ingest.clone(), syncs.clone()));
+        let reads_back = Arc::new(ReadsBack::new(ingest.clone(), syncs.clone()));
+        let reversals = Arc::new(Reversals::new(commands.clone(), reads_back.clone()));
         let filing = Arc::new(Filing::new(FilingParts {
             commands: commands.clone(),
-            ingest: ingest.clone(),
-            syncs: syncs.clone(),
+            reads_back,
             folders: folders.clone(),
             gates: gates.clone(),
             clock: seams.clock.clone(),

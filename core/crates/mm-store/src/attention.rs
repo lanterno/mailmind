@@ -25,7 +25,7 @@ use crate::copies::{copy_pk, message_pk};
 use crate::db::Database;
 use crate::discovery::not_snoozed_sql;
 use crate::mailbox::lists::latest_of_thread;
-use crate::mailbox_sync::{index_message, queue_flags, queue_or_show};
+use crate::mailbox_sync::{index_message, queue_or_show};
 
 /// Attention's view of the database.
 pub struct AttentionStore {
@@ -219,7 +219,7 @@ fn mute(c: &Connection, conversation: &MailConversation, when: &str) -> rusqlite
         .query_map(named, |r| Ok((r.get("pk")?, copy_of(r)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (pk, _) in &unread {
-        queue_flags(c, *pk, &[("seen", true)], &format!("mute:{pk}:{when}"), when)?;
+        blocks::queue_flags(c, *pk, &[("seen", true)], &format!("mute:{pk}:{when}"), when)?;
     }
     let member = c
         .prepare_cached(
@@ -484,7 +484,7 @@ impl AttentionBook for AttentionStore {
             let mut queued = false;
             for copy in marked {
                 if let Some(pk) = copy_in_folder(c, copy)? {
-                    queued |= queue_flags(c, pk, &[("seen", false)], &format!("unmute:{pk}:{when}"), when)?;
+                    queued |= blocks::queue_flags(c, pk, &[("seen", false)], &format!("unmute:{pk}:{when}"), when)?;
                 }
             }
             Ok(queued)

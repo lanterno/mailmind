@@ -15,6 +15,7 @@ use std::fmt;
 
 use mm_kernel::errors::Fault;
 
+use crate::command::{Landing, ServerCopy};
 use crate::ports::{MailSession, SessionError};
 use crate::roles::{self, Folder};
 
@@ -30,6 +31,11 @@ pub enum ServerError {
 }
 
 impl ServerError {
+    /// A server that said nothing in the time it was given: it may still be at what it was asked.
+    pub const SILENCE: ServerError = ServerError::Unreachable("Timeout");
+    /// One that may be at what it was asked before still, so it isn't asked for more yet.
+    pub const STILL_AT_IT: ServerError = ServerError::Unreachable("StillAtIt");
+
     pub fn class(self) -> &'static str {
         match self {
             ServerError::Unreachable(class) | ServerError::Refused(class) => class,
@@ -96,6 +102,13 @@ pub struct Selected {
     pub uidnext: Option<u32>,
     /// Once `enable_condstore` said yes, if the server keeps one for the folder.
     pub highest_modseq: Option<u64>,
+}
+
+impl Selected {
+    /// Where the next message to come lands, as far as the server said.
+    pub fn landing(&self) -> Option<Landing> {
+        Some(Landing { uidvalidity: self.uidvalidity?, next: self.uidnext? })
+    }
 }
 
 /// One message's header fields, as a header fetch got them.
@@ -319,31 +332,44 @@ pub fn found_by_message_id(server: &mut dyn MailServer, message_id: &str) -> Res
     }
 }
 
-/// Where a COPY or a MOVE put each message, as UIDPLUS's COPYUID says (RFC 4315): each UID it was given and the UID
-/// its copy has in the folder it went to. Empty where the server said nothing of it (no UIDPLUS), and then a caller
-/// that needs the copy's UID asks the folder for it.
+/// Where a COPY or a MOVE put each message, as UIDPLUS's COPYUID says (RFC 4315): the UIDVALIDITY of the folder it went
+/// to, and each UID it was given with the UID its copy has there. Empty where the server said nothing of it (no
+/// UIDPLUS), and then a caller that needs the copy's UID asks the folder for it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Landed(pub Vec<(u32, u32)>);
+pub struct Landed {
+    pub uidvalidity: Option<u32>,
+    pub uids: Vec<(u32, u32)>,
+}
 
 impl Landed {
-    /// The UID the copy of `uid` has where it went, where the server said.
-    pub fn of(&self, uid: u32) -> Option<u32> {
-        self.0.iter().find(|(from, _)| *from == uid).map(|(_, to)| *to)
+    /// The copy of `uid` in `folder`, where it went, as far as the server said.
+    pub fn copy_of(&self, uid: u32, folder: &str) -> Option<ServerCopy> {
+        let (_, there) = *self.uids.iter().find(|(from, _)| *from == uid)?;
+        Some(ServerCopy { folder: folder.to_owned(), uidvalidity: self.uidvalidity, uid: there })
     }
 }
 
-/// MOVE on a server without it: COPY, checked, then \Deleted and a UID EXPUNGE of each UID alone, never a bulk
-/// EXPUNGE. A refused COPY fails before an original is touched. A server without UIDPLUS refuses the UID EXPUNGE and
-/// leaves the original flagged \Deleted, as any client without UIDPLUS deletes; the next expunge finishes it.
+/// What a server refuses to do of something its caller can leave be, left be; a lost connection still fails.
+pub fn let_be(asked: Result<(), ServerError>) -> Result<(), ServerError> {
+    match asked {
+        Err(ServerError::Refused(_)) => Ok(()),
+        other => other,
+    }
+}
+
+/// Remove these messages from the selected folder: \Deleted, then a UID EXPUNGE of each UID alone, never a bulk
+/// EXPUNGE. A server without UIDPLUS refuses that and leaves them flagged, as any client without UIDPLUS deletes; the
+/// folder's next expunge finishes it.
+pub fn remove(server: &mut dyn MailServer, uids: &[u32]) -> Result<(), ServerError> {
+    server.store_flags(uids, true, &["\\Deleted"])?;
+    uids.iter().try_for_each(|uid| let_be(server.expunge(&[*uid])))
+}
+
+/// MOVE on a server without it: COPY, checked, then the originals go (`remove`). A refused COPY fails before an
+/// original is touched.
 pub fn move_by_copy(server: &mut dyn MailServer, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
     let landed = server.copy(uids, dest)?;
-    server.store_flags(uids, true, &["\\Deleted"])?;
-    for uid in uids {
-        match server.expunge(&[*uid]) {
-            Err(ServerError::Unreachable(class)) => return Err(ServerError::Unreachable(class)),
-            _ => continue,
-        }
-    }
+    remove(server, uids)?;
     Ok(landed)
 }
 

@@ -15,6 +15,7 @@ use mm_mailbox::sync_ports::{FlagRow, FolderState, Incoming, Place, Stored, Sync
 use mm_mailbox::threading::{StoredCopy, Threader};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 
+use crate::blocks;
 use crate::db::Database;
 use crate::placeholders;
 
@@ -130,7 +131,7 @@ fn store_one(c: &Connection, account: &SyncAccount, folder: &str, m: &Incoming) 
         .query_row(params![account.email, folder, m.uid], |r| r.get(0))?;
     let pk = upsert(c, account, folder, m)?;
     set_flags(c, pk, &m.flags)?;
-    show_waiting_flags(c, pk, &account.email, folder, &m.fields.message_id)?;
+    show_waiting_flags(c, pk, &account.email, folder, m)?;
     c.prepare_cached("UPDATE messages SET list_unsub_raw=?, list_unsub_method=? WHERE pk=?")?.execute(params![
         m.fields.unsub_raw,
         m.fields.unsub_method,
@@ -171,19 +172,21 @@ fn set_flags(c: &Connection, pk: i64, flags: &[i64; 5]) -> rusqlite::Result<()> 
     Ok(())
 }
 
-/// A flag change still on its way to the server for the message stored at `pk` shows on its row, as it did when it
-/// was asked: what the server said of the flags is from before it lands. A copy Undo read back is stored again by
-/// the folder's next sync, as its UID is above the watermark.
-fn show_waiting_flags(c: &Connection, pk: i64, account: &str, folder: &str, message_id: &str) -> rusqlite::Result<()> {
-    if message_id.trim().is_empty() {
+/// A flag change still on its way to the server for the copy stored at `pk` shows on its row, as it did when it was
+/// asked: what the server said of the flags is from before it lands. A copy Undo read back is stored again by the
+/// folder's next sync, as its UID is above the watermark.
+fn show_waiting_flags(c: &Connection, pk: i64, account: &str, folder: &str, m: &Incoming) -> rusqlite::Result<()> {
+    let message_id = m.fields.message_id.trim();
+    if message_id.is_empty() {
         return Ok(());
     }
     let waiting: Vec<Option<String>> = c
         .prepare_cached(
-            "SELECT params FROM mail_commands WHERE account=? AND src_folder=? AND message_id=? AND kind='flag' \
-             AND applied=0 AND state IN ('queued', 'running') ORDER BY id",
+            "SELECT params FROM mail_commands WHERE account=?1 AND src_folder=?2 AND message_id=?3 AND kind='flag' \
+             AND applied=0 AND state IN ('queued', 'running') AND COALESCE(json_extract(params, '$.uid'), ?4)=?4 \
+             ORDER BY id",
         )?
-        .query_map(params![account, folder, message_id.trim()], |r| r.get(0))?
+        .query_map(params![account, folder, message_id, m.uid], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     for params in waiting.into_iter().flatten() {
         let Ok(serde_json::Value::Object(asked)) = serde_json::from_str::<serde_json::Value>(&params) else { continue };
@@ -366,65 +369,9 @@ fn rekey_thread(c: &Connection, account: &str, survivor: &str, absorbed: &str) -
     Ok(())
 }
 
-/// The row a flag change is queued for: its account, Message-ID, folder, UID and flags.
-type QueuedRow = (String, Option<String>, String, i64, [i64; 5]);
-
-/// A flag change for the server, shown on the row at once: the command keeps the flags it replaced, for a refusal to
-/// put back. False when that request was seen already.
-pub(crate) fn queue_flags(
-    c: &Connection,
-    pk: i64,
-    flags: &[(&str, bool)],
-    request: &str,
-    when: &str,
-) -> rusqlite::Result<bool> {
-    let row: Option<QueuedRow> = c
-        .query_row(
-            "SELECT account, message_id, folder, uid, seen, flagged, answered, draft, deleted FROM messages WHERE pk=?",
-            [pk],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    [r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?],
-                ))
-            },
-        )
-        .optional()?;
-    let Some((account, message_id, folder, uid, held)) = row else { return Ok(false) };
-    let mid = message_id.unwrap_or_default().trim().to_owned();
-    let epoch: Option<i64> = c
-        .query_row("SELECT uidvalidity FROM sync_state WHERE account=? AND folder=?", params![account, folder], |r| {
-            r.get(0)
-        })
-        .optional()?
-        .flatten();
-    let held_now = |name: &str| COLUMNS.iter().position(|c| *c == name).is_some_and(|i| held[i] != 0);
-    let mut wanted = serde_json::Map::new();
-    let mut was = serde_json::Map::new();
-    for (name, on) in flags {
-        wanted.insert((*name).to_owned(), (*on).into());
-        was.insert((*name).to_owned(), held_now(name).into());
-    }
-    let params_json = serde_json::json!({"pk": pk, "uid": uid, "epoch": epoch, "flags": wanted, "was": was});
-    let key = format!("flag:{account}:{}:{request}", if mid.is_empty() { pk.to_string() } else { mid.clone() });
-    if c.prepare_cached("SELECT 1 FROM mail_commands WHERE idempotency_key=?")?.exists([&key])? {
-        return Ok(false);
-    }
-    c.execute(
-        "INSERT INTO mail_commands(account, idempotency_key, kind, message_id, src_folder, dest, params, state, \
-         next_attempt_at, created_at) VALUES(?,?,'flag',?,?,NULL,?,'queued',0,?)",
-        params![account, key, mid, folder, ascii_json(&params_json), when],
-    )?;
-    show_flags(c, pk, flags)?;
-    Ok(true)
-}
-
 /// A flag change shown on the row here alone, with nothing queued for its server: what a read-only process makes of
-/// one a full one queues (`queue_flags`). The next read of the server's flags takes it back.
-pub(crate) fn show_flags(c: &Connection, pk: i64, flags: &[(&str, bool)]) -> rusqlite::Result<()> {
+/// one a full one queues (`blocks::queue_flags`). The next read of the server's flags takes it back.
+fn show_flags(c: &Connection, pk: i64, flags: &[(&str, bool)]) -> rusqlite::Result<()> {
     for (name, on) in flags {
         if COLUMNS.contains(name) {
             c.execute(&format!("UPDATE messages SET {name}=? WHERE pk=?"), params![i64::from(*on), pk])?;
@@ -433,7 +380,7 @@ pub(crate) fn show_flags(c: &Connection, pk: i64, flags: &[(&str, bool)]) -> rus
     Ok(())
 }
 
-/// `queue_flags` where `queue`, else `show_flags`: whether anything was queued.
+/// `blocks::queue_flags` where `queue`, else `show_flags`: whether anything was queued.
 pub(crate) fn queue_or_show(
     c: &Connection,
     pk: i64,
@@ -443,7 +390,7 @@ pub(crate) fn queue_or_show(
     queue: bool,
 ) -> rusqlite::Result<bool> {
     if queue {
-        return queue_flags(c, pk, flags, request, when);
+        return blocks::queue_flags(c, pk, flags, request, when);
     }
     show_flags(c, pk, flags)?;
     Ok(false)
@@ -804,7 +751,7 @@ impl SyncStore for Database {
                 .optional()?;
             let Some(held) = held else { return Ok(false) };
             let changes = still_to_say(wanted, &held);
-            Ok(!changes.is_empty() && queue_flags(c, pk, &changes, "filter", when)?)
+            Ok(!changes.is_empty() && blocks::queue_flags(c, pk, &changes, "filter", when)?)
         })
     }
 }

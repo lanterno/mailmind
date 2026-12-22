@@ -1,20 +1,26 @@
-//! What a change to the mail asks of the server: one command's try (`apply`) and the reversals. Trash is a move to the
-//! account's Trash folder, so it can be reversed. A connection that fails is `ServerError::Unreachable`; a server's NO
-//! or BAD means the message didn't move.
+//! What a change to the mail asks of the server: one command's try (`apply`), and one taken back (`bring_back`,
+//! `unmark`). Trash is a move to the account's Trash folder, so it can be taken back. A connection that fails is
+//! `ServerError::Unreachable`; a server's NO or BAD means the message is where it was.
+//!
+//! A try acts on the copy its command names, by its UID while its folder keeps its UIDVALIDITY, and asks after no
+//! other: a Message-ID may be on two mails, or twice in one folder, so it finds a message only where no UID can, and
+//! nothing is ever removed by it alone. What an earlier try got done, its answer lost, shows on the server. A MOVE
+//! leaves nothing at the UID it took, so a move asks what is there before it asks anything else. A COPY leaves its
+//! original there too, so where it is going to land is written down before it is asked (`Notes`), and only a copy that
+//! came there since is taken for its own. Where the server doesn't say where that is, the message is copied again:
+//! twice there, rather than nowhere.
 //!
 //! Each opens a session of its own and logs out after, or hangs up with no LOGOUT once the connection failed: a
 //! server that didn't answer the last command won't answer that one, and waiting to hear so is a second timeout.
 
 use std::sync::Arc;
 
-use serde_json::Value;
-
-use crate::command::{self, Command, Outcome, ServerAnswer};
+use crate::command::{Command, LANDING, Landing, Outcome, RETURNING, ServerAnswer, ServerCopy, truthy};
 use crate::command_ports::MoveAccount;
 use crate::destination::{self, Destination, Way};
 use crate::session::{
-    Landed, MailServer, MailServers, Search, ServerError, by_message_id, find_role, find_trash, found_by_message_id,
-    move_to,
+    MailServer, MailServers, Search, Selected, ServerError, find_role, find_trash, found_by_message_id, let_be,
+    move_to, offers_move, remove,
 };
 use crate::sync_plan::{COLUMNS, IMAP_NAMES};
 
@@ -26,163 +32,325 @@ const READ_ONLY: ServerError = ServerError::Unreachable("ReadOnlyError");
 /// UIDs to one MOVE of many messages back, so no command line grows too long.
 const BACK_BATCH: usize = 200;
 
+/// The change a try is to ask, as it is once its session is open: from then on its server may hold some of it. None
+/// where there is nothing left to ask, a newer mark having taken its place meanwhile.
+pub type Begin<'a> = &'a dyn Fn() -> Result<Option<Command>, ServerError>;
+
+/// Writes down where a copy is going to land, before it is asked, for the next try to go by should the answer be lost:
+/// as `LANDING` where the message goes, and as `RETURNING` in the folder it comes back to.
+pub type Notes<'a> = &'a dyn Fn(&'static str, Landing) -> Result<(), ServerError>;
+
+/// Where a move taken back left its message: in the folder it was in, again or still.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Back {
+    /// Its copy there, None where the server didn't say which.
+    pub to: Option<ServerCopy>,
+    /// The copy that went from where the move had put it, None where none did, or none was known.
+    pub from: Option<ServerCopy>,
+    /// Whether it had left at all: its copy is a new one then.
+    pub had_left: bool,
+}
+
 #[derive(Debug)]
 pub struct ServerOps {
     servers: Arc<dyn MailServers>,
     read_only: bool,
 }
 
-/// The flags the selected folder's message `uid` carries, as the server says now: None when it won't say, or names
-/// no such message.
-fn flags_on_server(s: &mut dyn MailServer, uid: u32) -> Result<Option<Vec<String>>, ServerError> {
-    match s.flags(&[uid]) {
-        Ok(mut flags) => Ok(flags.remove(&uid)),
+/// What a server says when it refuses is as if it had said nothing; a lost connection still fails.
+fn if_said<T>(asked: Result<T, ServerError>) -> Result<Option<T>, ServerError> {
+    match asked {
+        Ok(said) => Ok(Some(said)),
         Err(ServerError::Refused(_)) => Ok(None),
         Err(other) => Err(other),
     }
 }
 
-/// Whether `flags` holds `flag`, in whatever case the server wrote it.
-fn carries(flags: &[String], flag: &str) -> bool {
-    flags.iter().any(|f| f.eq_ignore_ascii_case(flag))
-}
+/// A message's flags as its server says them now, None where it won't.
+struct Flags(Option<Vec<String>>);
 
-/// Whether the server says, with UIDPLUS, where a COPY or MOVE puts each copy (COPYUID).
-fn says_where_copies_land(capabilities: &[String]) -> bool {
-    capabilities.iter().any(|c| c.eq_ignore_ascii_case("UIDPLUS"))
-}
-
-/// Where the move of a message flagged \Deleted put its copy, at `uid` in `folder`: the mark goes, as the server
-/// carried it over (Dovecot keeps every flag through COPY and MOVE), so the folder's next expunge doesn't remove it. A
-/// server that refuses leaves it be.
-fn undelete_copy(s: &mut dyn MailServer, folder: &str, uid: u32) -> Result<(), ServerError> {
-    let cleared = s.select(folder, false).and_then(|_| s.store_flags(&[uid], false, &["\\Deleted"]));
-    match cleared {
-        Err(ServerError::Refused(_)) | Ok(()) => Ok(()),
-        Err(other) => Err(other),
+impl Flags {
+    /// Whether it carries `flag`, in whatever case the server wrote it; `unsaid` where the server won't say.
+    fn carry(&self, flag: &str, unsaid: bool) -> bool {
+        self.0.as_ref().map_or(unsaid, |flags| flags.iter().any(|f| f.eq_ignore_ascii_case(flag)))
     }
 }
 
-/// The newest copy in the selected folder with Message-ID `mid` that isn't flagged \Deleted.
-fn live_copy(s: &mut dyn MailServer, mid: &str) -> Result<Option<u32>, ServerError> {
-    Ok(s.search(Search::UndeletedMessageId(mid))?.into_iter().max())
+/// The flags of what the selected folder holds at `uid`, None where it holds nothing there. A server that won't say is
+/// taken to hold it: what it is then asked of a UID nothing has does nothing.
+fn held_at(s: &mut dyn MailServer, uid: u32) -> Result<Option<Flags>, ServerError> {
+    Ok(match if_said(s.flags(&[uid]))? {
+        Some(mut said) => said.remove(&uid).map(|flags| Flags(Some(flags))),
+        None => Some(Flags(None)),
+    })
 }
 
-/// The same, a refused search finding nothing; a lost connection still fails.
+/// The newest copy in the selected folder with Message-ID `mid` that isn't flagged \Deleted, as one on its way out is.
+/// None where the message has no Message-ID, or the server won't search.
 fn found_live(s: &mut dyn MailServer, mid: &str) -> Result<Option<u32>, ServerError> {
-    match live_copy(s, mid) {
-        Err(ServerError::Refused(_)) => Ok(None),
-        other => other,
+    if mid.is_empty() {
+        return Ok(None);
     }
+    Ok(if_said(s.search(Search::UndeletedMessageId(mid)))?.and_then(|found| found.into_iter().max()))
 }
 
-/// Where the move `row` sends its message on `account`'s server, as a try finds it.
+/// The copy of the message with Message-ID `mid` that came to `folder` from `landing` on, as the one a COPY asked then
+/// left there did. One flagged \Deleted is on its way out, a way back cut short having begun to remove it, and stands
+/// for no message.
+fn came_since(
+    s: &mut dyn MailServer,
+    folder: &str,
+    mid: &str,
+    landing: Landing,
+) -> Result<Option<ServerCopy>, ServerError> {
+    let uidvalidity = if_said(s.select(folder, true))?.and_then(|selected| selected.uidvalidity);
+    if mid.is_empty() || uidvalidity != Some(landing.uidvalidity) {
+        return Ok(None);
+    }
+    let found = if_said(s.search(Search::UndeletedMessageId(mid)))?.unwrap_or_default();
+    let since = found.into_iter().filter(|uid| *uid >= landing.next).max();
+    Ok(since.map(|uid| ServerCopy { folder: folder.to_owned(), uidvalidity, uid }))
+}
+
+/// Where the move `row` sends its message on `account`'s server, as a try finds it: the folder, and the way there.
 fn place_of(
     s: &mut dyn MailServer,
     row: &Command,
     account: &MoveAccount,
-) -> Result<(Destination, String), ServerError> {
-    let kind = row.kind.as_str();
+) -> Result<(Destination, destination::MoveStrategy), ServerError> {
+    let (kind, provider) = (row.kind.as_str(), &account.provider);
     // Trash as the server lists it, where this move goes there and no folder is named yet.
     let trash = if kind == "trash" && row.dest.as_deref().is_none_or(str::is_empty) {
         find_trash(&mut *s, &account.trash)?
     } else {
         account.trash.clone()
     };
-    let place = destination::resolve(kind, row.dest.as_deref(), &account.provider, Some(trash.as_str()), |roles| {
-        find_role(&mut *s, roles)
-    })?;
-    Ok((place, trash))
+    let trash = Some(trash.as_str());
+    let place = destination::resolve(kind, row.dest.as_deref(), provider, trash, |roles| find_role(&mut *s, roles))?;
+    let way = destination::choose(kind, &place, &s.capabilities(), provider.marks_trash_read, trash);
+    Ok((place, way))
 }
 
-/// Where a move that may have reached the server, its answer lost, left its message once `ServerOps::put_back` has
-/// put it back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PutBack {
-    /// Where it was, at the UID it had: the try never moved it, only its copy landed (which stays, as nothing tells
-    /// it from one put there on purpose), or the original's \Deleted was taken off again and the try's copy went.
-    Stayed,
-    /// It had moved, and is back where it was at a UID of its own: its row is read again.
-    Returned,
-    /// Neither where it was nor where the move sends it: it left by no doing of ours.
-    Gone,
+/// The \Deleted a server carried over from an original that had it (Dovecot keeps every flag through COPY and MOVE)
+/// comes off its copy, so the folder's next expunge doesn't take that.
+fn undelete(s: &mut dyn MailServer, copy: &ServerCopy) -> Result<(), ServerError> {
+    let_be(s.select(&copy.folder, false).and_then(|_| s.store_flags(&[copy.uid], false, &["\\Deleted"])))
 }
 
-/// Whether `folder` already holds a message with Message-ID `mid`, with `back_to` selected again after. A queued
-/// move asks before it moves: on a server without MOVE, a connection that dropped after the COPY landed left the
-/// original behind, and moving it again would copy twice. A copy flagged \Deleted doesn't count.
-fn already_in(s: &mut dyn MailServer, folder: &str, mid: &str, back_to: &str) -> Result<bool, ServerError> {
-    if mid.is_empty() {
-        return Ok(false);
-    }
-    let found = match s.select(folder, false) {
-        Err(ServerError::Refused(_)) => Ok(false),
-        Err(other) => Err(other),
-        Ok(_) => match s.search(Search::UndeletedMessageId(mid)) {
-            Ok(uids) => Ok(!uids.is_empty()),
-            Err(ServerError::Refused(_)) => Ok(false),
-            Err(other) => Err(other),
-        },
-    };
-    s.select(back_to, false)?;
-    found
+/// Where the message with Message-ID `mid` is in the folder it went to, selected here, where the server didn't say as
+/// it put it there: the newest copy, of those that came from `landing` on where that is known. None when it has no
+/// Message-ID, or the server won't select the folder or search it.
+fn copy_in(
+    s: &mut dyn MailServer,
+    folder: &str,
+    mid: &str,
+    landing: Option<Landing>,
+) -> Result<Option<ServerCopy>, ServerError> {
+    let Some(Selected { uidvalidity, .. }) = if_said(s.select(folder, true))? else { return Ok(None) };
+    let since = landing.filter(|landing| uidvalidity == Some(landing.uidvalidity)).map_or(0, |landing| landing.next);
+    let newest = found_by_message_id(s, mid)?.filter(|uid| *uid >= since);
+    Ok(newest.map(|uid| ServerCopy { folder: folder.to_owned(), uidvalidity, uid }))
 }
 
-/// The UID the message with Message-ID `mid` has in `folder`, where a move just put it: the newest copy there not
-/// flagged \Deleted, as the folder's next sync would store it, and whether it is only one flagged so, as a plain server
-/// carries the mark over from an original that had it. None when it has no Message-ID, or the server won't select the
-/// folder or search it; a lost connection still fails, as any step of a try does.
-fn landed_in(s: &mut dyn MailServer, folder: &str, mid: &str) -> Result<Option<(u32, bool)>, ServerError> {
-    if mid.is_empty() {
-        return Ok(None);
-    }
-    match s.select(folder, true) {
-        Ok(_) => {}
-        Err(ServerError::Refused(_)) => return Ok(None),
-        Err(other) => return Err(other),
-    }
-    if let Some(live) = found_live(s, mid)? {
-        return Ok(Some((live, false)));
-    }
-    Ok(found_by_message_id(s, mid)?.map(|marked| (marked, true)))
-}
-
-/// The folder that holds every message, where a server has one and says so.
-fn all_mail(s: &mut dyn MailServer) -> Result<Option<String>, ServerError> {
-    match find_role(s, &["all"]) {
-        Err(ServerError::Refused(_)) => Ok(None),
-        found => found,
+/// The UID a change acts on in the folder it was asked in, just selected: the one its command names or, where none was
+/// known or the folder is numbered afresh since, the newest copy's with its Message-ID.
+fn uid_of(s: &mut dyn MailServer, row: &Command, selected: &Selected) -> Result<Option<u32>, ServerError> {
+    match row.uid_in(selected.uidvalidity) {
+        Some(uid) => Ok(Some(uid)),
+        None => found_by_message_id(s, row.message_id.trim()),
     }
 }
 
-/// Where an earlier try, its answer lost, left the message with Message-ID `mid` that it moved to `place`: its copy is
-/// asked after as one that lands now is, and is none of what the folder's next expunge takes.
-fn moved_before(s: &mut dyn MailServer, place: &Destination, mid: &str) -> Result<Option<(String, u32)>, ServerError> {
-    let folder = if place.drop_inbox_label { all_mail(s)? } else { place.folder.clone() };
-    let Some(folder) = folder else { return Ok(None) };
-    let Some((uid, marked)) = landed_in(s, &folder, mid)? else { return Ok(None) };
-    if marked {
-        undelete_copy(s, &folder, uid)?;
-    }
-    Ok(Some((folder, uid)))
-}
-
-/// Select `src` and name the UID a try acts on, or None when the message has left it. A later try asks the server by
-/// Message-ID, and acts on the UID the command was accepted on while that UID still holds it: a folder may hold two
-/// copies, as a move by COPY stopped half way leaves, and only that one is the copy whose row the command hides.
-fn target(s: &mut dyn MailServer, src: &str, mid: &str, row: &Command) -> Result<Option<u32>, ServerError> {
-    let selected = s.select(src, false)?;
-    let number = |name: &str| row.param(name).and_then(Value::as_i64);
-    let aim = command::of_try(number("uid"), number("epoch"), selected.uidvalidity, !row.begun, !mid.is_empty());
-    if aim.by_message_id {
-        match s.search(Search::MessageId(mid)) {
-            Ok(found) => return Ok(aim.uid.filter(|uid| found.contains(uid)).or_else(|| found.into_iter().max())),
-            // It won't search: only the UID can say.
-            Err(ServerError::Refused(_)) => {}
-            Err(other) => return Err(other),
+/// These flags, each by its column, on the message at `uid` of the selected folder.
+fn mark(s: &mut dyn MailServer, uid: u32, flags: &[(String, bool)]) -> Result<(), ServerError> {
+    for (name, on) in flags {
+        if let Some(i) = COLUMNS.iter().position(|c| c == name) {
+            s.store_flags(&[uid], *on, &[IMAP_NAMES[i]])?;
         }
     }
-    Ok(aim.uid)
+    Ok(())
+}
+
+/// A message on its way to another folder: where it is, its Message-ID, and where an earlier COPY of it was going to
+/// land, once one was asked.
+struct Moving<'a> {
+    from: &'a str,
+    uid: u32,
+    mid: &'a str,
+    landing: Option<Landing>,
+}
+
+/// Move it from the folder selected to `to`, and where its copy is there: by MOVE where the server offers it, by COPY
+/// where it doesn't or refuses it. A MOVE is asked again as if for the first time, as one that ran would have left
+/// nothing here. Where a COPY is going to land is said (`copying`) before the first is asked, and once one has landed
+/// only the original is left to remove.
+fn move_over(
+    s: &mut dyn MailServer,
+    Moving { from, uid, mid, landing }: Moving<'_>,
+    to: &str,
+    copying: &dyn Fn(Landing) -> Result<(), ServerError>,
+) -> Result<Option<ServerCopy>, ServerError> {
+    if offers_move(&s.capabilities())
+        && let Some(landed) = if_said(s.uid_move(&[uid], to))?
+    {
+        return landed.copy_of(uid, to).map_or_else(|| copy_in(s, to, mid, None), |copy| Ok(Some(copy)));
+    }
+    let (came, landing) = match landing {
+        Some(landing) => (came_since(s, to, mid, landing)?, Some(landing)),
+        None => {
+            // A folder it won't select takes no COPY either, and the COPY says so.
+            let landing = if_said(s.select(to, true))?.and_then(|there| there.landing());
+            landing.map_or(Ok(()), copying)?;
+            (None, landing)
+        }
+    };
+    s.select(from, false)?;
+    let copy = match came {
+        Some(copy) => Some(copy),
+        None => s.copy(&[uid], to)?.copy_of(uid, to),
+    };
+    remove(s, &[uid])?;
+    copy.map_or_else(|| copy_in(s, to, mid, landing), |copy| Ok(Some(copy)))
+}
+
+/// A try at the move `row`, with the folder its message was in selected (`was_in`). One that isn't there any more is
+/// done: an earlier try took it, or it left by no doing of ours. Either way it says where the message is now.
+fn file(
+    s: &mut dyn MailServer,
+    row: &Command,
+    account: &MoveAccount,
+    was_in: &Selected,
+    note: Notes<'_>,
+) -> Result<ServerAnswer, ServerError> {
+    let (mid, landing) = (row.message_id.trim(), row.landing(LANDING));
+    let here = match uid_of(s, row, was_in)? {
+        Some(uid) => held_at(s, uid)?.map(|flags| (uid, flags)),
+        None => None,
+    };
+    let (place, way) = place_of(s, row, account)?;
+    // Gmail's archive goes nowhere: the message stays in All Mail, where it is found as it is anywhere else.
+    let folder = if way.way == Way::Labels { find_role(s, &["all"])? } else { place.folder.clone() };
+    let now_in = |s: &mut dyn MailServer| match &folder {
+        Some(folder) => copy_in(s, folder, mid, landing),
+        None => Ok(None),
+    };
+    let Some((uid, flags)) = here else {
+        let mut copy = now_in(s)?;
+        if let Some(there) = &copy
+            && held_at(s, there.uid)?.is_some_and(|flags| flags.carry("\\Deleted", false))
+        {
+            // An earlier try took it there with the \Deleted it had, by MOVE or by a COPY, which is noted first. Else
+            // this is one on its way out, and says nothing of where the message went.
+            if row.begun && (offers_move(&s.capabilities()) || landing.is_some()) {
+                undelete(s, there)?;
+            } else {
+                copy = None;
+            }
+        }
+        let unseen = way.read_seen_first && !row.was_seen();
+        return Ok(ServerAnswer { wont: None, dest: place.folder, unseen, copy });
+    };
+    if way.way == Way::Labels {
+        s.store_labels(&[uid], false, &["\\Inbox"])?;
+        return Ok(ServerAnswer { copy: now_in(s)?, ..ServerAnswer::default() });
+    }
+    let Some(to) = &folder else { return Ok(ServerAnswer::wont(Outcome::NoFolder)) };
+    // Noted of the message at its UID, and saying nothing of one found by its Message-ID.
+    let landing = landing.filter(|_| row.uid_in(was_in.uidvalidity).is_some());
+    let moving = Moving { from: &row.src_folder, uid, mid, landing };
+    let copy = move_over(s, moving, to, &|landing| note(LANDING, landing))?;
+    if let Some(copy) = &copy
+        && flags.carry("\\Deleted", true)
+    {
+        undelete(s, copy)?;
+    }
+    // Whether the server, which marks what it trashes read, did so just now.
+    let unseen = way.read_seen_first && !flags.carry("\\Seen", row.was_seen());
+    Ok(ServerAnswer { wont: None, dest: Some(to.clone()), unseen, copy })
+}
+
+/// The copy a move left in `folder`, selected here: where the server said it landed, while it is there still and not on
+/// its way out. None where the server said nothing, or it has left since.
+fn landed_in(s: &mut dyn MailServer, row: &Command, folder: &str) -> Result<Option<ServerCopy>, ServerError> {
+    let selected = s.select(folder, false)?;
+    let known = row.landed().filter(|copy| copy.uid_in(folder, selected.uidvalidity).is_some());
+    let Some(copy) = known else { return Ok(None) };
+    let live = held_at(s, copy.uid)?.is_some_and(|flags| !flags.carry("\\Deleted", false));
+    Ok(live.then_some(copy))
+}
+
+/// The newest copy of the message with Message-ID `mid` in `folder`, selected here, that isn't on its way out.
+fn newest_in(s: &mut dyn MailServer, folder: &str, mid: &str) -> Result<Option<ServerCopy>, ServerError> {
+    let uidvalidity = s.select(folder, false)?.uidvalidity;
+    Ok(found_live(s, mid)?.map(|uid| ServerCopy { folder: folder.to_owned(), uidvalidity, uid }))
+}
+
+/// The move `row` taken back from `folder`, where it sent its message: that goes back to the folder it was in, as that
+/// stood just before (`was_in`). Where it is going to land is noted first, whichever way it goes: where the message
+/// isn't in `folder` any more, that tells whether an earlier way back took it, its answer lost. While the server may be
+/// at that one still (`silent`), it isn't asked for another.
+fn returned(
+    s: &mut dyn MailServer,
+    row: &Command,
+    folder: &str,
+    was_in: &Selected,
+    silent: bool,
+    note: Notes<'_>,
+) -> Result<Option<Back>, ServerError> {
+    let (src, mid) = (row.src_folder.as_str(), row.message_id.trim());
+    let earlier = row.landing(RETURNING);
+    if let (None, Some(landing)) = (earlier, was_in.landing()) {
+        note(RETURNING, landing)?;
+    }
+    let from = match landed_in(s, row, folder)? {
+        Some(landed) => landed,
+        None => {
+            if let Some(landing) = earlier
+                && let Some(to) = came_since(s, src, mid, landing)?
+            {
+                return Ok(Some(Back { to: Some(to), from: row.landed(), had_left: true }));
+            }
+            let Some(newest) = newest_in(s, folder, mid)? else { return Ok(None) };
+            newest
+        }
+    };
+    if silent && earlier.is_some() {
+        return Err(ServerError::STILL_AT_IT);
+    }
+    let moving = Moving { from: folder, uid: from.uid, mid, landing: earlier };
+    let to = move_over(s, moving, src, &|_| Ok(()))?;
+    Ok(Some(Back { to, from: Some(from), had_left: true }))
+}
+
+/// The move `row` taken back where its message never left `uid` of the folder it was in, now selected. A COPY of it may
+/// have landed all the same: the \Deleted that followed comes off the original, and the copy goes, told from any other
+/// there by where it was going to land.
+fn stays(s: &mut dyn MailServer, row: &Command, account: &MoveAccount, uid: u32) -> Result<Back, ServerError> {
+    s.store_flags(&[uid], false, &["\\Deleted"])?;
+    let landing = row.landing(LANDING);
+    let folder = if landing.is_some() { place_of(s, row, account)?.0.folder } else { None };
+    let from = match (landing, folder) {
+        (Some(landing), Some(folder)) => came_since(s, &folder, row.message_id.trim(), landing)?,
+        _ => None,
+    };
+    if let Some(copy) = &from {
+        s.select(&copy.folder, false)?;
+        remove(s, &[copy.uid])?;
+    }
+    let to = Some(ServerCopy { folder: row.src_folder.clone(), uidvalidity: None, uid });
+    Ok(Back { to, from, had_left: false })
+}
+
+/// Gmail's archive taken back: \Inbox goes back on the message in All Mail, where it stays too.
+fn relabelled(s: &mut dyn MailServer, row: &Command) -> Result<Option<Back>, ServerError> {
+    let Some(all) = find_role(s, &["all"])? else { return Ok(None) };
+    let copy = match landed_in(s, row, &all)? {
+        Some(copy) => Some(copy),
+        None => newest_in(s, &all, row.message_id.trim())?,
+    };
+    let Some(copy) = copy else { return Ok(None) };
+    s.store_labels(&[copy.uid], true, &["\\Inbox"])?;
+    Ok(Some(Back { to: None, from: None, had_left: true }))
 }
 
 impl ServerOps {
@@ -197,20 +365,8 @@ impl ServerOps {
         timeout: Option<u64>,
         work: impl FnOnce(&mut dyn MailServer) -> Result<T, ServerError>,
     ) -> Result<T, ServerError> {
-        self.once_open(account, timeout, || Ok(()), work)
-    }
-
-    /// As `on_server`, with `opened` run once the session is open, before `work` sends anything: what never runs is a
-    /// try that reached no server.
-    fn once_open<T>(
-        &self,
-        account: &str,
-        timeout: Option<u64>,
-        opened: impl FnOnce() -> Result<(), ServerError>,
-        work: impl FnOnce(&mut dyn MailServer) -> Result<T, ServerError>,
-    ) -> Result<T, ServerError> {
         let mut s = self.servers.open(account, timeout.unwrap_or(SESSION_TIMEOUT))?;
-        let answer = opened().and_then(|()| work(&mut *s));
+        let answer = work(&mut *s);
         match answer {
             Err(ServerError::Unreachable(_)) => s.shutdown(),
             _ => s.logout(),
@@ -218,176 +374,103 @@ impl ServerOps {
         answer
     }
 
-    /// One try at the command `row` on `account`'s server, on its gate. Unless this is the first try
-    /// (`Command::begun`), an earlier one may have got part of the way, so it asks the server before it repeats
-    /// anything: exactly once, however many tries it takes. `timeout` is how long each step waits, when someone is
-    /// waiting on the try. A connection that fails is an error, which the caller queues or backs off on. `opened` runs
-    /// once a session is open, before anything is asked of it: a try that never got that far never reached the server.
+    /// One try at a change on `account`'s server, on its gate: the change `begin` says, asked once the session is open.
+    /// An earlier one may have got part of the way (`Command::begun`), so it asks the server before it repeats
+    /// anything. `timeout` is how long each step waits, when someone is waiting on the try. A connection that fails is
+    /// an error, which the caller queues or backs off on, and one that never came to `begin` reached no server.
     pub fn apply(
         &self,
-        row: &Command,
         account: &MoveAccount,
         timeout: Option<u64>,
-        opened: impl FnOnce() -> Result<(), ServerError>,
+        begin: Begin<'_>,
+        note: Notes<'_>,
     ) -> Result<ServerAnswer, ServerError> {
         if self.read_only {
             return Err(READ_ONLY);
         }
-        let (kind, src, mid) = (row.kind.as_str(), row.src_folder.as_str(), row.message_id.trim());
         let run = |s: &mut dyn MailServer| -> Result<ServerAnswer, ServerError> {
-            let Some(uid) = target(s, src, mid, row)? else {
-                // Already gone: done, and never retried.
-                if kind == "flag" || !row.begun {
-                    return Ok(ServerAnswer::default());
-                }
-                let (place, _) = place_of(s, row, account)?;
-                let copy = moved_before(s, &place, mid)?;
-                return Ok(ServerAnswer { dest: place.folder, copy, ..ServerAnswer::default() });
-            };
-            if kind == "flag" {
-                for (name, on) in command::flags_of(row.param("flags")) {
-                    if let Some(i) = COLUMNS.iter().position(|c| *c == name) {
-                        s.store_flags(&[uid], on, &[IMAP_NAMES[i]])?;
-                    }
-                }
-                return Ok(ServerAnswer::default());
+            let Some(row) = begin()? else { return Ok(ServerAnswer::wont(Outcome::Cancelled)) };
+            let selected = s.select(&row.src_folder, false)?;
+            if !row.is_mark() {
+                return file(s, &row, account, &selected, note);
             }
-            let (place, trash) = place_of(s, row, account)?;
-            let trash = Some(trash.as_str());
-            let way = destination::choose(kind, &place, &s.capabilities(), account.provider.marks_trash_read, trash);
-            if way.way == Way::Labels {
-                s.store_labels(&[uid], false, &["\\Inbox"])?;
-                // It stays in All Mail, where it is found as it is anywhere else.
-                let copy = match all_mail(s)? {
-                    Some(all) => landed_in(s, &all, mid)?.map(|(uid, _)| (all, uid)),
-                    None => None,
-                };
-                return Ok(ServerAnswer { copy, ..ServerAnswer::default() });
+            // One whose message has left marks nothing: done, and never retried.
+            if let Some(uid) = uid_of(s, &row, &selected)? {
+                mark(s, uid, &row.flags())?;
             }
-            let Some(folder) = place.folder else {
-                return Ok(ServerAnswer::wont(Outcome::NoFolder));
-            };
-            let seen = row.param("seen").is_none_or(command::truthy);
-            // Its flags, asked once before it moves: whether \Seen is on, where a server marks what it trashes read
-            // (`read_seen_first`), and whether \Deleted is, which a plain server carries over to the copy. Where the
-            // server says where the copy lands (COPYUID), that is all the folder need be asked of it after.
-            let copyuid = says_where_copies_land(&s.capabilities());
-            let flags = if way.read_seen_first || copyuid { flags_on_server(s, uid)? } else { None };
-            let unseen = way.read_seen_first && !flags.as_deref().map_or(seen, |f| carries(f, "\\Seen"));
-            let mut moved = Landed::default();
-            if row.begun && already_in(s, &folder, mid, src)? {
-                // An earlier try's COPY landed, then its connection dropped: only the original is left to remove.
-                s.store_flags(&[uid], true, &["\\Deleted"])?;
-                s.expunge(&[uid])?;
-            } else {
-                moved = move_to(s, &[uid], &folder)?;
-            }
-            let landed = match (moved.of(uid), flags) {
-                (Some(copy), Some(flags)) => Some((copy, carries(&flags, "\\Deleted"))),
-                // The server didn't say: the folder is asked by Message-ID.
-                _ => landed_in(s, &folder, mid)?,
-            };
-            if let Some((copy, true)) = landed {
-                // The original was flagged \Deleted, and the server carried the mark over.
-                undelete_copy(s, &folder, copy)?;
-            }
-            let copy = landed.map(|(uid, _)| (folder.clone(), uid));
-            Ok(ServerAnswer { wont: None, dest: Some(folder), unseen, copy })
+            Ok(ServerAnswer::default())
         };
-        match self.once_open(&account.email, timeout, opened, run) {
+        match self.on_server(&account.email, timeout, run) {
             // NO or BAD: it didn't happen, and won't.
             Err(ServerError::Refused(_)) => Ok(ServerAnswer::wont(Outcome::Refused)),
             other => other,
         }
     }
 
-    /// A move `row` whose try may have reached the server, its answer lost (`begun`, not `applied`), taken back there
-    /// before its message is listed again: an Undo's or a Discard's, on the account's gate. Where the message is, it
-    /// says: still where it was (a copy the try landed stays, unless the original was flagged \Deleted on the way,
-    /// which comes off again as that copy goes), moved and so moved back, or neither. A NO or BAD means it couldn't
-    /// be put back, and a lost connection fails, as any step does: the caller changes nothing here then.
-    pub fn put_back(&self, row: &Command, account: &MoveAccount) -> Result<PutBack, ServerError> {
+    /// The move `row` taken back on `account`'s server, an Undo's or a Discard's, on its gate, whatever its tries came
+    /// to: its message stays where it was, or goes back there, unread again where a server marked it read on its way to
+    /// Trash (Proton). None where it is in neither place: it left by no doing of ours. A server's NO or BAD means it
+    /// couldn't be put back, and a lost connection fails, as any step's does: the next way back finds what this one
+    /// got done by where it was going to land (`RETURNING`).
+    ///
+    /// A server that said nothing to the last thing asked of the message may be at it still (`silent`), so only what it
+    /// has done for certain counts: a message found where it was may leave yet, and one found nowhere isn't lost.
+    /// Either is `STILL_AT_IT`.
+    pub fn bring_back(
+        &self,
+        row: &Command,
+        account: &MoveAccount,
+        silent: bool,
+        note: Notes<'_>,
+    ) -> Result<Option<Back>, ServerError> {
         if self.read_only {
             return Err(READ_ONLY);
         }
-        let (src, mid) = (row.src_folder.as_str(), row.message_id.trim());
-        let run = |s: &mut dyn MailServer| -> Result<PutBack, ServerError> {
-            s.select(src, false)?;
-            if live_copy(s, mid)?.is_some() {
-                return Ok(PutBack::Stayed);
+        let src = row.src_folder.as_str();
+        self.on_server(&account.email, None, |s| {
+            let was_in = s.select(src, false)?;
+            // Once it has landed the copy is the message, marks made since and all, though its original may lie here
+            // flagged \Deleted still.
+            if !row.applied
+                && let Some(uid) = row.uid_in(was_in.uidvalidity)
+                && held_at(s, uid)?.is_some()
+            {
+                return if silent { Err(ServerError::STILL_AT_IT) } else { stays(s, row, account, uid).map(Some) };
             }
-            // Only a copy flagged \Deleted, or none.
-            let original = by_message_id(s, mid)?;
-            let (place, _) = place_of(s, row, account)?;
-            if place.drop_inbox_label {
-                // Gmail's archive took \Inbox off it in All Mail: it goes back on.
-                let Some(all) = find_role(&mut *s, &["all"])? else { return Ok(PutBack::Gone) };
-                s.select(&all, false)?;
-                let Some(uid) = found_by_message_id(s, mid)? else { return Ok(PutBack::Gone) };
-                s.store_labels(&[uid], true, &["\\Inbox"])?;
-                return Ok(PutBack::Returned);
+            let (place, way) = place_of(s, row, account)?;
+            if way.way == Way::Labels {
+                return relabelled(s, row);
             }
-            if let Some(original) = original {
-                // The try's COPY landed and the original was flagged \Deleted, and no EXPUNGE came: the original
-                // stays, and the copy goes.
-                s.store_flags(&[original], false, &["\\Deleted"])?;
-                if let Some(folder) = place.folder.filter(|f| f != src) {
-                    s.select(&folder, false)?;
-                    if let Some(copy) = live_copy(s, mid)? {
-                        s.store_flags(&[copy], true, &["\\Deleted"])?;
-                        match s.expunge(&[copy]) {
-                            // Without UIDPLUS it stays flagged \Deleted, for the next expunge.
-                            Err(ServerError::Refused(_)) | Ok(()) => {}
-                            Err(other) => return Err(other),
-                        }
-                    }
-                }
-                return Ok(PutBack::Stayed);
+            let Some(folder) = place.folder else { return Ok(None) };
+            let back = returned(s, row, &folder, &was_in, silent, note)?;
+            if silent && back.is_none() {
+                return Err(ServerError::STILL_AT_IT);
             }
-            let Some(folder) = place.folder else { return Ok(PutBack::Gone) };
-            s.select(&folder, false)?;
-            let Some(uid) = live_copy(s, mid)? else { return Ok(PutBack::Gone) };
-            move_to(s, &[uid], src)?;
-            Ok(PutBack::Returned)
-        };
-        self.on_server(&account.email, None, run)
+            let unseen = if row.applied {
+                row.outcome.get("unseen").is_some_and(truthy)
+            } else {
+                way.read_seen_first && !row.was_seen()
+            };
+            if let (true, Some(Back { to: Some(to), .. })) = (unseen, &back) {
+                s.select(src, false)?;
+                let_be(s.store_flags(&[to.uid], false, &["\\Seen"]))?;
+            }
+            Ok(back)
+        })
     }
 
-    /// Undo's way back: the message with this exact Message-ID in `search_folder` moves to `dest_folder`. The UID it
-    /// had in `search_folder`, or None when it isn't found, never a guess, or the server refuses the move. A copy
-    /// flagged \Deleted is on its way out, as a move by COPY whose EXPUNGE didn't come leaves its original, so none
-    /// goes back. `unseen` takes \Seen off it there, as it was before a server that marks trashed mail read (Proton)
-    /// set it.
-    pub fn move_by_msgid(
-        &self,
-        account: &str,
-        search_folder: &str,
-        dest_folder: &str,
-        message_id: &str,
-        unseen: bool,
-    ) -> Result<Option<u32>, ServerError> {
-        self.on_server(account, None, |s| {
-            s.select(search_folder, false)?;
-            let Some(uid) = found_live(s, message_id)? else { return Ok(None) };
-            let landed = match move_to(s, &[uid], dest_folder) {
-                Err(ServerError::Refused(_)) => return Ok(None),
-                other => other?,
-            };
-            if unseen {
-                s.select(dest_folder, false)?;
-                // The copy COPYUID named, else the newest by its Message-ID.
-                let back = match landed.of(uid) {
-                    Some(back) => Some(back),
-                    None => found_by_message_id(s, message_id)?,
-                };
-                if let Some(back) = back {
-                    match s.store_flags(&[back], false, &["\\Seen"]) {
-                        Err(ServerError::Refused(_)) | Ok(()) => {}
-                        Err(other) => return Err(other),
-                    }
-                }
+    /// The mark `row` dropped, which a try may have reached the server with: the flags it replaced go back on its
+    /// message there, where that is where it was.
+    pub fn unmark(&self, row: &Command, account: &MoveAccount) -> Result<(), ServerError> {
+        if self.read_only {
+            return Err(READ_ONLY);
+        }
+        self.on_server(&account.email, None, |s| {
+            let selected = s.select(&row.src_folder, false)?;
+            match uid_of(s, row, &selected)? {
+                Some(uid) => mark(s, uid, &row.was()),
+                None => Ok(()),
             }
-            Ok(Some(uid))
         })
     }
 
@@ -436,30 +519,5 @@ impl ServerOps {
             }
             Ok(back)
         })
-    }
-
-    /// Gmail's archive reversed: `label` back on the message found by Message-ID in `search_folder` (All Mail).
-    /// False when it isn't found or the server refuses the label.
-    pub fn relabel_by_msgid(
-        &self,
-        account: &str,
-        search_folder: &str,
-        message_id: &str,
-        label: &str,
-    ) -> Result<bool, ServerError> {
-        self.on_server(account, None, |s| {
-            s.select(search_folder, false)?;
-            let Some(uid) = found_by_message_id(s, message_id)? else { return Ok(false) };
-            match s.store_labels(&[uid], true, &[label]) {
-                Ok(()) => Ok(true),
-                Err(ServerError::Refused(_)) => Ok(false),
-                Err(other) => Err(other),
-            }
-        })
-    }
-
-    /// The folder playing the first of `roles` on an account's server (Gmail's All Mail, say).
-    pub fn find_special(&self, account: &str, roles: &[&str]) -> Result<Option<String>, ServerError> {
-        self.on_server(account, None, |s| find_role(s, roles))
     }
 }

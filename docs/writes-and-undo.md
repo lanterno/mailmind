@@ -6,10 +6,10 @@
   brief, the delta and what drafting ahead picks from leave a marked row out (`AND m.pending_removal IS NULL`); a new
   list query does too. What the AI reads of a whole thread doesn't, since its fingerprint would change twice over one
   move and pay for a summary each time. A flag change shows on the local row instead, and `params` keeps the flags it
-  replaced (`was`). **Submit**: a try as a job on the account's gate, which waits for the gate only `FILE_WAIT`, and for
-  each of the server's answers only `TRY_TIMEOUT`. Past that the worker has it (`Outcome::Waiting`). **Settle**, under
-  the same gate and in one transaction: `applied`, where the message went and what the server did on the way
-  (`outcome`), and the local rows (`MailCommands`' `local_mirror`).
+  replaced (`was`). **Try**: a job on the account's gate, which waits for the gate only `FILE_WAIT`, and for each of the
+  server's answers only `TRY_TIMEOUT`. Past that the worker has it (`Outcome::Queued`). **Settle**, under the same gate
+  and in one transaction: `applied`, where the message went and what the server did on the way (`outcome`), and the
+  local rows, which follow the message to its new place (`MailCommands::settle`).
 - What a person asks of rows of mail is one of the contract's commands ([clients.md](clients.md#how-a-change-works)),
   whichever client asks, and `mm_server::commands` runs it: filing, moving and a mark through `Filing::file_rows`,
   `move_rows` and `flag_rows`. Those are answered once accepted, never once the server has answered (`CommandDone`: how
@@ -21,70 +21,81 @@
   background work (`Gates::run_yielding`), so the next message's body, asked as the answer comes, is read before the try
   rather than after its whole exchange with the server; the command's other tries follow it with no pause. It tells what
   became of it through the events the clients read: a move's landing as `commands-changed` (a mark's as nothing, as who
-  asked for it shows it already), a wait as `outbox` (the tray), and
-  a refusal as `commands-changed` with `given_back: {op, why}`, the tray's words, which every client says
-  (`OutboxTray.givenBack` on the Mac and the iPhone), the page once none of its own commands is still to be answered,
-  as the refusal may be of one of them (`givenBack` in `actions.ts`). A sweep, Tidy's run, a sender's cleanup and a
-  block's trash wait for their tries (`MailCommands::submit`, `Filing::file_rows_now`).
-- A message's changes reach its server in the order they were asked. Each try asks for the gate on its own, a command's
-  rows one after another, so a change asked of one of them after the answer can have the gate before the mark that is
-  still to come. It carries what was asked of its message before first, on the same turn (`MailCommands::try_on_gate`),
-  and that change's own try then finds it done, since what a turn came to is written before the gate is given up. The
-  worker takes up no change before those asked of its message earlier are due (`Tx::due`). Nor does a mark that lands
-  write its flags over a later one's, which the row shows already (`local_mirror`). A mark asked of a message on its way
-  out follows it: as the move lands, or an Undo brings the message back, it is aimed at the copy there is now
-  (`aim_marks_since`).
+  asked for it shows it already), a wait as `outbox` (the tray), and a refusal as `commands-changed` with `given_back:
+  {op, why}`, the tray's words, which every client says (`OutboxTray.givenBack` on the Mac and the iPhone), the page
+  once none of its own commands is still to be answered, as the refusal may be of one of them (`givenBack` in
+  `actions.ts`). Tidy's run, a sender's cleanup and a block's trash wait for their tries (`MailCommands::submit`,
+  `Filing::file_rows_now`). A sweep goes through none of this: it moves its mail on a session of its own
+  (`mm_curation::sweeping`).
+- A change is of one copy, and names it by its UID while its folder keeps its UIDVALIDITY (`params.uid`, `epoch`). A
+  Message-ID may be on two mails, or twice in one folder, so it finds a message only where no UID can, as in a folder
+  numbered afresh since, and nothing is ever removed by it alone.
+- The changes of one message need no order, so each goes by itself, and none waits behind another that keeps failing. A
+  message has one move on its way at most, as it is off the lists from then on, and one mark of each flag, the last
+  asked: a newer mark takes the place of an older one still on its way, with the flags that one replaced
+  (`marks::queue`, for the Mailbox and for what a mute, a woken snooze or a filter marks), and a change asked again that
+  of one given up on. A mark goes where its message goes: as a move lands, or is taken back, the marks still to come are
+  aimed at the copy there is now (`aim_marks`). While a move has begun and no one knows where it left its message, they
+  wait for its end, which wakes the worker for them.
 - A try that heard nothing back may still be going on over there. Its change is left alone for `AFTER_SILENCE` (60 s,
-  `mail_commands.silent_until`), whichever try comes to it, and what was asked of its message since waits behind it with
-  no attempt counted (`Tried::Behind`): a copy still being made, asked for again, would be made twice. That is apart
-  from when it is next due, which a server that answers again brings forward (`release`). An Undo or a Discard of it
-  wakes the worker for what waited. One that is only backing off holds back no later change a person asks, whose try
-  takes it along.
+  `mail_commands.silent_until`), whichever try comes to it: a copy still being made, asked for again, would be made
+  twice, and an older mark would land over the newer one that took its place, which waits the silence out too. That is
+  apart from when it is next due, which a server that answers again brings forward (`release`). An Undo or a Discard in
+  a silence says it is done only of what the server has done for certain (`STILL_AT_IT` else, a 502): a message found
+  where it was may leave yet. One limit is left: a mark asked of a message whose Undo went unheard, though it had
+  landed, finds nothing at its UID and is lost.
 - A connection failure is a `ServerError::Unreachable`: the worker has the command (`Outcome::Queued`). A refusal that
   someone waits for (`Outcome::wont_happen`: `refused`, `no_folder` or a removed account) leaves nothing behind: they
   hear of it, the message is as it was, and the undo entry and the row go. Where nobody is waiting, on the worker and
   in a try after its answer, a refusal, a give-up or a removed account puts the row in `error`, for the tray, gives the
-  message back (`give_back`) and publishes `MailboxEvent::Restored`, saying the change's kind and why. A try after its
-  answer also takes the move's undo entry off, since its asker is told it never happened, and a `no_folder` there
+  message back (`restore`), takes the move's undo entry off, since its asker is told it never happened, and publishes
+  `MailboxEvent::Restored`, saying the change's kind and why. A `no_folder` in a try after its answer
   leaves nothing in the tray, as no Retry would find a folder: once one of a request's moves meets it, the rest of that
-  account's are given back with no server asked (`MailCommands::forgo`), and the one event is all that is told. Undo of a move not yet applied gives it back too, and so does a Discard. One a try may have reached
-  the server with (`begun`, its answer lost) is put back there first (`MailCommands::withdraw`, `ServerOps::put_back`):
-  moved back if it moved, or its original's `\Deleted` taken off and the try's copy removed if only that far, and
-  listed only where the server has it. A server that can't be asked leaves the change waiting (Discard's 502).
+  account's are given back with no server asked (`MailCommands::forgo`), and the one event is all that is told.
+- Undo of a move not yet applied gives it back too, and so does a Discard, of a mark as well. One a try may have reached
+  the server with (`begun`, its answer lost) is put back there first (`commands/taking_back.rs`,
+  `ServerOps::bring_back`): moved back if it moved, or its original's `\Deleted` taken off and the try's copy removed if
+  only that far, and listed only where the server has it; a mark's old flags are stored again (`ServerOps::unmark`). A
+  server that can't be asked leaves the change waiting (Discard's 502).
 - `begun` says a try may have reached the server: it is set once a try's session is open, never as a change is accepted,
-  and a first try that opened none leaves it unset. So an Undo that comes before a move's try asks no server. A first
-  try acts on the UID the command names, seen as it was accepted or, for a mark, where a move since put the copy, if the
-  folder's UIDVALIDITY (`params.epoch`) still holds, and searches for nothing. A later try asks the server first
-  (`ServerOps::apply`, in `mm_mailbox::server_ops`): the Message-ID says where the message is (the UID it was accepted
-  on while that still holds it, as a folder may hold two copies), a folder with none by that id means it has left, and a
-  move then asks where it went, as of one that lands now (`moved_before`), and a UID from another epoch is never acted
-  on. A send's `\Answered` (`SendEffects::mark_answered` in `compose_wiring`, the outbox's `Effects`) goes straight to
-  the server, since the outbox retries it. Once it is stored the lists hear `flags-changed` for the original's folder,
-  and the account's follow-ups are resolved at once (`FollowUps::resolve`), so Waiting lets the thread go with a
+  and a first try that opened none leaves it unset. So an Undo that comes before a move's try asks no server. The change
+  is read again then (`MailCommands::begin`), so a mark whose place was taken as the session opened is never sent. A
+  mark goes on the UID the command names, and searches for nothing. A move first asks what is at that UID
+  (`ServerOps::apply`, in `mm_mailbox::server_ops`). Where that is nothing, its message has left, by an earlier try or
+  by another's doing, and it asks only where it went, as of one that lands now. A MOVE leaves nothing at the UID it
+  took, so one still there is moved as if for the first time. A COPY leaves its original there too, so where it is going
+  to land is written down before it is asked: the folder's UIDVALIDITY and the UID its next message takes (`Landing`, in
+  `params.landing`). Only a live copy that came there since is taken for its own, and then the original alone is left to
+  remove. Where that can't be told, as when another copy of the message was on its way there too (`forget_landings`), or
+  the connection was lost with the server still at the COPY, the message is copied again: twice there, rather than
+  nowhere. A send's `\Answered` (`SendEffects::mark_answered` in `compose_wiring`, the outbox's `Effects`) goes straight
+  to the server, since the outbox retries it. Once it is stored the lists hear `flags-changed` for the original's
+  folder, and the account's follow-ups are resolved at once (`FollowUps::resolve`), so Waiting lets the thread go with a
   `followup` event rather than at the next minute's round.
 - `MailCommands` runs its queue when IMAP returns, using the `applied` flag as an exactly-once gate. It and Compose's
   `Delivery` each are a durable queue over their table, drained by a worker (`mm_mailbox::workers::run_forever`, over a
   `Queue`): one claim wins a row, a failure backs off from 20 s doubling to 15 minutes, and the last allowed attempt
   goes to `error`, where a person's retry starts the count again: the outbox's fifth, a command's hundred-and-first,
   about a day of tries. `/api/pending` lists the command log's unapplied rows for the panel the outbox button opens; its
-  Retry (`MailCommands::retry`) hides the copy it was asked on, or shows its flags again (`row_in_folder`: a folder may
-  hold a message twice, and the server is asked about that copy), and its Discard (`MailCommands::discard`, on the
-  account's gate) gives them back and takes the entry off the undo stack (`undo::forget`). The `forget` job removes rows
-  finished a month ago (`mm_mailbox::forgetting`). The worker wakes when kicked and when the next queued row comes due
-  (`until_due`), at least every 30 s. The outbox publishes `ComposeEvent::Failed` for an attempt that failed, as it does
-  `Sent`. A send the server refuses for good (`mm_smtp::Error::permanent`: a 5xx, or every recipient refused with one)
-  goes to `error` on its first try. The gate column (`applied`, `delivered`) is set the instant the one irreversible
-  step returns, so the boot-time reset of running rows never repeats it, and for a command inside the IMAP gate, so an
-  Undo or Discard waiting on it finds it set. The move is itself an IMAP op, so it runs as a job on the account's IMAP
-  gate; the outbox's SMTP send holds none.
-- The outbox's queue has a lane for each account: `Delivery::deliver`
-  runs each account's rows in turn on a thread of their own, and waits for every lane it ran. So does the change
-  queue's pass (`MailCommands::drain`), so a server that never answers holds up only its own account's changes.
+  Retry (`MailCommands::retry`) hides the copy the move was asked of, or asks the mark anew where its message is now,
+  and its Discard (`MailCommands::discard`, on the account's gate) takes the change back and its entry off the undo
+  stack (`undo::forget`); one given up on was given back then, so its Discard changes nothing. The `forget` job removes
+  rows finished a month ago (`mm_mailbox::forgetting`). The worker looks as it starts, whenever kicked and when the next
+  queued row comes due (`until_due`), at least every 30 s. The outbox publishes `ComposeEvent::Failed` for an attempt
+  that failed, as it does `Sent`. A send the server refuses for good (`mm_smtp::Error::permanent`: a 5xx, or every
+  recipient refused with one) goes to `error` on its first try. The gate column (`applied`, `delivered`) is set the
+  instant the one irreversible step returns, so the boot-time reset of running rows never repeats it, and for a command
+  inside the IMAP gate, so an Undo or Discard waiting on it finds it set. The move is itself an IMAP op, so it runs as a
+  job on the account's IMAP gate; the outbox's SMTP send holds none.
+- Both queues have a lane for each account (`workers::run_forever`): what is due goes in its lane, a row at a time on a
+  thread of its own, and the worker looks again whenever kicked, waiting for no lane. So a server that never answers
+  holds up only its own account's rows, and what is queued for a lane still running goes once that has ended.
 - A move or a copy of a message flagged `\Deleted` takes the mark off the copy it landed (`ServerOps::apply`), as a
-  plain server carries every flag over. On a server with UIDPLUS the try reads the message's flags before it moves
-  it and takes the copy's UID from the answer's COPYUID (`session::Landed`); without, it finds the copy by Message-ID
-  where it went. An Undo forgets the row of only the copy it moved back, by its UID
-  (`Reversals::forget_left`): another copy of the message in that folder stays listed.
+  plain server carries every flag over. It knows the message's flags from what it asked first, and the copy's UID from
+  the answer's COPYUID (`session::Landed`); where the server says none, it finds the copy by Message-ID where it went,
+  of those that came since a COPY was asked. That copy is kept with the command (`outcome.copy`), so an Undo moves back
+  that one, by its UID, and its row with it (`MailCommands::came_back`): another copy of the message in that folder
+  stays where it is, and listed.
 - A search by Message-ID that finds nothing is checked against the folder's newest 100 messages, whose own Message-IDs
   are fetched (`Session::with_message_id`, in `mm_imap::commands`). A Stalwart as it comes keeps no header in its search
   index and answers such a search with nothing, and a message just filed takes a moment to be in one: believed, that
@@ -150,7 +161,8 @@
   changes only this Mac (a move still waiting, which is cancelled, a snooze, a block) goes back as ever. A draft saved
   read-only is kept on this Mac until it is saved again in a full run (below). A new write path refuses with
   `READ_ONLY` first.
-- A server NO or BAD means the message didn't move. A session returns it as `ServerError::Refused`,
+- A server NO or BAD means the message didn't move, but for a refused EXPUNGE, which leaves the original flagged
+  `\Deleted` until the folder's next one (`session::remove`). A session returns it as `ServerError::Refused`,
   `ServerOps::apply` answers `Outcome::Refused`, and the message is listed again as it was, its star or read mark too:
   what waits for the try (a cleanup, Tidy) counts it, and a person hears it as `given_back`. Never send a bulk
   `EXPUNGE`: `MailServer::expunge(uids)` removes the UIDs named and no others, and
@@ -285,8 +297,10 @@
 - An Undo tries every child, newest first. Those it couldn't reverse (a refusal, not found, a failure) go back on the
   stack as a smaller group, and the answer counts both (`count`, `failed`). When none went back it is a
   `Kind::Conflict`, or the 502 "couldn’t undo" where a server couldn't be asked, and with nothing to undo a
-  `Kind::NotFound` (`empty`). A reversal reports a server NO as not reversed (`ServerOps::move_by_msgid`,
-  `relabel_by_msgid`), never as done. A read-only process refuses one that would ask a server (`READ_ONLY`, in
+  `Kind::NotFound` (`empty`). A reversal reports a server NO as not reversed (`MailCommands::take_back`,
+  `ServerOps::move_back_many`), never as done. What goes back on the stack stands where it stood, as old as it was, with
+  what was pushed under its group meanwhile beside it (`undo::give_back`), and one that panics stops no other. A
+  read-only process refuses one that would ask a server (`READ_ONLY`, in
   `Reversals` and `Muting::reverse`) before it is tried: an entry goes back on the stack and the answer is the read-only
   409, and a group keeps those members on the stack and answers the 409 only when none of it went back. A group that
   partly went back says how many of its members wait for a full run (`waiting_for_full_run`), so the clients say so

@@ -163,11 +163,11 @@ See [Architecture](architecture.md) for the layers around them.
   The rules with no I/O are modules beside them: `sync_plan` (what a sync of one folder asks for, and a server's flags
   as columns, `COLUMNS` and `columns_of`; a read of them writes nothing over a row a queued change still owes the
   server), `reconcile`'s `renumbered` and `empty_search` (what a reconcile may not take away), `command` (a change as
-  its row says it, and which message a try acts on, `of_try`), `listing` (how a stored row is read for a list) and
-  `inline_images`. What a message's headers come to as it is stored is `mm_content::mime::fields`.
-  `destination` says where a filing goes (`resolve` on a try, `known_without_server` what holds as a command is
-  accepted) and which way, as a value (`choose` gives a `MoveStrategy`): `Way::Labels`, `Way::Move` or `Way::Copy`, and
-  whether to read `\Seen` first because the server will set it. It goes by the verb, not a folder's role (a move to
+  its row says it, and the copy of a message it is of, `ServerCopy`), `listing` (how a stored row is read for a list)
+  and `inline_images`. What a message's headers come to as it is stored is `mm_content::mime::fields`.
+  `destination` says where a filing goes, asked of the server at each try (`resolve`), and which way, as a value
+  (`choose` gives a `MoveStrategy`): `Way::Labels`, `Way::Move` or `Way::Copy`, and whether to read `\Seen` first
+  because the server will set it. It goes by the verb, not a folder's role (a move to
   the folder the account names as its Trash reads `\Seen` first too), and takes what the account's provider does
   (`destination::Provider`) and the session's capabilities as plain values. No way sends a bulk EXPUNGE, on any
   server: `MailServer::expunge` is a UID EXPUNGE of the UIDs it is given, and `mm-imap` sends that or, given none,
@@ -348,11 +348,11 @@ See [Architecture](architecture.md) for the layers around them.
   (`sending_ports.rs`), each a conditional UPDATE in `mm-store/src/compose/book.rs` that the worker can't race
   (`outbox_claim` flips a queued row to `sending` for one caller only), so `outbox_item` holds no copy of them. The
   worker is `mm_mailbox::workers::run_forever` over its `Queue`, which `OutboxQueue` in
-  `mm-server/src/outbox_worker.rs` answers from `Delivery` (`recover`, `until_due`, `deliver`). The use cases are
-  `Composing` (a request made into a message), `Snippets` (a change one write block, as the saved views'), `Sending`,
-  `Outgoing` (what another context sends through the outbox: an invite's answer, an unsubscribe by mail), `Drafting`
-  (a save, local first and on its server after, and a draft opened back into the composer), `Drafts` (a draft as it
-  opens in the reader), `Outbox` (what the tray lists) and `Delivery`, the queue and a pass over what is due. What
+  `mm-server/src/outbox_worker.rs` answers from `Delivery` (`recover`, `until_due`, `due`, `send_one`). The use cases
+  are `Composing` (a request made into a message), `Snippets` (a change one write block, as the saved views'),
+  `Sending`, `Outgoing` (what another context sends through the outbox: an invite's answer, an unsubscribe by mail),
+  `Drafting` (a save, local first and on its server after, and a draft opened back into the composer), `Drafts` (a draft
+  as it opens in the reader), `Outbox` (what the tray lists) and `Delivery`, the queue and a try at one send. What
   they need of the world is in `ports.rs` and `sending_ports.rs`. `mm-smtp` is the only crate that speaks SMTP; it
   knows nothing of Compose, and `SmtpTransport` in `mm-server/src/compose_wiring.rs` binds it to the `Transport` port.
   In `mm-store`, `compose.rs` reads the outbox and the drafts for the tray and the reader and holds
@@ -360,7 +360,7 @@ See [Architecture](architecture.md) for the layers around them.
   and `draft_journal`, and the Mailbox's rows Compose reads, a block of work at a time. `Compose` in
   `mm-server/src/compose_wiring.rs` binds the sends, the drafts and the outbox, and it's how the routes in
   `mm-server/src/routes/compose.rs` and the other contexts' wiring reach them (`app.compose.sending.send(&asked)`,
-  `app.compose.drafting.save(&asked)`, `app.compose.delivery.deliver()`, `app.compose.outgoing`); the tray and a draft
+  `app.compose.drafting.save(&asked)`, `app.compose.deliver()`, `app.compose.outgoing`); the tray and a draft
   as it opens are bound in `mm-server/src/reading.rs`, and the snippets are `app.snippets`. The copies on the server
   go through the `Copies` port, which `ImapCopies` answers on the Mailbox's sessions. A message's row goes through
   `Book`, and what's kept about folders through the `Screen` port (`ComposeScreen`, over the Mailbox's `Folders`). What

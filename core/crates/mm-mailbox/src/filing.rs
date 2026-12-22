@@ -17,11 +17,10 @@ use serde_json::{Value, json};
 
 use crate::command::{Accepted, Outcome};
 use crate::command_ports::{self, Tx};
-use crate::commands::{MailCommands, Told, Withdrawn};
+use crate::commands::{MailCommands, TakenBack, Told};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
-use crate::ingest::Ingest;
-use crate::ports::FolderSyncs;
+use crate::read_back::ReadsBack;
 use crate::stats::LiveStats;
 use crate::sync_ports::{Events, MailboxEvent};
 use crate::undo;
@@ -125,12 +124,12 @@ impl AcceptedRows {
     }
 }
 
-/// What a change comes to once it is accepted, its try still to come (`Filing::try_accepted`): a resubmit of a request
-/// already accepted, or one whose claim another try has, is the worker's.
+/// What a change comes to once it is accepted, its try still to come (`Filing::try_accepted`): one asked before, under
+/// the same request, is the worker's.
 fn once_accepted(accepted: Option<&Accepted>) -> One {
     match accepted {
         None => One::never(Went::Gone),
-        Some(accepted) if !accepted.created || accepted.claimed.is_none() => One::never(Went::Queued),
+        Some(accepted) if accepted.claimed.is_none() => One::never(Went::Queued),
         Some(accepted) => One { went: Went::Accepted, undoable: accepted.reversal.is_some() },
     }
 }
@@ -147,15 +146,14 @@ pub struct Accepting {
 impl Accepting {
     /// Whether no try is to come: nothing was accepted afresh.
     pub fn is_empty(&self) -> bool {
-        !self.accepted.iter().any(|(_, one)| one.as_ref().is_some_and(|a| a.created && a.claimed.is_some()))
+        !self.accepted.iter().any(|(_, one)| one.as_ref().is_some_and(|a| a.claimed.is_some()))
     }
 }
 
 #[derive(Debug)]
 pub struct Filing {
     commands: Arc<MailCommands>,
-    ingest: Arc<Ingest>,
-    syncs: Arc<dyn FolderSyncs>,
+    reads_back: Arc<ReadsBack>,
     folders: Arc<Folders>,
     gates: Arc<dyn Gates>,
     clock: Arc<dyn Clock>,
@@ -167,9 +165,8 @@ pub struct Filing {
 #[derive(Debug)]
 pub struct FilingParts {
     pub commands: Arc<MailCommands>,
-    pub ingest: Arc<Ingest>,
-    /// What reads a folder again where a discarded move's message couldn't be read back.
-    pub syncs: Arc<dyn FolderSyncs>,
+    /// What reads a discarded move's message again where it was.
+    pub reads_back: Arc<ReadsBack>,
     pub folders: Arc<Folders>,
     pub gates: Arc<dyn Gates>,
     pub clock: Arc<dyn Clock>,
@@ -183,13 +180,13 @@ impl Filing {
     pub const PENDING_WAIT: Duration = Duration::from_secs(15);
 
     pub fn new(parts: FilingParts) -> Filing {
-        let FilingParts { commands, ingest, syncs, folders, gates, clock, events, stats } = parts;
-        Filing { commands, ingest, syncs, folders, gates, clock, events, stats }
+        let FilingParts { commands, reads_back, folders, gates, clock, events, stats } = parts;
+        Filing { commands, reads_back, folders, gates, clock, events, stats }
     }
 
     /// The worker has changes to carry: it starts on them now, and the tray shows them. What another context queued
     /// on its own (a mute marking its thread read, a snooze waking read mail unread) says so here too.
-    pub fn flags_queued(&self) {
+    pub fn left_to_the_worker(&self) {
         self.commands.kick();
         self.stats.invalidate();
         self.events.publish(MailboxEvent::Page { topic: Topic::Outbox, data: json!({}) });
@@ -208,25 +205,6 @@ impl Filing {
         }
     }
 
-    /// A change accepted and committed: a try at it, and what became of it. `told` says whether anyone waits for that:
-    /// with no one waiting, a refusal goes to the tray (`MailCommands::submit_after_answer`).
-    fn submit_one(&self, accepted: Option<&Accepted>, told: Told) -> Result<One, Fault> {
-        match accepted {
-            None => Ok(One::never(Went::Gone)),
-            Some(accepted) if !accepted.created => Ok(One::never(Went::Queued)),
-            Some(accepted) => Ok(self.became(accepted, self.try_one(accepted, told, Duration::ZERO)?)),
-        }
-    }
-
-    /// The try at a change accepted afresh, as `told` says: one after its answer leaves the gate `first` to what its
-    /// asker asks next.
-    fn try_one(&self, accepted: &Accepted, told: Told, first: Duration) -> Result<Outcome, Fault> {
-        match told {
-            Told::Now => self.commands.submit(accepted),
-            Told::Later => self.commands.submit_after_answer(accepted, first),
-        }
-    }
-
     /// What became of a change whose try came to `tried`: the counts and the worker hear it here.
     fn became(&self, accepted: &Accepted, tried: Outcome) -> One {
         let undoable = accepted.reversal.is_some();
@@ -235,8 +213,8 @@ impl Filing {
                 self.invalidate();
                 One { went: Went::Landed, undoable }
             }
-            Outcome::Queued | Outcome::Waiting => {
-                self.flags_queued();
+            Outcome::Queued => {
+                self.left_to_the_worker();
                 One { went: Went::Queued, undoable }
             }
             Outcome::Cancelled => One::never(Went::Cancelled),
@@ -250,7 +228,7 @@ impl Filing {
 
     /// The tries at changes a person was answered for once they were accepted (`file_rows` and the rest), with no one
     /// waiting on them: the clients are told what became of them, moves that landed once for them all
-    /// (`lists_changed`), a wait as the tray's (`flags_queued`) and a refusal as the worker's
+    /// (`lists_changed`), a wait as the tray's (`left_to_the_worker`) and a refusal as the worker's
     /// (`MailboxEvent::Restored`, the tray's error). A mark that landed is told to no one: who asked for it shows it
     /// already. Run it once the answer has gone, on work of its own.
     pub fn try_accepted(&self, accepting: Accepting) {
@@ -260,8 +238,10 @@ impl Filing {
     /// Trash message `pk` with nothing for Undo to reverse, as blocking its sender does: whether it went or will go.
     /// One that has gone, or that its server wouldn't take, is where it was.
     pub fn trash_now(&self, pk: i64) -> Result<bool, Fault> {
-        let accepted = self.commands.accept_move("trash", pk)?;
-        let one = self.submit_one(accepted.as_ref(), Told::Now)?;
+        let one = match self.commands.accept_move("trash", pk)? {
+            Some(accepted) => self.became(&accepted, self.commands.submit(&accepted)?),
+            None => One::never(Went::Gone),
+        };
         if one.went == Went::Landed {
             self.lists_changed();
         }
@@ -273,7 +253,7 @@ impl Filing {
     pub fn queue_flags(&self, changes: &[(i64, Vec<(&str, bool)>)]) -> Result<(), Fault> {
         self.commands.queue_flags(changes)?;
         self.invalidate();
-        self.flags_queued();
+        self.left_to_the_worker();
         self.lists_changed();
         Ok(())
     }
@@ -291,7 +271,7 @@ impl Filing {
             accounts.iter().try_for_each(|account| self.folders.touched(account, to))?;
         }
         self.invalidate();
-        self.flags_queued();
+        self.left_to_the_worker();
         self.lists_changed();
         Ok(accepted)
     }
@@ -476,9 +456,8 @@ impl Filing {
         let until = Moment::from_micros(self.clock.now().micros().saturating_add(wait));
         let mut left = Vec::new();
         let mut nowhere: HashSet<String> = HashSet::new();
-        for (i, (pk, one)) in accepted.iter().enumerate() {
-            let fresh = one.as_ref().filter(|a| a.created && a.claimed.is_some());
-            let tried = match fresh {
+        for (i, (pk, accepted)) in accepted.iter().enumerate() {
+            let tried = match accepted.as_ref().filter(|a| a.claimed.is_some()) {
                 Some(one) if nowhere.contains(&one.account) => {
                     self.commands.forgo(one).map(|()| self.became(one, Outcome::NoFolder))
                 }
@@ -486,19 +465,19 @@ impl Filing {
                     left.push(one);
                     Ok(One { went: Went::Queued, undoable: one.reversal.is_some() })
                 }
-                Some(one) => self.try_one(one, told, std::mem::take(&mut first)).map(|tried| {
+                Some(one) => self.commands.try_accepted(one, told, std::mem::take(&mut first)).map(|tried| {
                     if tried == Outcome::NoFolder {
                         nowhere.insert(one.account.clone());
                     }
                     self.became(one, tried)
                 }),
-                None => self.submit_one(one.as_ref(), told),
+                None => Ok(once_accepted(accepted.as_ref())),
             };
             let came_to = tried.unwrap_or_else(|fault| {
                 // It's back in the queue; the rest are claimed, and wait on this loop.
                 log::warning(TAG, "%(what)s failed", &[(Field::What, kind)], Some(fault.class));
-                self.flags_queued();
-                One { went: Went::Queued, undoable: one.as_ref().is_some_and(|a| a.reversal.is_some()) }
+                self.left_to_the_worker();
+                One { went: Went::Queued, undoable: accepted.as_ref().is_some_and(|a| a.reversal.is_some()) }
             });
             out.insert(*pk, came_to);
         }
@@ -506,7 +485,7 @@ impl Filing {
             if let Err(fault) = self.commands.leave_to_worker(&left) {
                 log::warning(TAG, "%(what)s failed", &[(Field::What, kind)], Some(fault.class));
             }
-            self.flags_queued();
+            self.left_to_the_worker();
         }
         // Once for them all; the worker tells of each it was left.
         if kind != "flag" && out.values().any(|one| one.went == Went::Landed) {
@@ -534,21 +513,9 @@ impl Filing {
             return Err(Problem::not_found("").into());
         };
         let job = || -> Result<bool, Failure> {
-            let Some(Withdrawn { row: gone, .. }) = self.commands.discard(id)? else { return Ok(false) };
-            if gone.kind == "flag" || gone.message_id.is_empty() {
-                return Ok(true);
-            }
-            let listed = command_ports::read(self.commands.store(), |tx| {
-                tx.copy_in(&gone.account, &gone.src_folder, &gone.message_id, false)
-            })?;
-            if !listed {
-                let read = self.ingest.ingest_message(&gone.account, &gone.src_folder, &gone.message_id);
-                if let Err(e) = &read {
-                    log::warning("pending", "reading a discarded move's message back", &[], Some(e.class()));
-                }
-                if !matches!(read, Ok(stored) if stored > 0) {
-                    self.syncs.read_again(&gone.account, &gone.src_folder, &[gone.message_id]);
-                }
+            let Some(TakenBack { row, to_read }) = self.commands.discard(id)? else { return Ok(false) };
+            if to_read {
+                self.reads_back.read(&row.account, &row.src_folder, &[row.message_id]);
             }
             Ok(true)
         };

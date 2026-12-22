@@ -1,0 +1,326 @@
+//! A try at a change on its account's gate, and what it comes to: settled with its local rows, back in the queue for
+//! the worker, or given back as its server has it.
+
+use std::time::Duration;
+
+use mm_kernel::errors::{Fault, caught};
+use mm_kernel::log::{self, Field};
+use serde_json::json;
+
+use super::{MailCommands, TAG, TryFailed, given_back};
+use crate::command::{self, Accepted, Command, Landing, Outcome, ServerAnswer, ServerCopy};
+use crate::command_ports::{self, Tx};
+use crate::gates::{Priority, Refused, Wait, on_gate_yielding};
+use crate::session::ServerError;
+use crate::undo;
+
+/// Who hears what became of a try: the person waiting on the answer (`submit`), or no one, since they were answered
+/// once the change was accepted (`submit_after_answer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Told {
+    Now,
+    Later,
+}
+
+impl MailCommands {
+    /// A try now, for the person waiting: what became of the command. It waits for the gate only FILE_WAIT, and for
+    /// each answer only TRY_TIMEOUT, and a server that can't be reached leaves the command for the worker. A change
+    /// that won't happen leaves nothing behind, since whoever is waiting hears of it now.
+    pub fn submit(&self, accepted: &Accepted) -> Result<Outcome, Fault> {
+        self.try_accepted(accepted, Told::Now, Duration::ZERO)
+    }
+
+    /// A try at a change whose asker was answered once it was accepted, as `submit` tries one, but behind what a
+    /// person waits for on the gate (`Priority::AfterUser`), and only once it has left the gate `first` to any job
+    /// that asks for it (`Gates::run_yielding`): a body read already waiting for the gate goes first, and so does one
+    /// asked a moment after the answer, which would otherwise wait for this try's whole exchange with the server.
+    /// `first` is `YIELD` for a request's first try and nothing for the rest, which come after it. No one hears what
+    /// became of it from here, so a change that won't happen goes to the tray as the worker's do (`restore`), and is
+    /// told (`MailboxEvent::Restored`). One with no folder to go to (`no_folder`) is told and then forgotten, as when
+    /// someone waits, since no Retry would find one.
+    pub fn submit_after_answer(&self, accepted: &Accepted, first: Duration) -> Result<Outcome, Fault> {
+        self.try_accepted(accepted, Told::Later, first)
+    }
+
+    pub(crate) fn try_accepted(&self, accepted: &Accepted, told: Told, first: Duration) -> Result<Outcome, Fault> {
+        let Some(row) = &accepted.claimed else { return Ok(Outcome::Queued) };
+        let priority = match told {
+            Told::Now => Priority::Interactive,
+            Told::Later => Priority::AfterUser,
+        };
+        let wait = Wait::For(Self::FILE_WAIT);
+        let ran = on_gate_yielding(&*self.gates, &row.account, priority, wait, first, || {
+            self.conclude(row, told, self.try_now(row.id, Some(Self::TRY_TIMEOUT)))
+        });
+        let outcome = match ran {
+            Ok(came_to) => came_to?,
+            Err(refused) => {
+                command_ports::write(&*self.store, |tx| tx.put_back(row.id, 0))?;
+                return match refused {
+                    Refused::Busy => Ok(Outcome::Queued),
+                    Refused::Nested => Err(Fault::new("NestedGate")),
+                };
+            }
+        };
+        if told == Told::Later && outcome.wont_happen() {
+            self.tell_refused(row, command::why_given_up(outcome));
+        }
+        Ok(outcome)
+    }
+
+    /// What a person's try at `row` came to, written on the gate: a change that didn't reach its server goes back to
+    /// the queue, for the worker, and one that won't happen is given back.
+    fn conclude(&self, row: &Command, told: Told, tried: Result<Outcome, TryFailed>) -> Result<Outcome, Fault> {
+        let left_to_the_worker = |due: i64| command_ports::write(&*self.store, |tx| tx.put_back(row.id, due));
+        match tried {
+            Ok(outcome) if outcome.wont_happen() => {
+                command_ports::write(&*self.store, |tx| {
+                    // No Retry finds a folder the account hasn't, so that one leaves nothing in the tray either.
+                    if told == Told::Now || outcome == Outcome::NoFolder {
+                        Self::forget(tx, row.id)
+                    } else {
+                        Self::restore(tx, row.id, command::why_given_up(outcome))
+                    }
+                })?;
+                Ok(outcome)
+            }
+            Ok(Outcome::Queued) => left_to_the_worker(0).map(|()| Outcome::Queued),
+            Ok(outcome) => Ok(outcome),
+            // A try that had settled its change before it panicked is no longer running, and stays as it is.
+            Err(failed) => {
+                left_to_the_worker(if failed.is_silence() { self.now() + Self::AFTER_SILENCE } else { 0 })?;
+                match failed {
+                    TryFailed::Server(ServerError::Unreachable(_)) => Ok(Outcome::Queued),
+                    // No answer to give, and a hidden message mustn't wait for a restart.
+                    _ => Err(Fault::new(failed.class())),
+                }
+            }
+        }
+    }
+
+    /// The change `id` carried to its server and settled, on the gate its caller holds, each answer waited for as long
+    /// as `timeout` says. The row is read again here, since an Undo or a Discard may have deleted it while this waited,
+    /// or a newer mark taken its place. One that has to wait still is `Queued`, with nothing asked of its server.
+    pub(super) fn try_now(&self, id: i64, timeout: Option<u64>) -> Result<Outcome, TryFailed> {
+        let tried = || -> Result<Outcome, TryFailed> {
+            let read = command_ports::read(&*self.store, |tx| {
+                let row = tx.command(id)?;
+                let waits = row.as_ref().map_or(Ok(false), |row| Self::waits_for_a_move(tx, row))?;
+                Ok(row.map(|row| (row, waits)))
+            })?;
+            let Some((row, waits)) = read else { return Ok(Outcome::Cancelled) };
+            if waits || self.is_silent(&row) {
+                return Ok(Outcome::Queued);
+            }
+            let Some(account) = self.accounts.move_account(&row.account)? else { return Ok(Outcome::Removed) };
+            let note = |name, landing| self.note(&row, name, landing);
+            let said = self.server.apply(&account, timeout, &|| self.begin(id), &note);
+            let answer = self.unless_silent(&row, said)?;
+            match answer.wont {
+                Some(wont) => Ok(wont),
+                None => Ok(self.settle(&row, &answer)?),
+            }
+        };
+        caught(tried).unwrap_or_else(|panic| Err(panic.into()))
+    }
+
+    /// Whether the change `row` is a mark whose message is on its way out by a move that has begun: where it is isn't
+    /// known until that move's end is.
+    fn waits_for_a_move(tx: &dyn Tx, row: &Command) -> Result<bool, Fault> {
+        if !row.is_mark() {
+            return Ok(false);
+        }
+        let open = tx.open_changes_of(&row.account, &row.message_id)?;
+        let going = |other: &Command| !other.is_mark() && other.begun && other.state != "error";
+        Ok(open.iter().any(|other| going(other) && other.is_of(&row.src_folder, row.uid())))
+    }
+
+    /// Whether its server may be at the change still, having said nothing to the last try: a copy still being made,
+    /// asked for again, would be made twice. Never for longer than a silence lasts, though the clock was set back
+    /// since.
+    pub(super) fn is_silent(&self, row: &Command) -> bool {
+        (1..=Self::AFTER_SILENCE).contains(&(row.silent_until - self.now()))
+    }
+
+    /// What a server said to what it was asked for `row`. Where it said nothing, that is written down, and it is left
+    /// alone until it can't be at it any more: with the mark that took `row`'s place meanwhile, which would else be
+    /// done, and then undone by what the server is at.
+    pub(super) fn unless_silent<T>(&self, row: &Command, said: Result<T, ServerError>) -> Result<T, TryFailed> {
+        if said.as_ref().is_err_and(|error| *error == ServerError::SILENCE) {
+            let until = self.now() + Self::AFTER_SILENCE;
+            command_ports::write(&*self.store, |tx| {
+                tx.set_silent(row.id, until)?;
+                let since = if row.is_mark() { tx.open_changes_of(&row.account, &row.message_id)? } else { Vec::new() };
+                let newer = since.iter().filter(|mark| mark.is_mark() && mark.is_of(&row.src_folder, row.uid()));
+                newer.into_iter().try_for_each(|mark| tx.set_silent(mark.id, until))
+            })?;
+        }
+        Ok(said?)
+    }
+
+    /// The change `id` as a try of it begins, its session open: from now on its server may hold some of it (`begun`),
+    /// so a newer mark that takes its place knows. One that took it as the session opened leaves nothing to ask.
+    fn begin(&self, id: i64) -> Result<Option<Command>, ServerError> {
+        let begun = command_ports::write(&*self.store, |tx| {
+            let row = tx.command(id)?;
+            if row.as_ref().is_some_and(|row| !row.begun) {
+                tx.set_begun(id)?;
+            }
+            Ok(row)
+        });
+        begun.map_err(ServerError::Failed)
+    }
+
+    /// Where a copy a try at `row` is about to ask for is going to land, written down under `name` (`Notes`). Two
+    /// copies of one message on their way at once can't be told apart by that, so the last to be noted is the one that
+    /// counts.
+    pub(super) fn note(&self, row: &Command, name: &str, landing: Landing) -> Result<(), ServerError> {
+        let written = command_ports::write(&*self.store, |tx| {
+            tx.forget_landings(&row.account, &row.message_id, row.id)?;
+            let mut params = row.params.clone();
+            params[name] = landing.stored();
+            tx.set_params(row.id, &params)
+        });
+        written.map_err(ServerError::Failed)
+    }
+
+    /// The server holds the change: `applied`, what its answer left and the local rows, in one transaction, while the
+    /// gate still keeps out a cancel.
+    pub(super) fn settle(&self, row: &Command, answer: &ServerAnswer) -> Result<Outcome, Fault> {
+        let at = self.now_iso();
+        let settled = command_ports::write(&*self.store, |tx| {
+            // A newer mark may have taken this one's place while it was at the server, or some of its flags.
+            let Some(row) = tx.command(row.id)? else { return Ok(false) };
+            tx.mark_applied(row.id)?;
+            let mut left = json!({});
+            if answer.unseen {
+                left["unseen"] = json!(true);
+            }
+            if let Some(copy) = &answer.copy {
+                left["copy"] = copy.stored();
+            }
+            tx.record(row.id, answer.dest.as_deref(), &left)?;
+            if row.is_mark() {
+                Self::show(tx, &row, &row.flags())?;
+            } else {
+                self.move_rows(tx, &row, answer)?;
+            }
+            tx.finish(row.id, &at)?;
+            Ok(true)
+        })?;
+        // What was asked of its message since a try of it began waits no more.
+        if settled && !row.is_mark() && row.begun {
+            self.kick();
+        }
+        Ok(if settled { Outcome::Applied } else { Outcome::Cancelled })
+    }
+
+    /// The local rows of the move `row`, as its server has the message now: the rows it hid, or where there are none
+    /// its row in the folder it was in, follow it, and its marks still to come go with it. Where the server doesn't say
+    /// where it is, they have nothing more to go on.
+    fn move_rows(&self, tx: &dyn Tx, row: &Command, answer: &ServerAnswer) -> Result<(), Fault> {
+        let mut rows = tx.pending_removal_pks(row.id)?;
+        if rows.is_empty() {
+            rows.extend(Self::row_in_folder(tx, row)?.map(|message| message.pk));
+        }
+        if let Some(copy) = &answer.copy {
+            Self::aim_marks(tx, row, (&row.src_folder, row.uid()), copy)?;
+        }
+        self.follow(tx, rows, answer.copy.as_ref()).map(drop)
+    }
+
+    /// The `rows` that stood for a message follow it to `copy`: the first is listed and searchable there at once. The
+    /// rest go, as another row holds that place then, and all go where the server didn't say where it is. Whether one
+    /// followed.
+    pub(super) fn follow(&self, tx: &dyn Tx, rows: Vec<i64>, copy: Option<&ServerCopy>) -> Result<bool, Fault> {
+        let now = self.now();
+        let mut followed = false;
+        for pk in rows {
+            match copy {
+                Some(copy) if tx.relocate(pk, &copy.folder, copy.uid)? => followed = true,
+                _ => tx.delete_message(pk, now)?,
+            }
+        }
+        Ok(followed)
+    }
+
+    /// The marks still to come of the copy of `row`'s message that `left` its folder, at its UID there, are of `copy`
+    /// now: each would else be set where nothing is any more.
+    pub(super) fn aim_marks(
+        tx: &dyn Tx,
+        row: &Command,
+        left: (&str, Option<u32>),
+        copy: &ServerCopy,
+    ) -> Result<(), Fault> {
+        let epoch = match copy.uidvalidity {
+            Some(said) => Some(said),
+            None => tx.uidvalidity(&row.account, &copy.folder)?,
+        };
+        for mark in tx.open_changes_of(&row.account, &row.message_id)? {
+            if mark.is_mark() && mark.state != "error" && mark.is_of(left.0, left.1) {
+                let mut params = mark.params;
+                params["uid"] = json!(copy.uid);
+                params["epoch"] = json!(epoch);
+                tx.aim(mark.id, &copy.folder, &params)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Flags of the mark `row`, on its message's row in the folder it was asked in.
+    pub(super) fn show(tx: &dyn Tx, row: &Command, flags: &[(String, bool)]) -> Result<(), Fault> {
+        match Self::row_in_folder(tx, row)? {
+            Some(message) => tx.set_local_flags(message.pk, flags),
+            None => Ok(()),
+        }
+    }
+
+    // ── a change that won't happen ──
+
+    /// A move another of the same verb on its account found had nowhere to go (`Outcome::NoFolder`), and said so:
+    /// forgotten as that one was, with no server asked and nothing more told.
+    pub fn forgo(&self, accepted: &Accepted) -> Result<(), Fault> {
+        let Some(row) = &accepted.claimed else { return Ok(()) };
+        command_ports::write(&*self.store, |tx| Self::forget(tx, row.id))
+    }
+
+    /// The change `id` won't happen, and whoever asked hears so now: as if it was never asked.
+    fn forget(tx: &dyn Tx, id: i64) -> Result<(), Fault> {
+        Self::give_back(tx, id)?;
+        tx.cancel_unapplied(id).map(drop)
+    }
+
+    /// The change `id` won't happen, and no one is waiting to hear: to error, for the tray, its message as the server
+    /// has it.
+    pub(crate) fn restore(tx: &dyn Tx, id: i64, why: &str) -> Result<(), Fault> {
+        if let Some(row) = Self::give_back(tx, id)? {
+            tx.attempt_failed(id, true, row.attempts + 1, 0, why)?;
+        }
+        Ok(())
+    }
+
+    /// The change `id` won't happen: a move's message is listed again, with nothing for an Undo to reverse, and a
+    /// mark's gets back the flags it had. Its row, as it is now, or None once it is gone.
+    fn give_back(tx: &dyn Tx, id: i64) -> Result<Option<Command>, Fault> {
+        let row = tx.command(id)?;
+        match &row {
+            Some(mark) if mark.is_mark() => Self::show(tx, mark, &mark.was())?,
+            _ => {
+                tx.restore_pending(id)?;
+                undo::forget(tx, id)?;
+            }
+        }
+        Ok(row)
+    }
+
+    /// What was given back, told to the clients and the log.
+    pub(super) fn tell_refused(&self, row: &Command, why: &str) {
+        self.events.publish(given_back(row, why));
+        log::warning(
+            TAG,
+            "#%(id)s won't apply (%(why)s); its message is listed again",
+            &[(Field::Id, &row.id.to_string()), (Field::Why, why)],
+            None,
+        );
+    }
+}

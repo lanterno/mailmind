@@ -1,12 +1,14 @@
-//! A change to the mail on a server, as it goes through the one path: accepted, tried, settled. What its row says, what
-//! reverses it, what the tray shows of it, and which message a try acts on are here too. Values in and values out:
-//! `commands` does the asking.
+//! A change to the mail on a server, as it goes through the one path: accepted, tried, settled. What its row says,
+//! which copy of a message it is of, what reverses it and what the tray shows of it are here too. Values in and values
+//! out: `commands` does the asking.
+//!
+//! A copy of a message is its folder, that folder's UIDVALIDITY and its UID there (`ServerCopy`). A change is of one
+//! copy, and names it so: a Message-ID may be on two mails, or twice in one folder.
 
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
-use crate::destination::Destination;
 use crate::sync_plan::COLUMNS;
 
 /// What became of a command, as far as whoever asked for it hears.
@@ -14,10 +16,9 @@ use crate::sync_plan::COLUMNS;
 pub enum Outcome {
     /// The server holds the change, or the message had already left its folder.
     Applied,
-    /// The server can't be reached, or this process only reads: the worker has it.
+    /// Not yet, and the worker has it: its server can't be reached or may be at it still, its account's gate stayed
+    /// held, or its message is on its way out.
     Queued,
-    /// The account's gate didn't come free in time: the worker has it.
-    Waiting,
     /// The server said NO or BAD: nothing happened, and no retry will make it.
     Refused,
     /// The account has no folder to move it to.
@@ -29,7 +30,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    /// Whether no retry can make it happen (`WONT_HAPPEN`).
+    /// Whether no retry can make it happen.
     pub fn wont_happen(self) -> bool {
         matches!(self, Outcome::Refused | Outcome::NoFolder | Outcome::Removed)
     }
@@ -48,7 +49,7 @@ pub struct Command {
     pub src_folder: String,
     /// Where it goes, once that is known.
     pub dest: Option<String>,
-    /// The copy as accepted, the flags, what they replaced: a JSON object.
+    /// The copy as accepted, the flags, what they replaced, where a COPY was going to land: a JSON object.
     pub params: Value,
     /// queued, running, done or error.
     pub state: String,
@@ -60,16 +61,128 @@ pub struct Command {
     pub applied: bool,
     /// A try may have reached the server: the next asks before it repeats anything.
     pub begun: bool,
-    /// What a reversal needs from the server's answer: a JSON object.
+    /// What the server's answer left: where the copy landed, and what an Undo takes off it. A JSON object.
     pub outcome: Value,
     pub last_error: Option<String>,
     pub created_at: String,
 }
 
+/// The param a move's COPY writes down before it is asked: where it was going to land (`Landing`).
+pub const LANDING: &str = "landing";
+/// The same of the way back, an Undo's, in the folder the message left.
+pub const RETURNING: &str = "returning";
+
 impl Command {
     /// One of its params.
     pub fn param(&self, name: &str) -> Option<&Value> {
         self.params.get(name).filter(|v| !v.is_null())
+    }
+
+    /// Whether it changes a message's flags, and leaves it where it is.
+    pub fn is_mark(&self) -> bool {
+        self.kind == "flag"
+    }
+
+    /// The flags a mark asks for, and those it replaced, which a refusal puts back.
+    pub fn flags(&self) -> Vec<(String, bool)> {
+        flags_of(self.param("flags"))
+    }
+
+    pub fn was(&self) -> Vec<(String, bool)> {
+        flags_of(self.param("was"))
+    }
+
+    /// Whether the message was read as a move was asked of it.
+    pub fn was_seen(&self) -> bool {
+        self.param("seen").is_none_or(truthy)
+    }
+
+    /// The UID of the copy it is of, in the folder it was asked in or, for a mark, in the one a move since took it to.
+    /// None where the server didn't say.
+    pub fn uid(&self) -> Option<u32> {
+        number(&self.params, "uid").filter(|uid| *uid != 0)
+    }
+
+    /// The same, where that folder still numbers its mail as it did then, by its UIDVALIDITY now.
+    pub fn uid_in(&self, uidvalidity: Option<u32>) -> Option<u32> {
+        self.uid().filter(|_| same_epoch(number(&self.params, "epoch"), uidvalidity))
+    }
+
+    /// Whether it is of the copy at `uid` in `folder`, as far as either UID is known.
+    pub fn is_of(&self, folder: &str, uid: Option<u32>) -> bool {
+        self.src_folder == folder && (uid.is_none() || self.uid().is_none_or(|own| Some(own) == uid))
+    }
+
+    /// Where the server said the copy it moved landed.
+    pub fn landed(&self) -> Option<ServerCopy> {
+        ServerCopy::read(self.outcome.get("copy")?)
+    }
+
+    /// Where a COPY it asked for was going to land, under the param of that name: none was asked before it was written.
+    pub fn landing(&self, name: &str) -> Option<Landing> {
+        Landing::read(self.param(name)?)
+    }
+}
+
+/// A copy of a message on its server.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServerCopy {
+    pub folder: String,
+    /// The folder's, where the server says it.
+    pub uidvalidity: Option<u32>,
+    pub uid: u32,
+}
+
+impl ServerCopy {
+    fn read(value: &Value) -> Option<ServerCopy> {
+        Some(ServerCopy {
+            folder: value.get("folder")?.as_str()?.to_owned(),
+            uidvalidity: number(value, "epoch"),
+            uid: number(value, "uid")?,
+        })
+    }
+
+    /// As a command's row holds it.
+    pub fn stored(&self) -> Value {
+        json!({"folder": self.folder, "epoch": self.uidvalidity, "uid": self.uid})
+    }
+
+    /// Its UID in `folder`, `uidvalidity` as that folder's select just said, where it still means the same message.
+    pub fn uid_in(&self, folder: &str, uidvalidity: Option<u32>) -> Option<u32> {
+        let same = self.folder == folder && same_epoch(self.uidvalidity, uidvalidity);
+        same.then_some(self.uid)
+    }
+}
+
+/// Where a COPY lands in a folder: at `next`, the UID the folder said its next message takes, or after it, while the
+/// folder keeps its UIDVALIDITY. Written down before the COPY is asked, it tells the copy that COPY left, its answer
+/// lost, from any that was there before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Landing {
+    pub uidvalidity: u32,
+    pub next: u32,
+}
+
+impl Landing {
+    fn read(value: &Value) -> Option<Landing> {
+        Some(Landing { uidvalidity: number(value, "epoch")?, next: number(value, "next")? })
+    }
+
+    /// As a command's row holds it.
+    pub fn stored(self) -> Value {
+        json!({"epoch": self.uidvalidity, "next": self.next})
+    }
+}
+
+fn number(value: &Value, name: &str) -> Option<u32> {
+    value.get(name).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
+}
+
+/// Whether a UID seen in `epoch` still means the same message, as far as either side says.
+fn same_epoch(epoch: Option<u32>, uidvalidity: Option<u32>) -> bool {
+    match (epoch, uidvalidity) {
+        (Some(epoch), Some(now)) if epoch != 0 && now != 0 => epoch == now,
+        _ => true,
     }
 }
 
@@ -109,19 +222,15 @@ impl Message {
     }
 }
 
-/// A command's row, written in one transaction with what it hides.
+/// A change accepted, its row written in one transaction with what it hides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Accepted {
-    /// None only for a request seen before whose row has since gone.
-    pub id: Option<i64>,
     pub account: String,
-    /// False: this request was seen before, and nothing new was written.
-    pub created: bool,
+    /// Its row, claimed for a try now; None where this request was seen before, and nothing new was written.
+    pub claimed: Option<Command>,
     /// What an Undo of the move goes by (`undo_entry`): none for a mark, nor for a message with no Message-ID, which
     /// nothing could find again.
     pub reversal: Option<Value>,
-    /// Its row, claimed for a try now; None when only the worker may try it.
-    pub claimed: Option<Command>,
 }
 
 /// What a try at a command left on the server.
@@ -133,9 +242,9 @@ pub struct ServerAnswer {
     pub dest: Option<String>,
     /// The server marked it read on the way to Trash: a reversal takes that off.
     pub unseen: bool,
-    /// Where the message is on the server now, as the folder and UID its copy has there: asked as it landed, so its
-    /// row follows it and it stays searchable before that folder's next sync. None where the server didn't say.
-    pub copy: Option<(String, u32)>,
+    /// Where the message is on the server now: asked as it landed, so its row follows it and it stays searchable before
+    /// that folder's next sync, and an Undo finds it. None where the server didn't say.
+    pub copy: Option<ServerCopy>,
 }
 
 impl ServerAnswer {
@@ -150,27 +259,22 @@ pub fn idempotency_key(kind: &str, account: &str, message_id: &str, pk: i64, req
     format!("{kind}:{account}:{named}:{request}")
 }
 
-/// Whether a message can be asked to move: it is there, not already on its way out, and not already where `to`
-/// names.
-pub fn takes_a_move(row: Option<&Message>, to: Option<&str>) -> bool {
-    row.is_some_and(|r| r.pending_removal.is_none() && Some(r.folder.as_str()) != to)
+/// Whether a message can be asked to move: it isn't on its way out already, nor where `to` names.
+pub fn takes_a_move(row: &Message, to: Option<&str>) -> bool {
+    row.pending_removal.is_none() && Some(row.folder.as_str()) != to
 }
 
 /// What a move's row keeps of its message as it is accepted, `epoch` being the folder's UIDVALIDITY then.
-pub fn move_params(pk: i64, row: &Message, epoch: Option<i64>) -> Value {
-    json!({"pk": pk, "uid": row.uid, "epoch": epoch, "seen": row.holds("seen"), "subject": row.subject,
+pub fn move_params(row: &Message, epoch: Option<u32>) -> Value {
+    json!({"uid": row.uid, "epoch": epoch, "seen": row.holds("seen"), "subject": row.subject,
            "thread_id": row.thread_id})
 }
 
 /// A flag change's params: the copy as asked on, the flags, and those it replaces.
-pub fn flag_params(row: &Message, epoch: Option<i64>, flags: &[(&str, bool)]) -> Value {
+pub fn flag_params(row: &Message, epoch: Option<u32>, flags: &[(&str, bool)]) -> Value {
     let wanted: Map<String, Value> = flags.iter().map(|(k, v)| ((*k).to_owned(), Value::Bool(*v))).collect();
-    json!({"pk": row.pk, "uid": row.uid, "epoch": epoch, "flags": wanted, "was": held_now(row, flags)})
-}
-
-/// What `row` holds of these flags: what a change to them replaces, for a refusal to put back.
-pub fn held_now(row: &Message, flags: &[(&str, bool)]) -> Value {
-    Value::Object(flags.iter().map(|(k, _)| ((*k).to_owned(), Value::Bool(row.holds(k)))).collect())
+    let was: Map<String, Value> = flags.iter().map(|(k, _)| ((*k).to_owned(), Value::Bool(row.holds(k)))).collect();
+    json!({"uid": row.uid, "epoch": epoch, "flags": wanted, "was": was})
 }
 
 /// A JSON object of flags as (name, on) pairs, the names the columns', in its order.
@@ -201,25 +305,34 @@ fn undo_label(kind: &str) -> &'static str {
     }
 }
 
-/// What Undo keeps to reverse a move, and to show it.
-pub fn undo_entry(kind: &str, command_id: i64, row: &Message, message_id: &str, place: &Destination) -> Value {
+/// The kind of undo entry that takes a command's move back.
+pub const MOVE_BACK: &str = "move";
+
+/// What takes the move `id` of `account` back, for Undo's reversers: its command says the rest.
+pub fn reversal_of(id: i64, account: &str) -> Value {
+    json!({"kind": MOVE_BACK, "command": id, "account": account})
+}
+
+/// What Undo keeps of the move `id` of the message `row`: what takes it back, and what shows it. None for a message
+/// with no Message-ID: a server that doesn't say where it puts a copy leaves nothing to find it by.
+pub fn undo_entry(kind: &str, id: i64, row: &Message) -> Option<Value> {
+    if row.mid().is_empty() {
+        return None;
+    }
     let who = match row.from_name.as_deref() {
         Some(name) if !name.is_empty() => Some(name),
         _ => row.from_addr.as_deref(),
     };
-    json!({"kind": if place.drop_inbox_label { "gmail_archive" } else { "move" }, "command": command_id,
-           "account": row.account, "src_folder": row.folder, "dest_folder": place.folder.as_deref().unwrap_or_default(),
-           "message_id": message_id, "label": undo_label(kind), "subject": row.subject, "who": who,
-           "thread_id": row.thread_id})
+    let mut entry = reversal_of(id, &row.account);
+    entry["label"] = json!(undo_label(kind));
+    entry["subject"] = json!(row.subject);
+    entry["who"] = json!(who);
+    Some(entry)
 }
 
-/// Whether an undo `entry` is the one that reverses the move `row`.
-pub fn reverses(entry: &Value, row: &Command) -> bool {
-    let text = |name: &str| entry.get(name).and_then(Value::as_str);
-    matches!(text("kind"), Some("move" | "gmail_archive"))
-        && text("account") == Some(row.account.as_str())
-        && text("message_id") == Some(row.message_id.as_str())
-        && text("src_folder") == Some(row.src_folder.as_str())
+/// The command an undo `entry` reverses, by its number: None for an entry no command made.
+pub fn reversed_by(entry: &Value) -> Option<i64> {
+    entry.get("command").and_then(Value::as_i64).filter(|id| *id != 0)
 }
 
 /// What a change given back because its folder went from the server says, for the tray: another client deleted or
@@ -247,39 +360,4 @@ pub fn tray_item(row: &Command, subject: &Value) -> Value {
 pub fn tray_counts(counts: &BTreeMap<String, i64>) -> (i64, i64) {
     let n = |state: &str| counts.get(state).copied().unwrap_or(0);
     (n("queued") + n("running"), n("error"))
-}
-
-/// Which message a try at a command acts on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Target {
-    /// Ask the server which UID the Message-ID names, and believe it.
-    pub by_message_id: bool,
-    /// What to act on otherwise, or if it won't search; None: the message has left.
-    pub uid: Option<u32>,
-}
-
-/// Whether a UID seen in `epoch` still means the same message, as far as either side says.
-pub fn same_epoch(epoch: Option<i64>, uidvalidity: Option<u32>) -> bool {
-    match (epoch, uidvalidity) {
-        (Some(epoch), Some(now)) if epoch != 0 && now != 0 => epoch == i64::from(now),
-        _ => true,
-    }
-}
-
-/// What a try acts on: `uid` and `epoch` as the command was accepted, `uidvalidity` as the select just said. A UID
-/// means something only in the epoch it was seen in; on a first try the one seen as the command was accepted is it,
-/// and a later try may follow one that moved the message, so the Message-ID says.
-pub fn of_try(
-    uid: Option<i64>,
-    epoch: Option<i64>,
-    uidvalidity: Option<u32>,
-    first_try: bool,
-    has_message_id: bool,
-) -> Target {
-    let seen = uid.filter(|u| *u != 0).and_then(|u| u32::try_from(u).ok());
-    let same = same_epoch(epoch, uidvalidity);
-    Target {
-        by_message_id: has_message_id && !(first_try && seen.is_some() && same),
-        uid: if same { seen } else { None },
-    }
 }

@@ -13,7 +13,7 @@ use std::time::Duration;
 pub enum Priority {
     /// The user waits on it: open a body, file a message, undo, list folders.
     Interactive = 0,
-    /// Set going by the user, done after: queued moves, a send's Sent copy.
+    /// Set going by the user, done after: queued changes, a send's Sent copy.
     AfterUser = 1,
     /// Bringing a folder up to date.
     Sync = 2,

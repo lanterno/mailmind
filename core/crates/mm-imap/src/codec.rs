@@ -31,8 +31,8 @@ pub(crate) enum Code {
     UidNext(u32),
     HighestModSeq(u64),
     AppendUid(u32),
-    /// COPYUID's pairs: each UID copied, and its copy's UID where it went.
-    CopyUid(Vec<(u32, u32)>),
+    /// COPYUID: the UIDVALIDITY of the folder it went to, and each UID copied with its copy's UID there.
+    CopyUid(u32, Vec<(u32, u32)>),
     Capabilities(Vec<String>),
 }
 
@@ -81,7 +81,7 @@ fn code(code: &ResponseCode<'_>) -> Option<Code> {
             Some(UidSetMember::UidRange(range)) => Code::AppendUid(*range.start()),
             None => return None,
         },
-        ResponseCode::CopyUid(_, from, to) => Code::CopyUid(copied(from, to)?),
+        ResponseCode::CopyUid(uidvalidity, from, to) => Code::CopyUid(*uidvalidity, copied(from, to)?),
         ResponseCode::Capabilities(list) => Code::Capabilities(list.iter().map(capability).collect()),
         _ => return None,
     })

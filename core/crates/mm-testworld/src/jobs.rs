@@ -40,7 +40,7 @@ pub fn work(app: &App, argument: &str) -> String {
         "commands" => app.commands.drain().map_err(|fault| fault.class.to_owned()),
         "reconcile" => app.reconciler.auto_reconcile_one(text(0)).map_err(|fault| fault.class.to_owned()),
         // Compose's: a pass of the outbox, and a round of the drafts' pushes.
-        "outbox" => app.compose.delivery.deliver().map_err(|fault| fault.class.to_owned()),
+        "outbox" => app.compose.deliver().map_err(|fault| fault.class.to_owned()),
         "drafts" => app.compose.drafting.push_round().map(drop).map_err(|fault| fault.class.to_owned()),
         // The forget round: keys with no copy left, finished changes and finished batches, a month on.
         "forget" => app

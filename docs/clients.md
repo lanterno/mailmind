@@ -192,16 +192,17 @@ it replaced was removed, and with it the Python command line. How a slice is bui
   `MAILMIND_LOG_LEVEL=debug` adds debug lines at the terminal, never in the file.
 - **A panic is a fault of its own, `Panic`.** The hook `mailmind-server` and `CoreHost::open` install logs the
   thread's name and the file and line, never the panic's words, which can quote mail. Every background lane's round,
-  the durable queues' passes, the sync (`sync_guarded`) and each account's flight and sync in it, a folder's sync as
+  each look at what is due in a durable queue, the sync (`sync_guarded`) and each account's flight and sync in it, a
+  folder's sync as
   it opens, each folder's read of a first scan's older mail, IDLE's workers and its dispatcher run under
   `mm_kernel::errors::caught`, so a panic
   ends that round as a failure, is logged, comes down off its running flag, and the lane goes on. An account's flight
   is taken as a sync takes the account and lands however the sync ends, a round that panicked before it began too, so
-  no account is left waiting on a sync that never ran. Within a queue's pass, each row's try is caught too, and one
-  that panics is an attempt that failed: a change to the mail backs off with the class `Panic` and is given back at
+  no account is left waiting on a sync that never ran. In a queue, each row's try is caught too, and one that panics
+  is an attempt that failed: a change to the mail backs off with the class `Panic` and is given back at
   its last attempt; a send is judged by how far its row got (gone out: its bookkeeping is owed; its last bytes begun:
-  it waits for a person; else it backs off as `send failed`), and its account's outbox lane is freed however the
-  lane's thread ends. Neither keeps its row claimed until a restart, and the rest of the pass still goes.
+  it waits for a person; else it backs off as `send failed`). Neither keeps its row claimed until a restart, and the
+  rest of its account's lane still goes.
 - **A wake from sleep or a change of network** is the shell's to hear (the Mac app's `Waking`: NSWorkspace's wake,
   and an `NWPathMonitor` path whose interfaces or gateways changed, or that came back after none, a burst told once),
   and `CoreHost::woke` (`Host::woke`) what it tells the core: IDLE's workers let their connections go and open fresh

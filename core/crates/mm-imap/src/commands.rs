@@ -165,16 +165,14 @@ fn fetches(answer: &Answer) -> Vec<Fetched> {
 /// Where a COPY or MOVE put each message, as its COPYUID said: in its tagged OK for a COPY, in an untagged OK before
 /// the expunges for a MOVE (RFC 6851). Nothing where the server said none.
 fn landed(answer: &Answer) -> Landed {
-    Landed(
-        answer
-            .said()
-            .into_iter()
-            .find_map(|said| match said {
-                Said::Code(Code::CopyUid(pairs)) => Some(pairs),
-                _ => None,
-            })
-            .unwrap_or_default(),
-    )
+    answer
+        .said()
+        .into_iter()
+        .find_map(|said| match said {
+            Said::Code(Code::CopyUid(uidvalidity, uids)) => Some(Landed { uidvalidity: Some(uidvalidity), uids }),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 impl MailServer for Session {

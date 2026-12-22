@@ -52,12 +52,11 @@ impl ForgetsFolders for GoneFolders {
         let now = self.clock.now().micros().div_euclid(1_000_000);
         let why = command::FOLDER_GONE;
         let (given_back, forgotten) = command_ports::write(&*self.store, |tx| {
-            let aimed = tx.queued_for_folder(account, folder)?;
-            for row in &aimed {
-                tx.attempt_failed(row.id, true, row.attempts + 1, 0, why)?;
-                MailCommands::give_back(tx, row)?;
+            let queued = tx.queued_for_folder(account, folder)?;
+            for row in &queued {
+                MailCommands::restore(tx, row.id, why)?;
             }
-            Ok((aimed, tx.forget_folder(account, folder, now)?))
+            Ok((queued, tx.forget_folder(account, folder, now)?))
         })?;
         self.stats.invalidate();
         for row in &given_back {

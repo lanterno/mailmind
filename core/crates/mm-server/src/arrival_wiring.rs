@@ -57,6 +57,6 @@ impl ArrivalFilters for ArrivalFlags {
     }
 
     fn flags_queued(&self) {
-        self.filing.flags_queued();
+        self.filing.left_to_the_worker();
     }
 }
