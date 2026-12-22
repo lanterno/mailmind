@@ -48,6 +48,19 @@ final class MobileMailboxTests: XCTestCase {
         ])
     }
 
+    /// The brief lists what needs you as the core lists it, and with nothing that does the newest mail there is, and
+    /// keeps no list open.
+    func testTheBriefListsWhatNeedsYouAndElseTheNewestMail() async throws {
+        let core = FakeCore()
+        core.lists { list in FakeCore.Listed(list == .needsYou ? [Self.rows[2]] : Self.rows) }
+        let needing = try await BriefMail.read(core)
+        XCTAssertEqual(needing, BriefMail(needsYou: true, rows: [Self.rows[2]]))
+        core.lists { list in FakeCore.Listed(list == .inboxes(grouped: true, only: nil) ? Self.rows : []) }
+        let newest = try await BriefMail.read(core)
+        XCTAssertEqual(newest, BriefMail(needsYou: false, rows: Self.rows))
+        XCTAssertEqual(core.viewsOpen, 0)
+    }
+
     func testAPlaceChosenLeavesTheSearchAndTheMessageOpen() async {
         let mailbox = await window()
         mailbox.query = "receipts"

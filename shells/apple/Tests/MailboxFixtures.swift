@@ -86,7 +86,7 @@ enum Fixture {
                                     model: ai ? "test" : "", off: ai ? nil : off, provider: .anthropic),
                    aliases: [ada: "Ada", work: nil], colours: colours, generated: "2026-11-15T09:00:00Z", items: [],
                    profile: readOnly ? "read-only" : "full", sendAccounts: accounts, signatureDefault: "", signatures: [:],
-                   stats: API.DigestStats(kept: 0, needs: 1, summarized: 0, total: 40, verified: 0),
+                   stats: API.DigestStats(kept: 0, summarized: 0, total: 40),
                    status: [:], sync: API.SyncState(result: "ok", running: false))
     }
 

@@ -33,8 +33,8 @@ final class DeskScreenTests: XCTestCase {
         routes.answer("GET", "/api/upcoming", DeskFixture.upcoming)
         routes.answer("GET", "/api/waiting-on-others", DeskFixture.waiting)
         routes.answer("GET", "/api/tidy", API.TidyRun(filed: 0, group: nil, items: [], ok: true))
-        routes.answer("GET", "/api/folders", API.Folders(account: "ada@example.test", folders: [], muted: 1, ok: true,
-                                                         replylater: 2, snoozed: 3, waiting: 1))
+        routes.answer("GET", "/api/folders/across", API.ViewCounts(muted: 1, ok: true, replylater: 2, snoozed: 3,
+                                                                   waiting: 1))
         routes.answer("GET", "/api/tasks", DeskFixture.tasks)
     }
 

@@ -177,6 +177,22 @@ final class ReadOnlyTests: XCTestCase {
         XCTAssertEqual(saidOther(), ["It’s being tried now. Try again in a moment"], "a busy 409 keeps its words")
     }
 
+    /// A change that couldn't be tried again or dropped is said to have settled only when the core knows of none, and
+    /// says why it couldn't where the core does: one its server may have taken waits still.
+    func testTheTraySaysWhyAChangeCouldntBeTriedAgainOrDropped() async {
+        let why = "the change may have reached the server, which couldn’t put it back now"
+        for (no, retried, dropped) in [
+            (FakeCore.problem(404, "no such change"), "It has already settled", "It has already settled"),
+            (FakeCore.problem(409, why), "Couldn’t retry it: \(why)", "Couldn’t discard it: \(why)"),
+            (FakeCore.problem(502, why), "Couldn’t retry it: \(why)", "Couldn’t discard it: \(why)"),
+        ] {
+            let (tray, _, said) = tray(refusing: no)
+            await tray.retryChange(3)
+            await tray.discardChange(3)
+            XCTAssertEqual(said(), [retried, dropped], "\(no.status)")
+        }
+    }
+
     func testADraftKeptOnThisMacSaysSoAndOnlyEarlierRowsWaitForAFullRun() {
         func draft(kept: Bool) -> API.WaitingDraft {
             API.WaitingDraft(account: Fixture.ada, attempts: 0, discarding: false, id: 1, kept: kept, savedAt: 0,
@@ -193,9 +209,8 @@ final class ReadOnlyTests: XCTestCase {
     /// A change given back says why in the page's words: a folder another app deleted is not the server refusing it.
     func testAChangeGivenBackSaysWhyAsThePageDoes() {
         func change(_ error: String) -> API.PendingChange {
-            API.PendingChange(account: Fixture.ada, attempts: 1, createdAt: "2026-11-19T09:00:00+00:00",
-                              dest: "Plans", error: error, folder: "INBOX", id: 1, nextAttemptAt: 0, op: "move",
-                              state: "error")
+            API.PendingChange(account: Fixture.ada, attempts: 1, dest: "Plans", error: error, folder: "INBOX", id: 1,
+                              nextAttemptAt: 0, op: "move", state: "error")
         }
         XCTAssertEqual(OutboxTray.why(change("folder_gone"), readOnly: false),
                        "its folder was deleted or renamed in another app")

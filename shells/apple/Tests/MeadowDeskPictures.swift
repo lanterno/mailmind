@@ -368,7 +368,7 @@ enum DeskPictures {
                          model: "claude-haiku-4-5", provider: .anthropic),
         aliases: [work: "Work", home: "Personal"], colours: [work: 0, home: 1], generated: "2026-11-15T09:00:00Z", items: items, profile: "full",
         sendAccounts: [work, home], signatureDefault: "", signatures: [:],
-        stats: API.DigestStats(kept: 6, needs: 3, summarized: 11, total: 11, verified: 11),
+        stats: API.DigestStats(kept: 6, summarized: 11, total: 11),
         status: [:], sync: API.SyncState(result: "ok", running: false))
 
     /// A busy day: the day's mail and five more messages that need you, their next steps whole sentences.
@@ -396,7 +396,7 @@ enum DeskPictures {
                          model: "claude-haiku-4-5", provider: .anthropic),
         aliases: [work: "Work", home: "Personal"], colours: [work: 0, home: 1], generated: "2026-11-15T09:00:00Z", items: busyItems, profile: "full",
         sendAccounts: [work, home], signatureDefault: "", signatures: [:],
-        stats: API.DigestStats(kept: 9, needs: 6, summarized: 14, total: 14, verified: 14),
+        stats: API.DigestStats(kept: 9, summarized: 14, total: 14),
         status: [:], sync: API.SyncState(result: "ok", running: false))
 
     static let busyBrief = API.Brief(
@@ -425,7 +425,7 @@ enum DeskPictures {
                          limitMicros: 15_000_000, model: "", off: .turnedOff, provider: .anthropic),
         aliases: [work: "Work", home: "Personal"], colours: [work: 0, home: 1], generated: "2026-11-15T09:00:00Z", items: [], profile: "full",
         sendAccounts: [work, home], signatureDefault: "", signatures: [:],
-        stats: API.DigestStats(kept: 0, needs: 0, summarized: 0, total: 0, verified: 0),
+        stats: API.DigestStats(kept: 0, summarized: 0, total: 0),
         status: [:], sync: API.SyncState(result: "ok", running: false))
 
     static let brief = API.Brief(
@@ -529,8 +529,8 @@ enum DeskPictures {
         routes.answer("GET", "/api/upcoming", upcoming)
         routes.answer("GET", "/api/waiting-on-others", waiting)
         routes.answer("GET", "/api/tidy", API.TidyRun(filed: 0, group: nil, items: [], ok: true))
-        routes.answer("GET", "/api/folders", API.Folders(account: work, folders: [], muted: 1, ok: true, replylater: 2,
-                                                         snoozed: 3, waiting: 1))
+        routes.answer("GET", "/api/folders/across", API.ViewCounts(muted: 1, ok: true, replylater: 2, snoozed: 3,
+                                                                   waiting: 1))
         routes.answer("GET", "/api/tasks", tasks)
         routes.answer("GET", "/api/screener", screener)
         routes.lists { _ in FakeCore.Listed(found) }

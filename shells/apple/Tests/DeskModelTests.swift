@@ -345,8 +345,8 @@ final class DeskModelTests: XCTestCase {
         routes.answer("GET", "/api/upcoming", DeskFixture.upcoming)
         routes.answer("GET", "/api/waiting-on-others", DeskFixture.waiting)
         routes.answer("GET", "/api/tidy", API.TidyRun(filed: 0, group: nil, items: [], ok: true))
-        routes.answer("GET", "/api/folders", API.Folders(account: "ada@example.test", folders: [], muted: 1, ok: true,
-                                                         replylater: 2, snoozed: 3, waiting: 4))
+        routes.answer("GET", "/api/folders/across", API.ViewCounts(muted: 1, ok: true, replylater: 2, snoozed: 3,
+                                                                   waiting: 4))
     }
 
     private static let missing = API.BriefingAnswer.briefMissing(API.BriefMissing(
@@ -383,37 +383,31 @@ final class DeskModelTests: XCTestCase {
     /// The Waiting and Reply later tallies count the stacks they open: beside one account's Inbox that account's
     /// alone, beside All Inboxes every account's, as the page counts them where its tallies go.
     func testTheBriefCountsTheStacksItsTalliesOpen() async {
-        let (ada, bea) = ("ada@example.test", "bea@example.test")
-        var digest = DeskFixture.digest()
-        digest.accounts = [ada, bea]
-        routes.answer("GET", "/api/digest", digest)
-        routes.answer("GET", "/api/briefing", API.BriefingAnswer.brief(DeskFixture.brief))
-        routes.answer("GET", "/api/upcoming", DeskFixture.upcoming)
-        routes.answer("GET", "/api/waiting-on-others", DeskFixture.waiting)
-        routes.answer("GET", "/api/tidy", API.TidyRun(filed: 0, group: nil, items: [], ok: true))
-        routes.answer("GET", "/api/folders", API.Folders(account: ada, folders: [], muted: 1, ok: true, replylater: 2,
-                                                         snoozed: 3, waiting: 4))
+        let ada = "ada@example.test"
+        scriptTheBrief(briefing: .brief(DeskFixture.brief))
+        routes.answer("GET", "/api/folders", API.Folders(account: ada, folders: [], muted: 1, ok: true, replylater: 1,
+                                                         snoozed: 3, waiting: 3))
         let model = briefModel()
         var whose: String? = ada
         model.stacksAccount = { whose }
 
         await model.load()
         XCTAssertEqual(routes.sent("GET", "/api/folders").map { $0.query["account"] }, [ada], "Ada's alone")
-        XCTAssertEqual(model.waitingCount, 4)
-        XCTAssertEqual(model.replyLaterCount, 2)
+        XCTAssertEqual(model.waitingCount, 3)
+        XCTAssertEqual(model.replyLaterCount, 1)
 
         // Opened again beside All Inboxes: Ada's count isn't shown while every account's is read.
         model.close()
         whose = nil
-        routes.hold("GET", "/api/folders")
+        routes.hold("GET", "/api/folders/across")
         let opening = Task { await model.load() }
         await until { model.waitingCount == nil }
         XCTAssertNil(model.replyLaterCount)
-        routes.release("GET", "/api/folders")
+        routes.release("GET", "/api/folders/across")
         await opening.value
-        XCTAssertEqual(routes.sent("GET", "/api/folders").dropFirst().map { $0.query["account"] }, [ada, bea])
-        XCTAssertEqual(model.waitingCount, 8, "Ada's and Bea's together")
-        XCTAssertEqual(model.replyLaterCount, 4)
+        XCTAssertEqual(routes.sent("GET", "/api/folders").count, 1, "no account is counted on its own")
+        XCTAssertEqual(model.waitingCount, 4)
+        XCTAssertEqual(model.replyLaterCount, 2)
     }
 
     /// Every mail window has a desk of its own over the process's one mailbox, and each says what it did in the
@@ -671,7 +665,7 @@ final class DeskModelTests: XCTestCase {
         let burst = (0..<5).map { _ in model.reread() }
         for read in burst { await read?.value }
         XCTAssertEqual(routes.sent("GET", "/api/digest").count, 2)
-        for path in ["/api/upcoming", "/api/waiting-on-others", "/api/tidy", "/api/folders"] {
+        for path in ["/api/upcoming", "/api/waiting-on-others", "/api/tidy", "/api/folders/across"] {
             XCTAssertEqual(routes.sent("GET", path).count, 0, "\(path) waits for the brief to open")
         }
         XCTAssertEqual(routes.listReads, 0, "and so does the paper trail")
