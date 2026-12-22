@@ -102,7 +102,8 @@ export function useMailbox() {
   const inDrafts = folderData?.folders?.some((f) => f.name === folder && f.role === "drafts") ?? false;
   const settled = list.isSuccess && !list.isFetching;
   const copyGone = inDrafts && settled && opened?.kind === "message" && !all.some((r) => sameCopy(r, opened));
-  // Where the copy open last stood in a held list: one the page let go of as the list scrolled on is not gone.
+  // Where the copy open last stood in a held list: one the page let go of as the list scrolled on is not gone, and one
+  // that stood past the last row is, where the page holds the list's end.
   const openAt = useRef<{ id: string | null; at: number | null }>({ id: null, at: null });
   useEffect(() => {
     if (openAt.current.id !== openId) openAt.current = { id: openId, at: null };
@@ -110,7 +111,8 @@ export function useMailbox() {
   }, [openId, openRow?.at]);
   const moveOffGoneCopy = useEffectEvent(() => {
     const held = list.held, at = openAt.current.at;
-    if (held && (at === null || at < held.first || at >= held.first + held.count)) return;
+    const end = held ? held.first + held.count : 0;
+    if (held && (at === null || at < held.first || (at >= end && end < held.total))) return;
     go({ source, opened: rows[0] ? opening(rows[0]) : null }, { replace: true });
   });
   useEffect(() => {

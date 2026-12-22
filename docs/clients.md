@@ -250,10 +250,11 @@ What is built:
   up with what the page holds, opens again at the window shown; so does one still reading its folder (opened again, it
   says how that went), every list while nobody is looking at the tab, once the tab is back, and every list once an
   action of the page's went only in part (a request failed, read only refused it, some messages stayed), as the view
-  hears only what the server moved and would leave the rows as the page took them off or marked them. A draft saved or
-  a message sent (`compose.ts`'s `draftsChanged` and `sent`) and the Outbox's retry or discard still open the lists
-  again: the open's catch-up sync (`FolderSyncs::on_open`) is what brings in the draft's new copy, the sent one or a
-  move put back, which the view, hearing the change before that sync, would not yet see.
+  hears only what the server moved and would leave the rows as the page took them off or marked them. A draft saved, a
+  message sent and the Outbox's retry or discard are heard as any change is, since the server stores what it files
+  before it says so ([docs/writes-and-undo.md](writes-and-undo.md)): the draft's new copy, the sent one and a move put
+  back. The conversation open is read again for each. A list whose folder couldn't be read opens again for a person's
+  own change (`listsChanged`'s `asked`), which tries the read once more, and never for the stream's word.
 - **The page files, marks and snoozes mail through the contract's commands** (`mm_app::Command`, `features/mailbox/actions.ts`).
   A command names mail as a shell holds it: a copy by its key, folder and uid (`Copy`), a row as a copy and whether it
   stands for its conversation (`Marked`), a conversation by its account and thread. `file` files rows by a verb as one
@@ -269,20 +270,19 @@ What is built:
   `FLAG_NAMES`, `PRESETS`), which a test holds them to. The routes the page asked before (`/api/archive`,
   `/api/thread/*`, `/api/bulk/*`, `/api/seen`, `/api/flag`, `/api/snooze`, `/api/unsnooze`) stay, for the Mac and
   Android apps.
-- **The Mac app's window holds its lists as views too** (`shells/apple`'s `MailListModel`, over a `ListViewLink`
-  that `Lists.held` and `Lists.view` make for a place). A folder, All inboxes, the views that aren't folders and a
-  search each open a view (`Mailbox.held`), an Inbox tab one of its own (`InboxTab.only`), naming the copy open in
-  the reader (`keep`), and the tabs' counts, the list's count and the reader's "N of M" are the view's (`ListFacts`).
-  The table says which rows show (`setVisible`) and the model asks the view for them, one request at a time and of
-  those wanted meanwhile only the last, holding the rows near the screen by their places. A change heard
-  (`refresh`) takes what moved (`ViewBatch.moved`) with the rows the File verb took off at the click still left out
-  until the answer read after the server's says how they stand (`leave`, `stay`); a view gone, or a batch that would
-  leave rows missing, opens the list again at the window shown, as an account added or removed does (`reopen`), and
-  so do a draft saved or a message sent (`Mailbox.mailWritten`), a `reconcile` naming the Drafts on screen, which is
-  how a program's draft shows (`MailApp.broughtADraft`), and Retry under a list or a sync that failed (`retry`),
-  as the page's do, since only an open starts the folder's sync. Select All reads the rows it doesn't hold
-  from the window's own view in its turn, at most 500 rows a request, so each is the row shown at its place, and then
-  shows the view the screen again (`MailListModel.read`).
+- **The Mac app's window holds its lists as views too** (`shells/apple`'s `MailListModel`, over a `ListViewLink` that
+  `Lists.held` and `Lists.view` make for a place). A folder, All inboxes, the views that aren't folders and a search
+  each open a view (`Mailbox.held`), an Inbox tab one of its own (`InboxTab.only`), naming the copy open in the reader
+  (`keep`), and the tabs' counts, the list's count and the reader's "N of M" are the view's (`ListFacts`). The table
+  says which rows show (`setVisible`) and the model asks the view for them, one request at a time and of those wanted
+  meanwhile only the last, holding the rows near the screen by their places. A change heard (`refresh`) takes what
+  moved (`ViewBatch.moved`) with the rows the File verb took off at the click still left out until the answer read
+  after the server's says how they stand (`leave`, `stay`); a view gone, or a batch that would leave rows missing,
+  opens the list again at the window shown, as an account added or removed does (`reopen`), and so does Retry under a
+  list or a sync that failed (`retry`), as the page's does, since only an open starts the folder's sync. A draft
+  saved, by the person or a program, or a message sent is heard (`Mailbox.mailWritten`, and `reconcile`), as the
+  page's is. Select All reads the rows it doesn't hold from the window's own view in its turn, at most 500 rows a
+  request, so each is the row shown at its place, and then shows the view the screen again (`MailListModel.read`).
   The lanes and the brief's lists are still read whole (`Lists.hits`), and the window's verbs still ask the routes.
 
 What is left is ROADMAP's: the page's rows are `MessageRow`, but they reach it over its routes rather than through a

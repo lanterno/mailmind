@@ -9,6 +9,7 @@ import { pref } from "../../lib/prefs";
 import { READ_ONLY_REFUSED, refusedReadOnly } from "../../lib/readOnly";
 import { createStore } from "../../lib/store";
 import { announce, toast } from "../../lib/toast";
+import { readAgain } from "../mailbox";
 import { createComposing, type Focus } from "./machine";
 import { mineSet } from "./sendGuard";
 
@@ -85,11 +86,12 @@ export const composing = createComposing({
     return box ? [box.selectionStart, box.selectionEnd] : [0, 0];
   },
   select: (start, end) => afterRender(() => bodyBox()?.setSelectionRange(start, end)),
-  draftsChanged: () => again("messages", "folders"),
+  // The server stores each copy it files, a draft's or a sent message's, before it says so, so the lists hear it.
+  draftsChanged: () => qc && readAgain(qc),
   foldersChanged: () => again("folders"),
   outboxChanged: () => again("outbox", "pending"),
   sent: (replyKey) => {
-    again("messages", "thread", "folders");
+    if (qc) readAgain(qc);      // the draft it came from, which the send holds now
     if (replyKey !== null) forgetDraftAhead(replyKey);
   },
   draftGone: (copy) => {

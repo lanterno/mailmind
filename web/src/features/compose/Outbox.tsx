@@ -6,6 +6,7 @@ import { ApiError, get, post, refusalOf } from "../../lib/api/client";
 import type { GetAnswers } from "../../lib/api/types";
 import { readOnlyOr } from "../../lib/readOnly";
 import { toast } from "../../lib/toast";
+import { readAgain } from "../mailbox";
 import { composing } from "./compose";
 import { fmtWhen } from "./model";
 import { draftWhy, heldWhy, type Held, type Waiting } from "./tray";
@@ -106,8 +107,7 @@ export function OutboxButton({ readOnly }: { readOnly: boolean }) {
       toast(readOnlyOr(e, e instanceof ApiError && e.status === 409 ? "It’s being tried now. Try again in a moment" : "It has already settled"));
     }
     again();
-    void qc.invalidateQueries({ queryKey: ["messages"] });
-    void qc.invalidateQueries({ queryKey: ["folders"] });
+    readAgain(qc);
   };
   const editDraft = (id: number) => {
     setOpen(false);
@@ -121,8 +121,7 @@ export function OutboxButton({ readOnly }: { readOnly: boolean }) {
       toast(readOnlyOr(e, "Couldn’t discard it"));
     }
     again();
-    void qc.invalidateQueries({ queryKey: ["messages"] });
-    void qc.invalidateQueries({ queryKey: ["folders"] });
+    readAgain(qc);
   };
   // `refused`: what the server's no means, where it means more than that it failed.
   const call = async (...[path, id, ok, fail, refused]: Parameters<Call>) => {

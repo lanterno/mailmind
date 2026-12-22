@@ -51,17 +51,27 @@ export function useRealtime() {
       again("tidy");
       digestLater();
     });
-    // Mail gone from a server, or an account removed: the digest, read at once then, takes it off the rail.
+    // Mail gone from a server, a copy MailMind filed (a draft's, a sent message's), stored by then, or an account removed:
+    // the digest, read at once then, takes it off the rail.
     es.addEventListener("reconcile", (e) => {
-      const d = JSON.parse((e as MessageEvent<string>).data) as { account?: string; removed?: boolean };
-      if (!d.removed || !d.account) return mail();
+      const d = JSON.parse((e as MessageEvent<string>).data) as { account?: string; folder?: string; removed?: boolean };
+      if (!d.removed || !d.account) {
+        // What a person writes is in its conversation too, which may be the one open: a reply that went, now in Sent, and
+        // one saved or thrown away.
+        const rail = qc.getQueryData<GetAnswers["/api/folders"]>(["folders", d.account]);
+        if (rail?.folders.some((f) => f.name === d.folder && (f.role === "sent" || f.role === "drafts"))) again("thread");
+        return mail();
+      }
       mail(d.account);
       clearTimeout(digestSoon);
       again("digest");
     });
     es.addEventListener("folder-synced", (e) => {
-      const d = JSON.parse((e as MessageEvent<string>).data) as { account?: string; folder?: string; ok?: boolean };
-      if (d.ok) return mail();
+      const d = JSON.parse((e as MessageEvent<string>).data) as { account?: string; folder?: string; ok?: boolean; new?: number };
+      if (d.ok) {
+        if (d.new) again("thread");     // what came may be in the conversation open: a sent copy, or a message put back
+        return mail();
+      }
       // A read that failed: the list says so and stays. Reading it again would read the folder again, and the end of that
       // would come back here, for as long as the server says no. Retry, or opening the folder again, is a person asking.
       const settled = (failed: boolean) => (list?: ListData) => list && syncedList(list, (p) => ({ syncing: false, catchingUp: false, syncFailed: p.syncFailed || (failed && p.syncing) }));

@@ -418,8 +418,9 @@ function ConversationView({ opened, m }: { opened: { id: string; account: string
   useDraftAhead(replyTo, false, !ai || m.folder === "__muted__");
   const mine = myAddresses(m.digest);
   const quick = latest && canQuickReply(latest.from_addr, mine, { isJunk: Boolean(latest.is_junk), bucket: m.openRow?.bucket });
-  // The members still closed, made ready: the last opens by itself.
-  const closed = items.slice(0, -1);
+  const qc = useQueryClient();
+  // The members still closed, made ready: the last opens by itself, and one read already needs nothing.
+  const closed = items.slice(0, -1).filter((x) => qc.getQueryData(["body", x.key, x.folder, x.uid]) === undefined);
   const closedNow = closed.map(copyId).join("\n");   // by value: the array itself is new each render
   const warmClosed = useEffectEvent((wanted: () => boolean) => void warmMembers(closed, wanted));
   useEffect(() => {

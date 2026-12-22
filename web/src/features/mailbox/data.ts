@@ -122,13 +122,15 @@ export function hearChange(qc: QueryClient, key: readonly unknown[]): Promise<vo
 // What the lists show may have changed (the event stream said so, or the page changed mail itself): a held list on screen
 // hears it from its view, which sends only what moved, and the rest are read again, as are held lists still reading their
 // folder (opened again, they say how that went) and any list while nobody is looking at the tab, which is read once the tab
-// is back. `gone`: an account removed, whose own lists the server no longer answers for, so they aren't read again.
-export function listsChanged(qc: QueryClient, gone?: string) {
+// is back. `gone`: an account removed, whose own lists the server no longer answers for, so they aren't read again. `asked`:
+// a person's own change, not the event stream's word, for which a list whose folder couldn't be read is opened again, which
+// tries it once more: told by the stream, it would be asked again for as long as its server says no.
+export function listsChanged(qc: QueryClient, gone?: string, asked = false) {
   const away = typeof document !== "undefined" && document.hidden;
   const theirs = (query: Query) => Boolean(gone) && query.queryKey.includes(gone);
   const hearing = (query: Query) => {
     const d = query.state.data as ListData | undefined;
-    return !away && query.isActive() && isHeld(d) && !d.syncing && !d.catchingUp && !d.error;
+    return !away && query.isActive() && isHeld(d) && !d.syncing && !d.catchingUp && !d.error && !(asked && d.syncFailed);
   };
   const hear = qc.getQueryCache().findAll({ queryKey: ["messages"], predicate: (query) => !theirs(query) && hearing(query) });
   void qc.invalidateQueries({ queryKey: ["messages"], refetchType: away ? "none" : "active", predicate: (query) => !theirs(query) && !hear.includes(query) });

@@ -95,7 +95,7 @@ let unsure = false;
 // what the server moved, and would leave a row the page took off, or marked, as the page left it, so the lists open again.
 export const readAgain = (qc: QueryClient, afresh = false) => {
   if (afresh) void qc.invalidateQueries({ queryKey: ["messages"] });
-  else listsChanged(qc);
+  else listsChanged(qc, undefined, true);
   void qc.invalidateQueries({ queryKey: ["folders"] });
   void qc.invalidateQueries({ queryKey: ["digest"] });
 };
