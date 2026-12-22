@@ -1,7 +1,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListSource, Route } from "../../app/route";
-import { copyId } from "../../lib/copy";
+import { alone, conversationOf, copyId, copyOf } from "../../lib/copy";
 import { cleanup, renderHook, testClient } from "../../lib/testing/renderHook";
 import type { Held } from "./listView";
 import type { Row } from "./rows";
@@ -12,8 +12,9 @@ const A = "ada@example.test", B = "bo@example.test";
 const the = vi.hoisted(() => ({
   route: { source: null, opened: null } as Route,
   pages: [] as { rows: Row[] }[],
+  gone: new Set() as ReadonlySet<string>,    // the copies on their way out, which `pages` leave out
   held: null as Held | null,           // the list held as the core's view, where it is one: its rows are `pages`'
-  asked: [] as unknown[],              // what the list was last asked for: its tab and the copy it keeps
+  asked: [] as unknown[],              // what the list was last asked for: its tab and the row it keeps
   markedAs: new Map<string, Row>(),
   digest: { accounts: ["ada@example.test"], aliases: {} } as object | undefined,
   folders: undefined as { folders: { name: string; role: string }[] } | undefined,
@@ -26,8 +27,8 @@ const the = vi.hoisted(() => ({
   rowAt: vi.fn(),                      // the row a held list shows the window of, as it is in
 }));
 const verbs = vi.hoisted(() => Object.fromEntries([
-  "fileRow", "bulk", "moveRow", "moveMarked", "undo", "setStar", "starRow", "seenRow", "markUnread", "mute", "unmute", "dismissFollowup",
-  "replyLater", "replyLaterDone", "snooze", "unsnooze",
+  "fileRow", "bulk", "moveRow", "moveMarked", "undo", "star", "setSeen", "mute", "unmute", "dismissFollowup", "replyLater",
+  "replyLaterDone", "snooze", "unsnooze",
 ].map((name) => [name, vi.fn()])));
 
 vi.mock("../../app/route", async (real) => ({ ...(await real<typeof import("../../app/route")>()), go: the.go, useRoute: () => the.route, currentRoute: () => the.route }));
@@ -42,7 +43,7 @@ vi.mock("./data", () => ({
   useMessages: (...asked: unknown[]) => {
     the.asked = asked.slice(2);
     return {
-      rows: the.pages.flatMap((p) => p.rows), held: the.held, syncing: false, syncFailed: false, catchingUp: false, error: undefined,
+      rows: the.pages.flatMap((p) => p.rows), gone: the.gone, held: the.held, syncing: false, syncFailed: false, catchingUp: false, error: undefined,
       isSuccess: true, isPending: false, isError: false, isFetching: false, refetch: vi.fn(), show: vi.fn(), rowAt: the.rowAt,
     };
   },
@@ -53,21 +54,28 @@ vi.mock("./data", () => ({
 }));
 vi.mock("./actions", async () => {
   const { createStore } = await import("../../lib/store");
-  return { ...verbs, filing: createStore(new Set()), marked: createStore(new Set()), moveAsk: createStore(null), clearMarks: vi.fn(), markedRow: (id: string) => the.markedAs.get(id) };
+  return { ...verbs, marked: createStore(new Set()), moveAsk: createStore(null), clearMarks: vi.fn(), unmark: vi.fn(), markedRow: (id: string) => the.markedAs.get(id) };
 });
 
 const row = (key: number, over: Partial<Row> = {}): Row => {
   const r = {
     key, uid: key * 10, account: A, folder: "INBOX", fromName: "Bo", fromAddr: B, sentTo: [], sentToMore: 0, subject: `s${key}`, snippet: "", when: "", ts: null, date: "",
     seen: true, flagged: false, hasAttach: false, isJunk: false, replyWorthy: false, bucket: null, threadId: "", count: 1, threadCount: 1,
-    action: "", summary: "", needsYou: true, ...over,
+    whole: Boolean(over.threadId) && (over.count ?? 1) > 1, action: "", summary: "", needsYou: true, ...over,
   };
   return { ...r, id: copyId(r) };
 };
 const listing = (...rows: Row[]) => [{ rows }];
+// What the page holds of a list, as its view says, a folder's unless `over` says otherwise.
+const heldAs = (over: Partial<Held>): Held => ({
+  view: 1, first: 0, asked: { first: 0, count: 10 }, read: 1, total: 0, rows: [], counts: null, leavesOut: { snoozed: true, muted: true },
+  syncing: false, syncFailed: false, catchingUp: false, ...over,
+});
 const inbox: ListSource = { kind: "folder", account: A, folder: "INBOX" };
 const lists: ListSource = { kind: "folder", account: A, folder: "Lists" };
 const message = (r: Row) => ({ kind: "message" as const, key: r.key, folder: r.folder, uid: r.uid });
+// How a command names a row: its conversation where the row stands for a whole one, else its message alone.
+const named = (r: Row, thread?: string) => (thread ? conversationOf(r, r.account, thread) : alone(r));
 const kept = new Map<string, string>();
 
 let mailbox: typeof import("./useMailbox");
@@ -76,7 +84,7 @@ const open = () => renderHook(() => mailbox.useMailbox(), { client });
 const wentTo = () => the.go.mock.calls.map(([route, how]) => ({ ...(route as Route), ...(how ?? {}) }));
 
 beforeEach(async () => {
-  Object.assign(the, { route: { source: inbox, opened: null }, pages: [], held: null, asked: [], markedAs: new Map(), digest: { accounts: [A], aliases: {} }, folders: undefined, views: [], grouped: true, phone: false });
+  Object.assign(the, { route: { source: inbox, opened: null }, pages: [], gone: new Set(), held: null, asked: [], markedAs: new Map(), digest: { accounts: [A], aliases: {} }, folders: undefined, views: [], grouped: true, phone: false });
   [the.go, the.toast, the.warmBody, the.rowAt, ...Object.values(verbs)].forEach((fn) => fn.mockReset());
   kept.clear();
   client.clear();
@@ -84,8 +92,7 @@ beforeEach(async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: the.phone }));
   vi.resetModules();
   mailbox = await import("./useMailbox");
-  const { filing, marked, moveAsk } = await import("./actions");     // a mocked module outlives resetModules
-  filing.set(new Set());
+  const { marked, moveAsk } = await import("./actions");     // a mocked module outlives resetModules
   marked.set(new Set());
   moveAsk.set(null);
 });
@@ -121,14 +128,6 @@ describe("the Inbox", () => {
     the.pages = listing(row(1), row(2, { needsYou: false }));
     the.route = { source: { kind: "search", q: "bo", account: A }, opened: null };
     expect((await open()).result.rows.map((r) => r.key)).toEqual([1, 2]);
-  });
-  it("shows none being filed", async () => {
-    the.pages = listing(row(1), row(2), row(3));
-    const m = await open();
-    expect(m.result.rows.map((r) => r.key)).toEqual([1, 2, 3]);
-    const { filing } = await import("./actions");
-    await act(async () => filing.set(new Set([row(2).id])));
-    expect(m.result.rows.map((r) => r.key)).toEqual([1, 3]);
   });
 });
 
@@ -168,13 +167,13 @@ describe("moving through the list", () => {
     the.pages = listing(row(1), row(2));
     expect((await open()).result.moveUnread(1)).toBe(false);
   });
-  it("opens a conversation whole when grouped, and as its message in a search", async () => {
+  it("opens a conversation whole where its row stands for one, and as its message where it doesn't, as in a search", async () => {
     const thread = row(1, { threadId: "t1", count: 3 });
     the.pages = listing(thread);
     (await open()).result.open(thread);
     expect(wentTo()[0]!.opened).toEqual({ kind: "thread", id: "t1", account: A, key: 1, folder: "INBOX", uid: 10 });
     the.route = { source: { kind: "search", q: "x", account: A }, opened: null };
-    (await open()).result.open(thread);
+    (await open()).result.open({ ...thread, whole: false });
     expect(wentTo()[1]!.opened).toEqual(message(thread));
   });
   it("warms the next two rows' bodies", async () => {
@@ -220,23 +219,23 @@ describe("filing what you are reading", () => {
     the.pages = listing(row(1), row(2), row(3));
     the.route = { source: inbox, opened: message(row(2)) };
     (await open()).result.fileOpen("archive");
-    expect(verbs.fileRow).toHaveBeenCalledWith(client, "archive", { key: 2, folder: "INBOX", uid: 20 }, false, { source: inbox, opened: message(row(3)) }, undefined);
+    expect(verbs.fileRow).toHaveBeenCalledWith(client, "archive", named(row(2)), { source: inbox, opened: message(row(3)) }, undefined);
     the.route = { source: inbox, opened: message(row(3)) };
     (await open()).result.fileOpen("trash");
-    expect(verbs.fileRow!.mock.calls[1]![4]).toEqual({ source: inbox, opened: message(row(2)) });
+    expect(verbs.fileRow!.mock.calls[1]![3]).toEqual({ source: inbox, opened: message(row(2)) });
   });
-  it("files a conversation open whole as a whole", async () => {
+  it("files a conversation open whole by its name, as its row stands for it", async () => {
     const thread = row(1, { threadId: "t1", count: 2 });
     the.pages = listing(thread);
     the.route = { source: inbox, opened: { kind: "thread", id: "t1", account: A, key: 1, folder: "INBOX", uid: 10 } };
     (await open()).result.fileOpen("archive");
-    expect(verbs.fileRow!.mock.calls[0]![3]).toBe(true);
+    expect(verbs.fileRow!.mock.calls[0]![2]).toEqual(named(thread, "t1"));
   });
   it("leaves you where you are filing a row you aren't reading", async () => {
     the.pages = listing(row(1), row(2));
     the.route = { source: inbox, opened: message(row(1)) };
-    (await open()).result.file(row(2), "archive");
-    expect(verbs.fileRow!.mock.calls[0]![4]).toBeNull();
+    (await open()).result.file(named(row(2)), "archive");
+    expect(verbs.fileRow!.mock.calls[0]![3]).toBeNull();
   });
   it("files the marked rows, going on past them when what you read is among them", async () => {
     the.pages = listing(row(1), row(2), row(3), row(4));
@@ -299,16 +298,50 @@ describe("a conversation being read whose row is another message's now", () => {
     the.pages = listing(row(1, { threadId: "t1", count: 2 }));
     the.route = { source: inbox, opened: reading(1) };
     await open();
-    expect(the.asked[1]).toEqual({ key: 1, folder: "INBOX", uid: 10, account: A, thread: "t1" });
+    expect(the.asked[1]).toEqual(named(row(1), "t1"));
     the.route = { source: inbox, opened: message(row(1)) };
     await open();
-    expect(the.asked[1]).toEqual({ key: 1, folder: "INBOX", uid: 10 });
+    expect(the.asked[1]).toEqual(named(row(1)));
+  });
+  it("muted or snoozed leaves only a list that holds none of it: one that goes on holding it keeps its row, and the reader stays", async () => {
+    the.pages = listing(row(1), row(2), row(3));
+    the.route = { source: { kind: "search", q: "from:bo", account: A }, opened: message(row(2)) };
+    the.held = heldAs({ leavesOut: { snoozed: true, muted: false } });
+    const m = (await open()).result, on = { source: the.route.source, opened: message(row(3)) };
+    m.mute();
+    m.snooze([named(row(2))], { preset: "tomorrow" });
+    expect(verbs.mute!.mock.calls[0]!.slice(2)).toEqual([[], null]);
+    expect(verbs.snooze!.mock.calls[0]!.slice(3)).toEqual([[row(2).id], on]);
+    const { marked } = await import("./actions");
+    marked.set(new Set([row(1).id, row(2).id]));
+    (await open()).result.bulk("mute");
+    (await open()).result.bulk("archive");
+    expect(verbs.bulk!.mock.calls.map((asked) => asked.slice(4))).toEqual([[null, true], [on, false]]);
+    the.held = heldAs({ leavesOut: { snoozed: false, muted: false } });
+    (await open()).result.snooze([named(row(2))], { preset: "tomorrow" });
+    expect(verbs.snooze!.mock.calls[1]!.slice(3)).toEqual([[], null]);
+  });
+  it("snoozed from a card, or over a place that holds no list, leaves at once: what it leaves is no row of a list's", async () => {
+    the.pages = listing(row(1));
+    the.route = { source: { kind: "folder", account: A, folder: "__muted__" }, opened: null };
+    the.held = heldAs({ leavesOut: { snoozed: false, muted: false } });
+    (await open()).result.snooze([named(row(9))], { preset: "tomorrow" }, "card");
+    the.pages = [];
+    the.route = { source: { kind: "documents" }, opened: message(row(9)) };
+    the.held = null;
+    (await open()).result.snooze([named(row(9))], { preset: "tomorrow" });
+    (await open()).result.mute();
+    const closed = { source: the.route.source, opened: null };
+    expect(verbs.snooze!.mock.calls.map((asked) => asked.slice(3))).toEqual([[[row(9).id], null], [[row(9).id], closed]]);
+    expect(verbs.mute!.mock.calls[0]!.slice(2)).toEqual([[row(9).id], closed]);
   });
   it("snoozed from a menu opened before its row became another message's, leaves by the row it has now", async () => {
     the.pages = listing(row(4, { threadId: "t1", count: 3 }), row(3));
+    the.held = heldAs({});
     the.route = { source: inbox, opened: reading(4) };
-    (await open()).result.snooze({ account: A, thread_id: "t1" }, { preset: "tomorrow" }, [row(1).id]);
-    expect(verbs.snooze!.mock.calls[0]!.slice(3)).toEqual([[row(4).id], { source: inbox, opened: message(row(3)) }]);
+    (await open()).result.snooze([named(row(1), "t1")], { preset: "tomorrow" });
+    expect(verbs.snooze!.mock.calls[0]!.slice(1)).toEqual(
+      [[named(row(1), "t1")], { preset: "tomorrow" }, [row(4).id], { source: inbox, opened: message(row(3)) }]);
   });
 });
 
@@ -331,17 +364,17 @@ describe("what is open once its row has gone from the rows the page holds", () =
   it("filed all the same, goes on to the next, or the one before where that is gone too", async () => {
     const m = await gone();
     m.result.fileOpen("archive");
-    expect(verbs.fileRow!.mock.calls[0]![4]).toEqual({ source: inbox, opened: message(row(3)) });
+    expect(verbs.fileRow!.mock.calls[0]![3]).toEqual({ source: inbox, opened: message(row(3)) });
     the.pages = listing(row(1), row(4));
     await m.rerender(undefined);
     m.result.fileOpen("archive");
-    expect(verbs.fileRow!.mock.calls[1]![4]).toEqual({ source: inbox, opened: message(row(1)) });
+    expect(verbs.fileRow!.mock.calls[1]![3]).toEqual({ source: inbox, opened: message(row(1)) });
   });
   it("opened from elsewhere, never a row of this list, closes as it is filed", async () => {
     the.pages = listing(...four());
     the.route = { source: inbox, opened: message(row(9)) };
     (await open()).result.fileOpen("archive");
-    expect(verbs.fileRow!.mock.calls[0]![4]).toEqual({ source: inbox, opened: null });
+    expect(verbs.fileRow!.mock.calls[0]![3]).toEqual({ source: inbox, opened: null });
   });
 });
 
@@ -386,11 +419,34 @@ describe("replying", () => {
     client.setQueryData(["thread", A, "t1"], { items: [{ key: 2, folder: "INBOX", uid: 20 }, { key: 3, folder: "Sent", uid: 30 }], reply_key: 2 });
     expect(m.result.replyTo()).toEqual({ key: 2, folder: "INBOX", uid: 20 });
   });
-  it("names a conversation whole for what is done to it, and a message by its copy", async () => {
+});
+
+describe("the name a command has for a row", () => {
+  it("is its conversation's where what is open is a whole one, and its copy's alone where it is a message", async () => {
     the.route = { source: inbox, opened: { kind: "thread", id: "t1", account: A, key: 3, folder: "INBOX", uid: 30 } };
-    expect((await open()).result.target()).toEqual({ account: A, thread_id: "t1" });
+    expect((await open()).result.openName).toEqual(named(row(3), "t1"));
     the.route = { source: inbox, opened: message(row(1)) };
-    expect((await open()).result.target()).toEqual({ key: 1, folder: "INBOX", uid: 10 });
+    expect((await open()).result.openName).toEqual(named(row(1)));
+    the.route = { source: inbox, opened: null };
+    expect((await open()).result.openName).toBeNull();
+  });
+  it("is its conversation's where the core says a row stands for one, unless the person lists messages", async () => {
+    const whole = row(1, { threadId: "t1", count: 3 }), draft = row(2, { threadId: "t1", count: 3, whole: false });
+    const m = (await open()).result;
+    expect([m.nameOf(whole), m.nameOf(draft)]).toEqual([named(whole, "t1"), named(draft)]);
+    the.grouped = false;
+    expect((await open()).result.nameOf(whole)).toEqual(named(whole));
+  });
+  it("marks a row by it, read or starred as it isn't now, and says whether it is the one open", async () => {
+    const whole = row(1, { threadId: "t1", count: 3, seen: false }), other = row(2, { flagged: true });
+    the.pages = listing(whole, other);
+    the.route = { source: inbox, opened: { kind: "thread", id: "t1", account: A, ...copyOf(whole) } };
+    const m = (await open()).result;
+    m.seenRow(whole);
+    m.seenRow(other);
+    m.starRow(other);
+    expect(verbs.setSeen!.mock.calls).toEqual([[client, named(whole, "t1"), true, true], [client, named(other), false, false]]);
+    expect(verbs.star!.mock.calls).toEqual([[client, named(other), false]]);
   });
 });
 
@@ -437,14 +493,14 @@ describe("a list held as the core's view", () => {
   const holding = (first: number, n: number, shown: number, total: number, over: Partial<Row> = {}) => {
     const rows = Array.from({ length: n }, (_, i) => row(first + i + 1, { at: first + i, ...over }));
     the.pages = listing(...rows);
-    the.held = { view: 1, first, count: n, asked: { first: shown, count: 10 }, total, rows, counts: null, syncing: false, syncFailed: false, catchingUp: false };
+    the.held = heldAs({ first, asked: { first: shown, count: 10 }, total, rows });
     return rows;
   };
 
-  it("holds each Inbox tab to a view of its own, keeping the copy open in it; any other list is held whole", async () => {
+  it("holds each Inbox tab to a view of its own, keeping the row open in it; any other list is held whole", async () => {
     the.route = { source: inbox, opened: message(row(3)) };
     await open();
-    expect(the.asked).toEqual(["needs_you", { key: 3, folder: "INBOX", uid: 30 }]);
+    expect(the.asked).toEqual(["needs_you", named(row(3))]);
     await act(async () => mailbox.setInboxTab("unread"));
     expect(the.asked[0]).toBe("unread");
     the.route = { source: lists, opened: null };
@@ -526,15 +582,15 @@ describe("a list held as the core's view", () => {
     expect(m.markedRows.map((r) => r.key)).toEqual([101, 1]);
     m.bulk("archive");
     expect((verbs.bulk!.mock.calls[0]![2] as Row[]).map((r) => r.key)).toEqual([101, 1]);
+    the.gone = new Set([far.id]);                 // on its way out, whichever verb took it
+    expect((await open()).result.markedRows.map((r) => r.key)).toEqual([101]);
   });
-  it("acts on no marked row missing from where the page holds the list, which has left it, nor on one a paged list lacks", async () => {
+  it("acts on no marked row missing from where the page holds the list, which has left it", async () => {
     holding(100, 50, 110, 4000);
     const gone = row(9000, { at: 120 });
     the.markedAs.set(gone.id, gone);
     const { marked } = await import("./actions");
     marked.set(new Set([gone.id, row(101).id]));
-    expect((await open()).result.markedRows.map((r) => r.key)).toEqual([101]);
-    the.held = null;
     expect((await open()).result.markedRows.map((r) => r.key)).toEqual([101]);
   });
   it("stays on a draft the page let go of as the list scrolled on, which isn't gone", async () => {

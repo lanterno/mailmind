@@ -13,9 +13,6 @@ describe("a conversation's messages", () => {
     expect(before.map((x) => x.name)).toEqual(["1:0", "2:0", "2:1"]);
     expect(membersOf([says(1, { folder: "Archive", uid: 7 })])[0]!.name).toBe("1:0");
   });
-  it("holds each copy once", () => {
-    expect(keys(membersOf([says(1), says(1), says(2)]))).toEqual([1, 2]);
-  });
 });
 
 describe("a conversation read again", () => {

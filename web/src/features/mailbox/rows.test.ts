@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { mineSet } from "../../lib/mine";
-import type { MessageRow } from "../../lib/core";
-import { filedWords, folderTitle, fromView, inDaySections, inTab, isConversation, labelQuery, roleLabel, whoOf, type Row } from "./rows";
+import type { MessageRow } from "../../lib/contract";
+import { filedWords, folderTitle, fromView, inDaySections, inTab, labelQuery, roleLabel, whoOf, type Row } from "./rows";
 
 // A held list's row, as the core's contract says one.
 const viewRow = (o: Partial<MessageRow> = {}): MessageRow => ({
   key: 1, account: "a@example.test", folder: "INBOX", uid: 1, sender: "Bo", sender_address: "bo@example.test",
   sent_to: [{ name: "Ada Park", address: "a@example.test" }], sent_to_more: 0, subject: "Hi", snippet: "s", date: 0, when: "Mon",
-  unread: true, flagged: false, attachment: false, junk: false, thread: "t1", count: 1, thread_count: 1, needs_you: false,
-  reply_worthy: false, action: "", summary: "", bucket: "PERSONAL", ...o,
+  unread: true, flagged: false, attachment: false, junk: false, thread: "t1", count: 1, thread_count: 1, whole: false,
+  needs_you: false, reply_worthy: false, action: "", summary: "", bucket: "PERSONAL", ...o,
 });
 const row = (o: Partial<Row> = {}): Row => ({ ...fromView(viewRow(), 0), ...o });
 
@@ -27,14 +27,14 @@ describe("a row", () => {
       key: 4, account: "a@example.test", folder: "INBOX", uid: 40, sender: "Bo", sender_address: "bo@example.test",
       sent_to: [{ name: "Ada Park", address: "a@example.test" }, { name: null, address: "lin@example.test" }], sent_to_more: 3,
       subject: "Hi", snippet: "s", date: 1_793_534_400, when: "9h ago", unread: true, flagged: true, attachment: true, junk: true,
-      thread: "t1", count: 2, thread_count: 5, needs_you: true, reply_worthy: true, action: "Reply", summary: "Asks for a reply",
+      thread: "t1", count: 2, thread_count: 5, whole: true, needs_you: true, reply_worthy: true, action: "Reply", summary: "Asks for a reply",
       bucket: "PERSONAL",
     };
     expect(fromView(sent, 120)).toEqual({
       id: "4:40:INBOX", key: 4, uid: 40, account: "a@example.test", folder: "INBOX", fromName: "Bo", fromAddr: "bo@example.test",
       sentTo: [{ name: "Ada Park", addr: "a@example.test" }, { name: null, addr: "lin@example.test" }], sentToMore: 3,
       subject: "Hi", snippet: "s", when: "9h ago", ts: 1_793_534_400, date: "2026-11-01", seen: false, flagged: true, hasAttach: true,
-      isJunk: true, replyWorthy: true, bucket: "PERSONAL", threadId: "t1", count: 2, threadCount: 5, action: "Reply",
+      isJunk: true, replyWorthy: true, bucket: "PERSONAL", threadId: "t1", count: 2, threadCount: 5, whole: true, action: "Reply",
       summary: "Asks for a reply", needsYou: true, at: 120,
     });
     // What the core leaves empty: no subject, no date, no sender at all.
@@ -82,14 +82,9 @@ describe("whom a row names", () => {
 });
 
 describe("a conversation row", () => {
-  it("needs grouping, more than one message and a thread", () => {
-    expect(isConversation(row({ count: 3 }), true)).toBe(true);
-    expect(isConversation(row({ count: 3 }), false)).toBe(false);
-    expect(isConversation(row({ count: 1 }), true)).toBe(false);
-    expect(isConversation(row({ count: 3, threadId: "" }), true)).toBe(false);
-  });
-  it("isn't one in a draft folder, whose older copies are no conversation", () => {
-    expect(isConversation(row({ count: 3, folder: "Drafts" }), true)).toBe(false);
+  it("is the core's to say, whatever the row counts", () => {
+    expect(fromView(viewRow({ count: 3, whole: true }), 0).whole).toBe(true);
+    expect(fromView(viewRow({ count: 3, whole: false }), 0).whole).toBe(false);     // drafts of one conversation
   });
   it("counts what opening it shows, apart from what filing it takes", () => {
     expect(fromView(viewRow({ count: 2, thread_count: 3 }), 0)).toMatchObject({ count: 2, threadCount: 3 });
@@ -140,19 +135,14 @@ describe("a folder's name", () => {
 
 describe("what filing says", () => {
   it("counts a conversation, and what stayed", () => {
-    expect(filedWords("Archived", {})).toBe("Archived");
-    expect(filedWords("Archived", { count: 3 })).toBe("Archived 3 messages");
+    expect(filedWords("Archived", { count: 1, failed: 0 })).toBe("Archived");
+    expect(filedWords("Archived", { count: 3, failed: 0 })).toBe("Archived 3 messages");
     expect(filedWords("Archived", { count: 2, failed: 1 })).toBe("Archived 2 of 3 — the rest stayed");
   });
   it("says where it went, when a person picked that", () => {
-    expect(filedWords("Moved", {}, "Clients")).toBe("Moved to Clients");
-    expect(filedWords("Moved", { count: 3 }, "Clients")).toBe("Moved 3 messages to Clients");
+    expect(filedWords("Moved", { count: 1, failed: 0 }, "Clients")).toBe("Moved to Clients");
+    expect(filedWords("Moved", { count: 3, failed: 0 }, "Clients")).toBe("Moved 3 messages to Clients");
     expect(filedWords("Moved", { count: 2, failed: 1 }, "Clients")).toBe("Moved 2 of 3 to Clients — the rest stayed");
-    expect(filedWords("Moved", { status: "queued" }, "Clients")).toBe("Moved to Clients · once the server is back");
-  });
-  it("says when it will land: once the server is back, and never a full run, since read only queues nothing", () => {
-    expect(filedWords("Trashed", { status: "queued" })).toBe("Trashed · once the server is back");
-    expect(filedWords("Trashed", { queued: true })).toBe("Trashed · once the server is back");
   });
 });
 

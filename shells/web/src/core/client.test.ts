@@ -1,142 +1,165 @@
-// The client's handling of the core's messages, on lines mm-daemon sent for a 3-message fixture
-// (`just fixtures` then mm-daemon). Each line is also written out as an Outgoing, so tsc fails if the generated
-// types stop matching what the core sends.
-import { describe as group, expect, test } from "vitest";
+// The client's handling of the core's answers, on lines mm-daemon sent for a one-message fixture (`just fixtures`, then
+// mm-daemon). Each line is also written out as a Reply, so tsc fails if the contract's types stop matching what it sends.
+import type { MailList } from "#contract/MailList";
+import type { MessageRow } from "#contract/MessageRow";
+import type { Reply } from "#contract/Reply";
+import type { RowsShown } from "#contract/RowsShown";
+import type { ViewBatch } from "#contract/ViewBatch";
+import { describe, expect, test, vi } from "vitest";
 import { CoreClient, Refused } from "./client";
-import type { MessageRow } from "./generated/MessageRow";
-import type { Outgoing } from "./generated/Outgoing";
-import type { ViewBatch } from "./generated/ViewBatch";
-import { ListRows } from "./list-rows";
+import { DEMO_INBOX } from "./demo";
+import { HeldList } from "./held-list";
 import type { Transport } from "./transport";
 
-const OPENED = `{"kind":"reply","id":1,"outcome":{"kind":"opened","view":1,"total":3}}`;
-const DONE = `{"kind":"reply","id":2,"outcome":{"kind":"done"}}`;
-const NO_VIEW = `{"kind":"refused","id":3,"refusal":{"kind":"not_found","what":"this view"}}`;
-const NOT_JSON = `{"kind":"refused","id":0,"refusal":{"kind":"invalid","detail":"not a request this core knows (line 1, column 2)"}}`;
-const BATCH = `{"kind":"batch","view":1,"batch":{"total":3,"held_first":0,"held_count":3,"ranges":[{"first":0,"rows":[{"key":1,"account":"work@example.test","folder":"INBOX","uid":1,"sender":"Greta Dorsey","sender_address":"greta.dorsey@field.example.test","sent_to":[],"sent_to_more":0,"subject":"Garden plot confirmed","snippet":"We are still waiting on two of the quotes. We are still waiting on two of the quotes.","date":1793490512,"when":"","unread":false,"flagged":false,"attachment":false,"junk":false,"thread":"","count":1,"thread_count":1,"needs_you":false,"reply_worthy":false,"action":"","summary":"","bucket":null},{"key":2,"account":"work@example.test","folder":"INBOX","uid":2,"sender":"Ada Hale","sender_address":"ada.hale@beacon.example.test","sent_to":[],"sent_to_more":0,"subject":"Trip to the coast (updated)","snippet":"We are still waiting on two of the quotes. We are still waiting on two of the quotes. Bring a jacket, it gets cold by the water in the eveni","date":1793489967,"when":"","unread":false,"flagged":false,"attachment":true,"junk":false,"thread":"","count":1,"thread_count":1,"needs_you":false,"reply_worthy":false,"action":"","summary":"","bucket":null},{"key":3,"account":"work@example.test","folder":"INBOX","uid":3,"sender":"Femi Quist","sender_address":"femi.quist@river.example.test","sent_to":[],"sent_to_more":0,"subject":"Quarterly plan questions","snippet":"Thanks again for sorting this out so quickly. I moved the meeting notes into the shared folder.","date":1793488727,"when":"","unread":false,"flagged":false,"attachment":false,"junk":false,"thread":"","count":1,"thread_count":1,"needs_you":false,"reply_worthy":false,"action":"","summary":"","bucket":null}]}]}}`;
+const OPENED = `{"id":1,"kind":"opened","view":1,"batch":{"total":1,"held_first":0,"held_count":1,"ranges":[{"first":0,"rows":[{"key":1,"account":"work@example.test","folder":"INBOX","uid":1,"sender":"Greta Dorsey","sender_address":"greta.dorsey@field.example.test","sent_to":[],"sent_to_more":0,"subject":"Garden plot confirmed","snippet":"We are still waiting on two of the quotes. We are still waiting on two of the quotes.","date":1793490512,"when":"","unread":false,"flagged":false,"attachment":false,"junk":false,"thread":"","count":1,"thread_count":1,"whole":false,"needs_you":false,"reply_worthy":false,"action":"","summary":"","bucket":null}]}]},"sync":"done","leaves_out":{"snoozed":true,"muted":true}}`;
+const SERVED = `{"id":2,"kind":"served","batch":null}`;
+const NO_VIEW = `{"id":3,"kind":"refused","refusal":{"kind":"not_found","what":"this view"}}`;
+const CLOSED = `{"id":4,"kind":"closed"}`;
 
-const TYPED: Outgoing[] = [
-  { kind: "reply", id: 1, outcome: { kind: "opened", view: 1, total: 3 } },
-  { kind: "reply", id: 2, outcome: { kind: "done" } },
-  { kind: "refused", id: 3, refusal: { kind: "not_found", what: "this view" } },
-  { kind: "refused", id: 0, refusal: { kind: "invalid", detail: "not a request this core knows (line 1, column 2)" } },
+const TYPED: Reply[] = [
   {
-    kind: "batch",
+    id: 1,
+    kind: "opened",
     view: 1,
     batch: {
-      total: 3,
+      total: 1,
       held_first: 0,
-      held_count: 3,
+      held_count: 1,
       ranges: [
         {
           first: 0,
           rows: [
-            { key: 1, account: "work@example.test", folder: "INBOX", uid: 1, sender: "Greta Dorsey", sender_address: "greta.dorsey@field.example.test", sent_to: [], sent_to_more: 0, subject: "Garden plot confirmed", snippet: "We are still waiting on two of the quotes. We are still waiting on two of the quotes.", date: 1793490512, when: "", unread: false, flagged: false, attachment: false, junk: false, thread: "", count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null },
-            { key: 2, account: "work@example.test", folder: "INBOX", uid: 2, sender: "Ada Hale", sender_address: "ada.hale@beacon.example.test", sent_to: [], sent_to_more: 0, subject: "Trip to the coast (updated)", snippet: "We are still waiting on two of the quotes. We are still waiting on two of the quotes. Bring a jacket, it gets cold by the water in the eveni", date: 1793489967, when: "", unread: false, flagged: false, attachment: true, junk: false, thread: "", count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null },
-            { key: 3, account: "work@example.test", folder: "INBOX", uid: 3, sender: "Femi Quist", sender_address: "femi.quist@river.example.test", sent_to: [], sent_to_more: 0, subject: "Quarterly plan questions", snippet: "Thanks again for sorting this out so quickly. I moved the meeting notes into the shared folder.", date: 1793488727, when: "", unread: false, flagged: false, attachment: false, junk: false, thread: "", count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null },
+            { key: 1, account: "work@example.test", folder: "INBOX", uid: 1, sender: "Greta Dorsey", sender_address: "greta.dorsey@field.example.test", sent_to: [], sent_to_more: 0, subject: "Garden plot confirmed", snippet: "We are still waiting on two of the quotes. We are still waiting on two of the quotes.", date: 1793490512, when: "", unread: false, flagged: false, attachment: false, junk: false, thread: "", count: 1, thread_count: 1, whole: false, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null },
           ],
         },
       ],
     },
+    sync: "done",
+    leaves_out: { snoozed: true, muted: true },
   },
+  { id: 2, kind: "served", batch: null },
+  { id: 3, kind: "refused", refusal: { kind: "not_found", what: "this view" } },
+  { id: 4, kind: "closed" },
 ];
 
-const INBOX = { accounts: ["work@example.test", "home@example.test", "club@example.test"], folder: "INBOX" };
-
-class FakeTransport implements Transport {
-  sent: string[] = [];
-  #onLine: (line: string) => void = () => {};
-  send(line: string): void {
-    this.sent.push(line);
-  }
-  listen(onLine: (line: string) => void): void {
-    this.#onLine = onLine;
-  }
-  deliver(line: string): void {
-    this.#onLine(line);
-  }
-}
-
 test("the typed samples are the lines the core sent", () => {
-  expect([OPENED, DONE, NO_VIEW, NOT_JSON, BATCH].map((line) => JSON.parse(line))).toEqual(TYPED);
+  expect([OPENED, SERVED, NO_VIEW, CLOSED].map((line) => JSON.parse(line))).toEqual(TYPED);
 });
 
-group("CoreClient", () => {
-  test("sends requests the core reads, and opens a view from its reply", async () => {
-    const transport = new FakeTransport();
-    const client = new CoreClient(transport);
-    const batches: ViewBatch[] = [];
-    const opening = client.openList(INBOX, { batch: (b) => batches.push(b), refused: () => {} });
-    // The same line mm-app's wire tests send.
-    expect(transport.sent).toEqual([
-      `{"id":1,"method":"open_list","params":{"query":{"accounts":["work@example.test","home@example.test","club@example.test"],"folder":"INBOX"}}}`,
+const TOP: RowsShown = { first: 0, count: 1 };
+
+describe("CoreClient", () => {
+  // A transport that hands out these lines, one to each line it is sent.
+  const answering = (...answers: string[]) => {
+    const sent: string[] = [];
+    const transport: Transport = {
+      answer: async (line) => {
+        sent.push(line);
+        return answers.shift()!;
+      },
+    };
+    return { sent, client: new CoreClient(transport) };
+  };
+
+  test("sends requests the core reads, and reads its answers", async () => {
+    const { sent, client } = answering(OPENED, SERVED);
+    expect(await client.openList(DEMO_INBOX, TOP)).toMatchObject({ view: 1, batch: { total: 1 }, sync: "done" });
+    expect(await client.showRows(1, TOP)).toMatchObject({ batch: null });
+    // The same lines mm-app's wire tests send.
+    expect(sent).toEqual([
+      `{"id":1,"method":"open_list","params":{"list":{"kind":"inboxes","grouped":false},"shown":{"first":0,"count":1}}}`,
+      `{"id":2,"method":"show_rows","params":{"view":1,"shown":{"first":0,"count":1}}}`,
     ]);
-    transport.deliver(OPENED);
-    expect(await opening).toEqual({ view: 1, total: 3 });
-
-    const showing = client.setVisible(1, 0, 3);
-    expect(transport.sent[1]).toBe(`{"id":2,"method":"set_visible","params":{"view":1,"first":0,"count":3}}`);
-    transport.deliver(BATCH);
-    transport.deliver(DONE);
-    expect(await showing).toEqual({ kind: "done" });
-    expect(batches.map((b) => b.held_count)).toEqual([3]);
   });
 
-  test("a refusal rejects the request it answers, and one under no request goes to onStray", async () => {
-    const transport = new FakeTransport();
-    const client = new CoreClient(transport);
-    const strays: string[] = [];
-    client.onStray = (refusal) => strays.push(refusal.kind);
-    client.call({ method: "open_list", params: { query: INBOX } }).catch(() => {});
-    client.call({ method: "open_list", params: { query: INBOX } }).catch(() => {});
-    const missing = client.setVisible(9, 0, 3);
-    transport.deliver(NO_VIEW);
-    await expect(missing).rejects.toThrow(Refused);
-    await expect(missing).rejects.toThrow("this view is not there");
-    transport.deliver(NOT_JSON);
-    expect(strays).toEqual(["invalid"]);
+  test("a refusal is thrown in the core's words", async () => {
+    const { client } = answering(NO_VIEW);
+    const refused = client.showRows(9, TOP);
+    await expect(refused).rejects.toThrow(Refused);
+    await expect(refused).rejects.toThrow("this view is not there");
   });
 
-  test("batches for a closed view are dropped", async () => {
-    const transport = new FakeTransport();
-    const client = new CoreClient(transport);
-    const batches: ViewBatch[] = [];
-    const opening = client.openList(INBOX, { batch: (b) => batches.push(b), refused: () => {} });
-    transport.deliver(OPENED);
-    await opening;
-    void client.closeView(1);
-    transport.deliver(BATCH);
-    expect(batches).toEqual([]);
+  test("an answer to another request is not taken for this one's", async () => {
+    const { client } = answering(CLOSED);
+    await expect(client.openList(DEMO_INBOX, TOP)).rejects.toThrow("the core answered another request");
   });
 });
 
-group("ListRows", () => {
+describe("HeldList", () => {
   const row = (key: number): MessageRow => ({
     key, account: "work@example.test", folder: "INBOX", uid: key, sender: `Sender ${key}`, sender_address: "", sent_to: [],
     sent_to_more: 0, subject: "", snippet: "", date: 0, when: "", unread: false, flagged: false, attachment: false, junk: false,
-    thread: "", count: 1, thread_count: 1, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null,
+    thread: "", count: 1, thread_count: 1, whole: false, needs_you: false, reply_worthy: false, action: "", summary: "", bucket: null,
   });
-  const rows = (first: number, count: number) => ({ first, rows: Array.from({ length: count }, (_, i) => row(first + i)) });
+  // A batch that sends rows from `first` and holds `held`.
+  const batch = (first: number, count: number, held: [number, number]): ViewBatch => ({
+    total: 100_000, held_first: held[0], held_count: held[1],
+    ranges: [{ first, rows: Array.from({ length: count }, (_, i) => row(first + i)) }],
+  });
 
-  test("keeps what the new held range still covers, adds what came, and drops the rest", () => {
-    const list = new ListRows();
-    list.apply({ total: 1000, held_first: 0, held_count: 100, ranges: [rows(0, 100)] });
+  // A list on a client whose answers the test gives, in the order they were asked.
+  function holding() {
+    const asked: string[] = [];
+    const answers: ((batch: ViewBatch | null) => void)[] = [];
+    const client = {
+      openList: (_: MailList, shown: RowsShown) => {
+        asked.push(`open ${shown.first}`);
+        return new Promise((done) => answers.push((batch) => done({ view: 7, batch, sync: "done" })));
+      },
+      showRows: (view: number, shown: RowsShown) => {
+        asked.push(`show ${view} ${shown.first}`);
+        return new Promise((done) => answers.push((batch) => done({ batch })));
+      },
+      closeView: async (view: number) => void asked.push(`close ${view}`),
+    } as unknown as CoreClient;
+    const changed = vi.fn(), failed = vi.fn();
+    const list = new HeldList(client, DEMO_INBOX, changed, failed);
+    const answer = async (batch: ViewBatch | null) => {
+      answers.shift()!(batch);
+      await new Promise((settled) => setTimeout(settled));
+    };
+    return { list, asked, answer, changed, failed };
+  }
+  const shown = (first: number): RowsShown => ({ first, count: 20 });
+
+  test("opens with the first rows shown, keeps what the core says to hold, and drops the rest", async () => {
+    const { list, asked, answer } = holding();
+    list.show(shown(0));
+    await answer(batch(0, 100, [0, 100]));
     expect(list.row(99)?.key).toBe(99);
-    // Scrolled down a page: the core sends only rows 100..150 and says to hold 50..150.
-    list.apply({ total: 1000, held_first: 50, held_count: 100, ranges: [rows(100, 50)] });
-    expect(list.held).toBe(100);
-    expect(list.row(49)).toBeUndefined();
-    expect(list.row(50)?.key).toBe(50);
-    expect(list.row(149)?.key).toBe(149);
-    expect(list.row(150)).toBeUndefined();
+    list.show(shown(80));      // the core sends only rows 100 to 150, and says to hold 30 to 150
+    await answer(batch(100, 50, [30, 120]));
+    expect([list.held, list.row(29), list.row(30)?.key, list.row(149)?.key, list.row(150)]).toEqual([120, undefined, 30, 149, undefined]);
+    list.show(shown(90_000));  // a jump holds only the rows around it
+    await answer(batch(89_950, 120, [89_950, 120]));
+    expect([list.held, list.row(149), list.row(90_000)?.key]).toEqual([120, undefined, 90_000]);
+    expect(asked).toEqual(["open 0", "show 7 80", "show 7 90000"]);
   });
 
-  test("a jump far away holds only the rows around it", () => {
-    const list = new ListRows();
-    list.apply({ total: 100000, held_first: 0, held_count: 100, ranges: [rows(0, 100)] });
-    list.apply({ total: 100000, held_first: 89950, held_count: 150, ranges: [rows(89950, 150)] });
-    expect(list.held).toBe(150);
-    expect(list.row(0)).toBeUndefined();
-    expect(list.row(90000)?.key).toBe(90000);
+  test("asks one window at a time, and of those shown meanwhile only the last", async () => {
+    const { list, asked, answer } = holding();
+    for (const first of [0, 20, 40, 60]) list.show(shown(first));
+    expect(asked).toEqual(["open 0"]);
+    await answer(batch(0, 100, [0, 100]));
+    expect(asked).toEqual(["open 0", "show 7 60"]);
+    await answer(null);        // it lacks nothing of them
+    expect([list.held, list.total]).toEqual([100, 100_000]);
+  });
+
+  test("lets its view go once it is no longer shown, and only when nothing asked of it is still to come", async () => {
+    const { list, asked, answer, changed } = holding();
+    list.show(shown(0));
+    list.close();
+    expect(asked).toEqual(["open 0"]);
+    await answer(batch(0, 100, [0, 100]));
+    expect(asked).toEqual(["open 0", "close 7"]);
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  test("says why its rows won't come", async () => {
+    const failed = vi.fn();
+    const client = { openList: async () => { throw new Refused({ kind: "storage", detail: "disk full" }); } } as unknown as CoreClient;
+    new HeldList(client, DEMO_INBOX, vi.fn(), failed).show(shown(0));
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledWith("the store failed: disk full"));
   });
 });

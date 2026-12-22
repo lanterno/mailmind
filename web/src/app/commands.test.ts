@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mailbox } from "../features/mailbox/useMailbox";
+import { alone, conversationOf, type Copy } from "../lib/copy";
 import { buildCommands, commandForKey, goChord, goKeys, legendOf, onSavedView } from "./commands";
 import { go } from "./route";
 
@@ -47,11 +48,11 @@ function mailbox(over: Partial<Record<keyof Mailbox, unknown>> = {}): Mailbox {
     ...verbs,
     marks: new Set<string>(), markedRows: [], openId: null, folder: "INBOX", accounts: [A], aliases: {}, everyFolder: new Map(),
     folders: { folders }, views: [], source: { kind: "folder", account: A, folder: "INBOX" }, account: A, inInbox: true, searching: false,
-    grouped: true, qc: {}, target: () => open, replyTo: () => open,
+    grouped: true, qc: {}, openName: null, nameOf: alone, replyTo: () => open,
     ...over,
   } as unknown as Mailbox;
 }
-const reading = (over: Partial<Record<keyof Mailbox, unknown>> = {}) => mailbox({ openId: "7:70:INBOX", ...over });
+const reading = (over: Partial<Record<keyof Mailbox, unknown>> = {}) => mailbox({ openId: "7:70:INBOX", openName: alone(open), ...over });
 const marking = (over: Partial<Record<keyof Mailbox, unknown>> = {}) => mailbox({ marks: new Set(["1:10:INBOX", "2:20:INBOX"]), markedRows: [{ key: 1, folder: "INBOX", uid: 10 }, { key: 2, folder: "INBOX", uid: 20 }], ...over });
 const ui = { toggleRail: vi.fn(), saveSearch: vi.fn(), createFilter: vi.fn(), openSearchBar: vi.fn() };
 const ids = (m: Mailbox) => buildCommands(m, ui).map((c) => c.id);
@@ -186,14 +187,15 @@ describe("filing", () => {
   });
   it("snoozes what is open from its own button, and Unsnooze is offered only in Snoozed", () => {
     pressed(reading(), "h")!.run();
-    expect(the.snoozeAsk).toHaveBeenCalledWith(expect.objectContaining({ target: open, rows: ["7:70:INBOX"], canUnsnooze: false }));
+    expect(the.snoozeAsk).toHaveBeenCalledWith(expect.objectContaining({ about: [alone(open)], canUnsnooze: false }));
     pressed(reading({ folder: "__snoozed__" }), "h")!.run();
     expect(the.snoozeAsk).toHaveBeenLastCalledWith(expect.objectContaining({ canUnsnooze: true }));
   });
-  it("snoozes the marked copies together", () => {
-    pressed(marking(), "h")!.run();
+  it("snoozes the marked rows together, each by the name its list gives it", () => {
+    const whole = (r: Copy) => conversationOf(r, A, "t1");
+    pressed(marking({ nameOf: whole }), "h")!.run();
     expect(the.snoozeAsk).toHaveBeenCalledWith(expect.objectContaining({
-      target: { copies: [{ key: 1, folder: "INBOX", uid: 10 }, { key: 2, folder: "INBOX", uid: 20 }] }, rows: ["1:10:INBOX", "2:20:INBOX"], canUnsnooze: false,
+      about: [whole({ key: 1, folder: "INBOX", uid: 10 }), whole({ key: 2, folder: "INBOX", uid: 20 })], canUnsnooze: false,
     }));
   });
 });

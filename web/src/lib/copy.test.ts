@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyFromId, copyId, copyQuery, eachCopyOnce, sameCopy } from "./copy";
+import { alone, conversationOf, copyFromId, copyId, copyQuery, sameCopy } from "./copy";
 
 describe("a copy's id", () => {
   it.each([
@@ -27,9 +27,11 @@ describe("a copy in a query", () => {
   });
 });
 
-describe("each copy once", () => {
-  it("keeps the first row of a copy, and both of two copies beside each other", () => {
-    const rows = [{ key: 7, folder: "INBOX", uid: 3, n: 1 }, { key: 7, folder: "INBOX", uid: 4, n: 2 }, { key: 7, folder: "INBOX", uid: 3, n: 3 }];
-    expect(eachCopyOnce(rows).map((r) => r.n)).toEqual([1, 2]);
+describe("the name a command has for a row", () => {
+  const row = { key: 7, folder: "INBOX", uid: 3, subject: "more than a copy" };
+  it("is its message's copy alone, or the conversation it stands for by that copy, and nothing else of the row", () => {
+    expect(alone(row)).toEqual({ copy: { key: 7, folder: "INBOX", uid: 3 } });
+    expect(conversationOf(row, "ada@example.test", "t1")).toEqual(
+      { copy: { key: 7, folder: "INBOX", uid: 3 }, conversation: { account: "ada@example.test", thread_id: "t1" } });
   });
 });

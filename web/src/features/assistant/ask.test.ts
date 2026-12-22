@@ -7,7 +7,7 @@ const the = vi.hoisted(() => ({ post: vi.fn(), announce: vi.fn(), toast: vi.fn()
 vi.mock("../../lib/api/client", async (real) => ({ ...(await real<typeof import("../../lib/api/client")>()), post: the.post }));
 vi.mock("../../lib/toast", () => ({ announce: the.announce, toast: the.toast }));
 vi.mock("../../lib/overLimit", () => ({ askOverLimit: the.askOverLimit }));
-vi.mock("../mailbox", () => ({ offerUndo: the.offerUndo, readAgain: the.readAgain, undoGroup: () => "ug-1" }));
+vi.mock("../mailbox", () => ({ offerUndo: the.offerUndo, readAgain: the.readAgain }));
 
 // An answer the test hands over when it chooses, to put two requests in flight at once.
 function later<T>() {
@@ -127,25 +127,25 @@ describe("planning a bulk action", () => {
 describe("carrying out a plan", () => {
   const qc = {} as QueryClient;
 
-  it("does what the preview froze, by its id under one undo group, and offers Undo", async () => {
-    the.post.mockResolvedValue({ ok: true, verb: "archive", count: 12, failed: 0, gone: 0, queued: 0, undoable: true });
+  it("does what the preview froze, by its id, and offers the Undo the server names", async () => {
+    the.post.mockResolvedValue({ ok: true, verb: "archive", count: 12, gone: 0, undo_group: "command:1" });
     const clear = vi.fn();
     await ask.confirmPlan(qc, preview(), clear);
-    expect(the.post).toHaveBeenCalledWith("/api/ai/do-confirm", { plan: "p1", undo_group: "ug-1" });
+    expect(the.post).toHaveBeenCalledWith("/api/ai/do-confirm", { plan: "p1" });
     expect(the.toast.mock.calls).toEqual([["Archive 12…"], ["Archived 12"]]);
-    expect(the.offerUndo).toHaveBeenCalledWith("Archived 12");
+    expect(the.offerUndo).toHaveBeenCalledWith("Archived 12", "command:1");
     expect(clear).toHaveBeenCalled();
     expect(the.readAgain).toHaveBeenCalledWith(qc);
     expect(ask.doing.get()).toBeNull();
   });
-  it("says how many failed or had moved, and offers no Undo it can't keep", async () => {
-    the.post.mockResolvedValue({ ok: true, verb: "star", count: 9, failed: 2, gone: 1, queued: 0, undoable: false });
+  it("says how many had moved, and offers no Undo it can't keep", async () => {
+    the.post.mockResolvedValue({ ok: true, verb: "star", count: 9, gone: 3, undo_group: null });
     await ask.confirmPlan(qc, preview({ verb: "star", count: 12 }), vi.fn());
-    expect(the.toast).toHaveBeenLastCalledWith("Updated 9, 2 failed, 1 had moved");
+    expect(the.toast).toHaveBeenLastCalledWith("Updated 9, 3 had moved");
     expect(the.offerUndo).not.toHaveBeenCalled();
   });
   it("counts up to the cap when the plan was capped", async () => {
-    the.post.mockResolvedValue({ ok: true, verb: "trash", count: 500, failed: 0, gone: 0, queued: 0, undoable: true });
+    the.post.mockResolvedValue({ ok: true, verb: "trash", count: 500, gone: 0, undo_group: "command:1" });
     await ask.confirmPlan(qc, preview({ verb: "trash", count: 900, capped: true }), vi.fn());
     expect(the.toast.mock.calls[0]).toEqual(["Delete 500…"]);
   });

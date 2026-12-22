@@ -1,14 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ListData } from "../features/mailbox/data";
 import type { Held } from "../features/mailbox/listView";
 import { cleanup, renderHook, testClient } from "../lib/testing/renderHook";
 
 const heard = vi.hoisted(() => ({ newMail: vi.fn(), snoozeWake: vi.fn(), draftReady: vi.fn(), toast: vi.fn() }));
 vi.mock("../features/assistant/NewMail", () => ({ onNewMail: heard.newMail, onSnoozeWake: heard.snoozeWake }));
 vi.mock("../features/compose/draftAhead", () => ({ onDraftReady: heard.draftReady }));
-vi.mock("../lib/toast", () => ({ toast: heard.toast }));
+vi.mock("../lib/toast", async (real) => ({ ...(await real<typeof import("../lib/toast")>()), toast: heard.toast }));
 
 // The server's stream as a test drives it: what it sends, and when it drops and comes back.
 class Stream {
@@ -174,7 +173,16 @@ describe("what the stream says changed", () => {
     await open();
     await send("commands-changed", { given_back: { op: "archive", why: "refused" } });
     expect(readKeys()).toEqual(expect.arrayContaining(["messages", "pending"]));
-    expect(heard.toast).toHaveBeenCalledWith("Couldn’t archive — the server refused it");
+    expect(heard.toast).toHaveBeenCalledExactlyOnceWith("Couldn’t archive — the server refused it");
+  });
+  it("in a tab nobody is looking at, a change given back is said, and read once the tab is back", async () => {
+    await open();
+    page.hidden = true;
+    await send("commands-changed", { given_back: { op: "flag", why: "refused" } });
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(heard.toast).toHaveBeenCalledExactlyOnceWith("Couldn’t change a flag — the server refused it");
+    expect(readKeys()).toContain("messages");
+    expect(reads().every(([, how]) => how === "none")).toBe(true);
   });
   it("the outbox and to-dos each read their own again", async () => {
     await open();
@@ -216,7 +224,7 @@ describe("what the stream says changed", () => {
 
 describe("a folder's read finishing", () => {
   const heldOf = (sync: Partial<Held>): Held => ({
-    view: 1, first: 0, count: 0, asked: { first: 0, count: 50 }, total: 0, rows: [], counts: null,
+    view: 1, first: 0, asked: { first: 0, count: 50 }, read: 1, total: 0, rows: [], counts: null, leavesOut: { snoozed: true, muted: true },
     syncing: false, syncFailed: false, catchingUp: false, ...sync,
   });
 
@@ -230,7 +238,7 @@ describe("a folder's read finishing", () => {
     const key = ["messages", "folder", "a@example.test", "Lists", true, ""];
     qc.setQueryData(key, heldOf({ syncing: true, catchingUp: true }));
     await send("folder-synced", { account: "a@example.test", folder: "Lists", ok: false });
-    expect(qc.getQueryData<ListData>(key)).toMatchObject({ syncing: false, catchingUp: false, syncFailed: true });
+    expect(qc.getQueryData<Held>(key)).toMatchObject({ syncing: false, catchingUp: false, syncFailed: true });
     expect(qc.invalidateQueries).not.toHaveBeenCalled();
   });
   it("stops All inboxes waiting on it without calling that a failure, and leaves other folders be", async () => {
@@ -239,8 +247,8 @@ describe("a folder's read finishing", () => {
     qc.setQueryData(all, heldOf({ syncing: true }));
     qc.setQueryData(other, heldOf({ syncing: true }));
     await send("folder-synced", { account: "a@example.test", folder: "Lists", ok: false });
-    expect(qc.getQueryData<ListData>(all)).toMatchObject({ syncing: false, syncFailed: false });
-    expect(qc.getQueryData<ListData>(other)).toMatchObject({ syncing: true });
+    expect(qc.getQueryData<Held>(all)).toMatchObject({ syncing: false, syncFailed: false });
+    expect(qc.getQueryData<Held>(other)).toMatchObject({ syncing: true });
   });
 });
 
@@ -248,13 +256,14 @@ describe("a list held as the core's view", () => {
   const fetchMock = vi.fn<typeof fetch>();
   const key = ["messages", "folder", "a@example.test", "INBOX", true, ""];
   const held = (over: Partial<Held> = {}): Held => ({
-    view: 7, first: 0, count: 0, asked: { first: 0, count: 50 }, total: 0, rows: [], counts: null,
+    view: 7, first: 0, asked: { first: 0, count: 50 }, read: 1, total: 0, rows: [], counts: null, leavesOut: { snoozed: true, muted: true },
     syncing: false, syncFailed: false, catchingUp: false, ...over,
   });
   // The list on screen: a query something watches, which reads nothing of its own.
   async function onScreen(data: Held) {
     await open();
-    fetchMock.mockReset().mockResolvedValue(new Response(JSON.stringify({ ok: true, batch: null }), { headers: { "Content-Type": "application/json" } }));
+    fetchMock.mockReset().mockImplementation(async () =>
+      new Response(JSON.stringify({ batch: null }), { headers: { "Content-Type": "application/json" } }));
     vi.stubGlobal("fetch", fetchMock);
     qc.setQueryData(key, data);
     const { QueryObserver } = await import("@tanstack/react-query");
@@ -263,22 +272,25 @@ describe("a list held as the core's view", () => {
   // Whether the stream's last word read `query` again.
   const readAgain = (query: unknown[]) => {
     const it = qc.getQueryCache().find({ queryKey: query, exact: true })!;
-    return vi.mocked(qc.invalidateQueries).mock.calls.some(([f]) => (f!.queryKey as string[])[0] === "messages" && f!.predicate!(it));
+    return vi.mocked(qc.invalidateQueries).mock.calls.some(([f]) =>
+      (f!.queryKey as string[])[0] === "messages" && (f!.predicate?.(it) ?? true));
   };
   const askedOf = () => fetchMock.mock.calls.map(([url]) => String(url));
 
   it("hears new mail from its view, which sends only what moved, rather than open the list again", async () => {
     const stop = await onScreen(held());
     await send("new-mail", { account: "a@example.test", folder: "INBOX", count: 1 });
-    expect(askedOf()).toEqual(["/api/view/changed"]);
+    expect(askedOf()).toEqual(["/api/view/hear"]);
     expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({ view: 7 });
     expect(readAgain(key)).toBe(false);
     stop();
   });
-  it("hears a change the server gave back, a resync and summaries landing alike", async () => {
+  it("hears a change that landed, a resync and summaries landing alike", async () => {
     const stop = await onScreen(held());
     for (const topic of ["commands-changed", "resync", "summarized"]) await send(topic);
-    expect(askedOf()).toEqual(["/api/view/changed", "/api/view/changed", "/api/view/changed"]);
+    await send("commands-changed", { given_back: { op: "flag", why: "refused" } });
+    expect(askedOf()).toEqual(Array.from({ length: 4 }, () => "/api/view/hear"));
+    expect(readAgain(key)).toBe(false);
     stop();
   });
   it("opens again while its folder is still being read, so it says how that went", async () => {

@@ -1,463 +1,529 @@
+import { act } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { get, post } from "../../lib/api/client";
-import { LIMITS } from "../../lib/api/limits.gen";
-import { copyOf, type Copy } from "../../lib/copy";
-import { toast } from "../../lib/toast";
-import { armDwell, bulk, clearMarks, dismissFollowup, fileRow, filing, marked, markedRow, markOpenedRead, moveMarked, moveRow, mute, readOnly, replyLater, replyLaterDone, seenRow, snooze, starRow, toggleMark, undo, unmute, unsnooze } from "./actions";
+import { ApiError, post } from "../../lib/api/client";
+import type { Command, CommandDone, RowName } from "../../lib/contract";
+import { alone, conversationOf, type Copy } from "../../lib/copy";
+import { OFFERS_MS, toast } from "../../lib/toast";
+import {
+  armDwell, bulk, clearMarks, dismissFollowup, fileRow, givenBack, marked, markedRow, markOpenedRead, moveMarked,
+  moveRow, mute, readOnly, replyLater, replyLaterDone, setSeen, snooze, star, toggleMark, undo, unmute, unsnooze,
+} from "./actions";
+import { cleanup, renderHook } from "../../lib/testing/renderHook";
+import { asShown, moment, useGoing } from "./ahead";
+import type { Held } from "./listView";
+import { offerUndo, takeOffer, undoFloat } from "./offers";
 import type { Row } from "./rows";
 
-vi.mock("../../lib/api/client", () => ({ get: vi.fn(), post: vi.fn(), refusalOf: vi.fn() }));
-vi.mock("../../lib/toast", () => ({ toast: vi.fn(), OFFERS_MS: 8000, createFloat: () => ({ show: vi.fn(), clear: vi.fn() }) }));
+vi.mock("../../lib/api/client", async (real) => ({ ...(await real<typeof import("../../lib/api/client")>()), post: vi.fn() }));
+vi.mock("../../lib/toast", async (real) => ({ ...(await real<typeof import("../../lib/toast")>()), toast: vi.fn() }));
 
-const aPageLoad = async () => {
-  vi.resetModules();
-  return (await import("./actions")).undoGroup;
-};
+const A = "ada@example.test";
+const qc = { setQueryData: vi.fn(), invalidateQueries: vi.fn(), removeQueries: vi.fn(), isFetching: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
+const one: Copy = { key: 7, folder: "INBOX", uid: 70 };
+const conversation = conversationOf(one, A, "t1");
+const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i + 1}:${1000 + i}:INBOX`, key: i + 1, folder: "INBOX", uid: 1000 + i, account: A, threadId: `t${i + 1}`, seen: false, flagged: false })) as unknown as Row[];
+const conversationsOf = (r: Row): RowName => conversationOf(r, r.account, r.threadId);
+// The row of `one`, and what the page shows of a list of `rows` read as this is called, whatever is asked of them after.
+const itself = { id: "7:70:INBOX", ...one, account: A, seen: false, flagged: false } as unknown as Row;
+function listed(...rows: Row[]) {
+  const read = moment();
+  return () => asShown({ rows, read } as Held).rows;
+}
 
-it("gives each undo group an id of its own across page loads, since the undo stack outlives a page", async () => {
-  const first = await aPageLoad(), second = await aPageLoad();
-  const ids = [first(), first(), second(), second()];
-  expect(new Set(ids).size).toBe(4);
-  for (const id of ids) expect(id).toMatch(/^ug-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+// What a command came to: all of what it was about, one message unless `over` says more.
+const done = (over: Partial<CommandDone> = {}): CommandDone => ({ count: 1, failed: 0, rows_failed: 0, partial: false, filed: [], undo_group: "command:1", waiting_for_full_run: 0, ...over });
+// The commands sent, each to the one route that takes them.
+const asked = () => vi.mocked(post).mock.calls.map(([path, body]) => {
+  expect(path).toBe("/api/command");
+  return body as Command;
+});
+// The next command sent stays in flight until what this gives is called with its answer, or its refusal.
+function inFlight() {
+  let answer: (v: CommandDone) => void = () => undefined, no: (e: Error) => void = () => undefined;
+  vi.mocked(post).mockImplementationOnce(() => new Promise((settle, fail) => { [answer, no] = [settle, fail]; }));
+  return (v: CommandDone | Error = done()) => (v instanceof Error ? no(v) : answer(v));
+}
+// What was read again.
+const reads = () => vi.mocked(qc.invalidateQueries).mock.calls.map(([filters]) => filters!.queryKey![0]);
+
+beforeEach(() => {
+  vi.mocked(post).mockReset().mockResolvedValue(done());
+  vi.mocked(toast).mockReset();
+  for (const called of [qc.setQueryData, qc.invalidateQueries, qc.removeQueries]) vi.mocked(called).mockReset();
+  vi.mocked(qc.isFetching).mockReset().mockReturnValue(0);
+  takeOffer();
+  clearMarks();
+  readOnly.set(false);
+  vi.stubGlobal("location", { pathname: "/", search: "" });
+});
+afterEach(async () => {
+  await cleanup();
+  vi.unstubAllGlobals();
 });
 
-describe("snoozing marked rows", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
-  const marked = (n: number): Copy[] => Array.from({ length: n }, (_, i) => ({ key: i + 1, folder: "INBOX", uid: 1000 + i }));
-  const sent = () => vi.mocked(post).mock.calls.map(([path, body]) => ({ path, ...(body as { copies: Copy[]; preset: string; undo_group: string }) }));
-  const snoozing = (copies: Copy[]) => snooze(qc, { copies }, { preset: "tomorrow" }, copies.map((c) => `${c.key}:${c.uid}:${c.folder}`), null);
-
-  beforeEach(() => {
-    vi.mocked(post).mockReset().mockResolvedValue({ ok: true, count: 1, until: 1 });
-    vi.mocked(toast).mockReset();
-    vi.stubGlobal("location", { pathname: "/", search: "" });
-  });
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("sends 1,200 as three requests of at most the server's limit, under one undo group", async () => {
-    const copies = marked(1200);
-    await snoozing(copies);
-    const asks = sent();
-    expect(LIMITS.snooze_copies).toBe(500);
-    expect(asks.map((a) => [a.path, a.copies.length, a.preset])).toEqual([
-      ["/api/command/snooze", 500, "tomorrow"], ["/api/command/snooze", 500, "tomorrow"], ["/api/command/snooze", 200, "tomorrow"]]);
-    expect(asks.flatMap((a) => a.copies)).toEqual(copies);
-    expect(new Set(asks.map((a) => a.undo_group)).size).toBe(1);
-    expect(asks[0]!.undo_group).toMatch(/^ug-/);
-    expect(toast).toHaveBeenCalledWith("Snoozed");
+describe("the command each verb sends", () => {
+  it("names the row it is about: a message by its copy, a conversation with the copy at hand", async () => {
+    await fileRow(qc, "archive", alone(one), null);
+    await fileRow(qc, "trash", conversation, null);
+    await moveRow(qc, "Clients/Acme", "Acme", conversation, null);
+    await mute(qc, conversation, ["7:70:INBOX"], null);
+    await unmute(qc, alone(one), ["7:70:INBOX"], null);
+    await dismissFollowup(qc, conversation, ["7:70:INBOX"], null);
+    expect(asked()).toEqual([
+      { command: "file", verb: "archive", rows: [alone(one)] },
+      { command: "file", verb: "trash", rows: [conversation] },
+      { command: "move", to: "Clients/Acme", rows: [conversation] },
+      { command: "mute", rows: [conversation] },
+      { command: "unmute", rows: [alone(one)] },
+      { command: "dismiss_follow_up", rows: [conversation] }]);
   });
 
-  it("sends as many as one request may name as one request", async () => {
-    await snoozing(marked(LIMITS.snooze_copies));
-    expect(sent().map((a) => a.copies.length)).toEqual([LIMITS.snooze_copies]);
+  it("says when a snooze wakes, and which way a mark or Reply later goes", async () => {
+    await snooze(qc, [alone(one)], { preset: "tomorrow" }, ["7:70:INBOX"], null);
+    await snooze(qc, [conversation], { until: "2026-11-03T08:00:00" }, ["7:70:INBOX"], null);
+    await unsnooze(qc, [alone(one)], ["7:70:INBOX"], null);
+    await replyLater(qc, alone(one), null);
+    await replyLaterDone(qc, conversation, ["7:70:INBOX"], null);
+    await star(qc, conversation, false);
+    await setSeen(qc, alone(one), true, false);
+    expect(asked()).toEqual([
+      { command: "snooze", rows: [alone(one)], when: { preset: "tomorrow" } },
+      { command: "snooze", rows: [conversation], when: { until: "2026-11-03T08:00:00" } },
+      { command: "unsnooze", rows: [alone(one)] },
+      { command: "reply_later", on: true, rows: [alone(one)] },
+      { command: "reply_later", on: false, rows: [conversation] },
+      { command: "flag", flag: "flagged", on: false, rows: [conversation] },
+      { command: "flag", flag: "seen", on: true, rows: [alone(one)] }]);
   });
 
-  it("says how many failed when a request fails, and still sends the rest", async () => {
-    vi.mocked(post).mockResolvedValueOnce({ ok: true, count: 500, until: 1 }).mockRejectedValueOnce(new Error("HTTP 502"));
-    await snoozing(marked(1200));
-    expect(sent()).toHaveLength(3);
-    expect(toast).toHaveBeenCalledWith("Snoozed 700, 500 failed");
-  });
-
-  it("says why when none went, as one request would", async () => {
-    vi.mocked(post).mockRejectedValue(new Error("bad snooze time"));
-    await snoozing(marked(1200));
-    expect(sent()).toHaveLength(3);
-    expect(toast).toHaveBeenCalledWith("Couldn’t snooze: bad snooze time");
-  });
-});
-
-describe("the core's commands, as each verb sends one", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
-  const one: Copy = { key: 7, folder: "INBOX", uid: 70 };
-  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i + 1}:${1000 + i}:INBOX`, key: i + 1, folder: "INBOX", uid: 1000 + i, account: "ada@example.test", threadId: null, seen: false, flagged: false })) as unknown as Row[];
-
-  beforeEach(() => {
-    vi.mocked(post).mockReset().mockResolvedValue({ ok: true, count: 1, failed: 0, queued: 0, undoable: true, rows_failed: 0, partial: false, filed: [] });
-    vi.mocked(toast).mockReset();
-    vi.stubGlobal("location", { pathname: "/", search: "" });
-  });
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("files one message, or the conversation its row stands for, as a file command of one row", async () => {
-    await fileRow(qc, "archive", one, false, null);
-    await fileRow(qc, "trash", one, true, null);
-    expect(vi.mocked(post).mock.calls).toEqual([
-      ["/api/command/file", { verb: "archive", rows: [{ ...one, whole: false }] }],
-      ["/api/command/file", { verb: "trash", rows: [{ ...one, whole: true }] }]]);
-    expect(toast).toHaveBeenCalledWith("Archived");
-  });
-
-  it("junks only the message, even from a conversation's row", async () => {
-    await fileRow(qc, "junk", one, true, null);
-    expect(vi.mocked(post).mock.calls).toEqual([["/api/command/file", { verb: "junk", rows: [{ ...one, whole: false }] }]]);
-  });
-
-  it("files marked rows as one file command, and marks each as a flag command", async () => {
-    await bulk(qc, "trash", rows(2), (r) => r.key === 2, null);
-    const [[path, body]] = vi.mocked(post).mock.calls as [[string, { verb: string; rows: unknown[]; undo_group: string }]];
-    expect([path, body.verb, body.rows]).toEqual(["/api/command/file", "trash", [{ ...copyOf(rows(2)[0]!), whole: false }, { ...copyOf(rows(2)[1]!), whole: true }]]);
-    expect(body.undo_group).toMatch(/^ug-/);
-    vi.mocked(post).mockClear();
-    await bulk(qc, "read", rows(1), () => false, null);
-    await bulk(qc, "star", rows(1), () => false, null);
-    expect(vi.mocked(post).mock.calls).toEqual([
-      ["/api/command/flag", { ...copyOf(rows(1)[0]!), flag: "seen", on: true }],
-      ["/api/command/flag", { ...copyOf(rows(1)[0]!), flag: "flagged", on: true }]]);
-  });
-
-  it("snoozes a message as its copy, and a conversation by its account and thread", async () => {
-    await snooze(qc, one, { preset: "tomorrow" }, ["7:70:INBOX"], null);
-    await snooze(qc, { account: "ada@example.test", thread_id: "t1" }, { until: "2026-11-03T08:00:00" }, ["7:70:INBOX"], null);
-    await unsnooze(qc, one, ["7:70:INBOX"], null);
-    expect(vi.mocked(post).mock.calls).toEqual([
-      ["/api/command/snooze", { copies: [one], preset: "tomorrow" }],
-      ["/api/command/snooze", { account: "ada@example.test", thread_id: "t1", until: "2026-11-03T08:00:00" }],
-      ["/api/command/unsnooze", { copies: [one] }]]);
-  });
-
-  it("names the conversation a verb is about by its account and thread, or by the copy open alone", async () => {
-    const whole = { account: "ada@example.test", thread_id: "t1" }, alone = { ...one, thread_id: "t1" };
-    await mute(qc, whole, ["7:70:INBOX"], null);
-    await unmute(qc, alone, ["7:70:INBOX"], null);
-    await replyLater(qc, alone, null);
-    await replyLaterDone(qc, whole, ["7:70:INBOX"], null);
-    await dismissFollowup(qc, whole, ["7:70:INBOX"], null);
-    expect(vi.mocked(post).mock.calls).toEqual([
-      ["/api/command/mute", whole],
-      ["/api/command/unmute", one],
-      ["/api/command/reply_later", { ...one, on: true }],
-      ["/api/command/reply_later", { ...whole, on: false }],
-      ["/api/command/dismiss_follow_up", whole]]);
-  });
-
-  it("mutes each marked conversation once, under one undo group, and undoes the last thing done with no group", async () => {
-    const [a, b] = rows(2);
-    await bulk(qc, "mute", [{ ...a!, account: "ada@example.test", threadId: "t1" }, { ...b!, account: "ada@example.test", threadId: "t1" }], () => true, null);
-    const [[path, body]] = vi.mocked(post).mock.calls as [[string, { undo_group: string }]];
-    expect(vi.mocked(post)).toHaveBeenCalledTimes(1);
-    expect([path, body]).toEqual(["/api/command/mute", { account: "ada@example.test", thread_id: "t1", undo_group: body.undo_group }]);
-    expect(body.undo_group).toMatch(/^ug-/);
-    vi.mocked(post).mockClear();
-    await undo({ ...qc, removeQueries: vi.fn() } as unknown as QueryClient);
-    expect(vi.mocked(post).mock.calls).toEqual([["/api/command/undo", {}]]);
+  it("is one for every row marked, however many, each by the name its list gives it", async () => {
+    const many = rows(1200), names = many.map(conversationsOf);
+    await bulk(qc, "trash", many, conversationsOf, null);
+    await bulk(qc, "unread", many, conversationsOf, null);
+    await bulk(qc, "star", many, conversationsOf, null);
+    await bulk(qc, "mute", many, conversationsOf, null);
+    await moveMarked(qc, "Clients", "Clients", many, conversationsOf, null);
+    expect(asked()).toEqual([
+      { command: "file", verb: "trash", rows: names },
+      { command: "flag", flag: "seen", on: false, rows: names },
+      { command: "flag", flag: "flagged", on: true, rows: names },
+      { command: "mute", rows: names },
+      { command: "move", to: "Clients", rows: names }]);
   });
 });
 
-describe("moving to a folder someone picked", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
-  const marked = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i + 1}:${1000 + i}:INBOX`, key: i + 1, folder: "INBOX", uid: 1000 + i, threadId: null })) as unknown as Row[];
-  const sent = () => vi.mocked(post).mock.calls.map(([path, body]) => ({ path, ...(body as { to: string; rows: unknown[]; undo_group: string }) }));
-
-  beforeEach(() => {
-    vi.mocked(post).mockReset().mockResolvedValue({ ok: true, count: 1, undoable: true, rows_failed: 0, partial: false });
-    vi.mocked(toast).mockReset();
-    vi.stubGlobal("location", { pathname: "/", search: "" });
-  });
-  afterEach(() => vi.unstubAllGlobals());
-
-  const one: Copy = { key: 7, folder: "INBOX", uid: 70 };
-
-  it("sends one message with the folder as a move of one row, and says where it went", async () => {
-    await moveRow(qc, "Clients/Acme", "Acme", one, false, null);
-    expect(vi.mocked(post).mock.calls).toEqual([["/api/command/move", { to: "Clients/Acme", rows: [{ ...one, whole: false }] }]]);
-    expect(toast).toHaveBeenCalledWith("Moved to Acme");
+describe("what a verb says once it is done", () => {
+  it("is what it did, and where the mail went where a person picked that, or filed it from a card", async () => {
+    await fileRow(qc, "archive", alone(one), null);
+    expect(toast).toHaveBeenLastCalledWith("Archived");
+    await moveRow(qc, "Clients/Acme", "Acme", alone(one), null);
+    expect(toast).toHaveBeenLastCalledWith("Moved to Acme");
+    await fileRow(qc, "archive", alone(one), null, "card");
+    expect(toast).toHaveBeenLastCalledWith("Archived · in the mailbox's Archive");
+    vi.mocked(post).mockResolvedValueOnce(done({ count: 2, failed: 1, partial: true }));
+    await fileRow(qc, "archive", conversation, null, "card");
+    expect(toast).toHaveBeenLastCalledWith("Archived 2 of 3 — the rest stayed");
   });
 
-  it("sends a conversation as its row, which stands for all of it", async () => {
-    await moveRow(qc, "Clients", "Clients", one, true, null);
-    expect(vi.mocked(post).mock.calls).toEqual([["/api/command/move", { to: "Clients", rows: [{ ...one, whole: true }] }]]);
+  it("counts the rows of a selection: what went, those there was nothing of any more, and whether some of one stayed", async () => {
+    await moveMarked(qc, "Clients", "Clients", rows(3), alone, null);
+    expect(toast).toHaveBeenLastCalledWith("Moved 3 to Clients");
+    vi.mocked(post).mockResolvedValueOnce(done({ count: 700, rows_failed: 500 }));
+    await snooze(qc, rows(1200).map(alone), { preset: "tomorrow" }, [], null);
+    expect(toast).toHaveBeenLastCalledWith("Snoozed 700, 500 failed");
+    vi.mocked(post).mockResolvedValueOnce(done({ count: 4, failed: 1, partial: true }));
+    await bulk(qc, "archive", rows(3), conversationsOf, null);
+    expect(toast).toHaveBeenLastCalledWith("Archived 3 — some messages stayed");
+    vi.mocked(post).mockResolvedValueOnce(done({ count: 2, rows_failed: 1 }));
+    await bulk(qc, "read", rows(3), alone, null);
+    expect(toast).toHaveBeenLastCalledWith("Updated 2, 1 failed");
+    vi.mocked(post).mockResolvedValueOnce(done({ count: 1 })).mockResolvedValueOnce(done({ count: 2, rows_failed: 1 }));
+    await bulk(qc, "mute", rows(2), conversationsOf, null);
+    expect(toast).toHaveBeenLastCalledWith("Muted 1 thread");
+    await bulk(qc, "mute", rows(3), conversationsOf, null);
+    expect(toast).toHaveBeenLastCalledWith("Muted 2 threads, 1 failed");
   });
 
-  it("says why when the server won't", async () => {
-    vi.mocked(post).mockRejectedValueOnce(new Error("no such folder on this account"));
-    await moveRow(qc, "Gone", "Gone", one, false, null);
-    expect(toast).toHaveBeenCalledWith("Couldn’t move: no such folder on this account");
-  });
-
-  it("sends more marked rows than one request may name as more requests, under one undo group", async () => {
-    const rows = marked(LIMITS.bulk_rows + 3);
-    await moveMarked(qc, "Clients", "Clients", rows, () => false, null);
-    const asks = sent();
-    expect(asks.map((a) => [a.path, a.to, a.rows.length])).toEqual([["/api/command/move", "Clients", LIMITS.bulk_rows], ["/api/command/move", "Clients", 3]]);
-    expect(new Set(asks.map((a) => a.undo_group)).size).toBe(1);
-    expect(toast).toHaveBeenCalledWith(`Moved ${rows.length} to Clients`);
-  });
-
-  it("names each row's conversation only where the row stands for one", async () => {
-    const rows = marked(2);
-    await moveMarked(qc, "Clients", "Clients", rows, (r) => r === rows[1], null);
-    expect(sent()[0]!.rows).toEqual([{ ...copyOf(rows[0]!), whole: false }, { ...copyOf(rows[1]!), whole: true }]);
-  });
-
-  it("counts every row of a request that failed, and still sends the rest", async () => {
-    vi.mocked(post).mockRejectedValueOnce(new Error("HTTP 502"));
-    await moveMarked(qc, "Clients", "Clients", marked(LIMITS.bulk_rows + 3), () => false, null);
-    expect(sent()).toHaveLength(2);
-    expect(toast).toHaveBeenCalledWith("Moved 3 to Clients, " + LIMITS.bulk_rows + " failed");
+  it("is why, where the server won't, in its own words where a person can act on them", async () => {
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(404, { detail: "no such folder on this account" }));
+    await moveRow(qc, "Gone", "Gone", alone(one), null);
+    expect(toast).toHaveBeenLastCalledWith("Couldn’t move: no such folder on this account");
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(400, { detail: "bad snooze time" }));
+    await snooze(qc, rows(2).map(alone), { until: "soon" }, [], null);
+    expect(toast).toHaveBeenLastCalledWith("Couldn’t snooze: bad snooze time");
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(502, {}));
+    await fileRow(qc, "trash", alone(one), null);
+    expect(toast).toHaveBeenLastCalledWith("Couldn’t delete");
   });
 });
 
-describe("a conversation row's star and read buttons", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
-  const member = (key: number, seen: boolean, flagged: boolean) => ({ key, folder: "INBOX", uid: 100 + key, seen, flagged });
-  const row = (over: Partial<Row>): Row => ({ id: "1:101:INBOX", key: 1, folder: "INBOX", uid: 101, account: "ada@example.test", threadId: "t1", seen: false, flagged: false, count: 3, ...over }) as Row;
-  const asked = () => vi.mocked(post).mock.calls.map(([path, body]) => [path, (body as Copy).key, (body as { flag: string }).flag, (body as { on: boolean }).on]);
+describe("Undo", () => {
+  const undone = (over: Partial<CommandDone> = {}): CommandDone => ({ count: 1, failed: 0, rows_failed: 0, partial: false, filed: [], undone: "Archived", waiting_for_full_run: 0, ...over });
 
-  beforeEach(() => {
-    vi.mocked(post).mockReset().mockResolvedValue({ ok: true });
-    vi.mocked(get).mockReset().mockResolvedValue({ ok: true, items: [member(1, false, false), member(2, true, true), member(3, false, true)] } as never);
-    vi.mocked(toast).mockReset();
-    vi.mocked(qc.setQueriesData).mockReset();
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("is offered where the server says there is one, in the words of what it takes back", async () => {
+    vi.mocked(post).mockResolvedValueOnce(done({ count: 3 }));
+    await fileRow(qc, "archive", conversation, null);
+    expect(undoFloat.shown.get()).toMatchObject({ words: "Archived 3" });
+    takeOffer();
+    vi.mocked(post).mockResolvedValueOnce({ ...undone(), undone: undefined } as unknown as CommandDone);
+    await fileRow(qc, "archive", alone(one), null);
+    expect(undoFloat.shown.get()).toBeNull();
   });
 
-  it("marks read every member that is unread, as the row reads read only when none is", async () => {
-    await seenRow(qc, row({ seen: false }), true, false);
-    expect(asked()).toEqual([["/api/command/flag", 1, "seen", true], ["/api/command/flag", 3, "seen", true]]);
-    expect(toast).toHaveBeenCalledWith("Marked read");
+  it("takes back what stands offered, though another of a person's apps did something since, and then the last thing done", async () => {
+    vi.mocked(post).mockResolvedValueOnce(done({ undo_group: "command:a" })).mockResolvedValue(undone());
+    await fileRow(qc, "archive", alone(one), null);
+    await undo(qc);
+    expect(asked().at(-1)).toEqual({ command: "undo", group: "command:a" });
+    expect(toast).toHaveBeenLastCalledWith("Archived undone");
+    await undo(qc);                                  // nothing stands offered now
+    expect(asked().at(-1)).toEqual({ command: "undo" });
+    offerUndo("Swept 12 to Trash", "sweep:b");       // a sweep's, or a cleanup's, which are routes of their own
+    vi.advanceTimersByTime(OFFERS_MS);               // the offer is over
+    await undo(qc);
+    expect(asked().at(-1)).toEqual({ command: "undo" });
   });
 
-  it("marks unread only the copy the row names, which is enough for it to read unread", async () => {
-    await seenRow(qc, row({ seen: true }), true, false);
-    expect(get).not.toHaveBeenCalled();
-    expect(asked()).toEqual([["/api/command/flag", 1, "seen", false]]);
+  it("takes back a verb still being answered once it has been, not what was done before it", async () => {
+    offerUndo("Archived", "command:a");
+    const answer = inFlight(), filing = fileRow(qc, "trash", alone(one), null);
+    expect(undoFloat.shown.get()).toBeNull();       // from the click on, that is offered no more
+    const undoing = undo(qc);
+    await Promise.resolve();
+    expect(asked()).toHaveLength(1);
+    answer(done({ undo_group: "command:b" }));
+    await Promise.all([filing, undoing]);
+    expect(asked().at(-1)).toEqual({ command: "undo", group: "command:b" });
+    expect(undoFloat.shown.get()).toBeNull();
+    await fileRow(qc, "archive", alone(one), null);
+    expect(undoFloat.shown.get()).toMatchObject({ words: "Archived" });
   });
 
-  it("unstars every member that is starred, as the row reads starred while any is", async () => {
-    await starRow(qc, row({ flagged: true }), true);
-    expect(asked()).toEqual([["/api/command/flag", 2, "flagged", false], ["/api/command/flag", 3, "flagged", false]]);
-    expect(toast).toHaveBeenCalledWith("Unstarred");
+  it("takes back the last of the verbs in flight, whichever is answered first", async () => {
+    for (const order of [[0, 1], [1, 0]] as const) {
+      const answers = [inFlight(), inFlight()];
+      const filing = [fileRow(qc, "archive", alone(one), null), fileRow(qc, "trash", alone(one), null)], undoing = undo(qc);
+      for (const i of order) {
+        expect(undoFloat.shown.get()).toBeNull();
+        answers[i]!(done({ undo_group: `command:${i}` }));
+        await filing[i];
+      }
+      await undoing;
+      expect(asked().at(-1), String(order)).toEqual({ command: "undo", group: "command:1" });
+    }
   });
 
-  it("stars only the copy the row names", async () => {
-    await starRow(qc, row({ flagged: false }), true);
-    expect(get).not.toHaveBeenCalled();
-    expect(asked()).toEqual([["/api/command/flag", 1, "flagged", true]]);
+  it("takes nothing back where the verb it was pressed for came to nothing, and what was done before stays offered", async () => {
+    offerUndo("Archived", "command:a");
+    const answer = inFlight(), filing = fileRow(qc, "trash", alone(one), null), undoing = undo(qc);
+    answer(new ApiError(502, {}));
+    await Promise.all([filing, undoing]);
+    expect(asked()).toHaveLength(1);
+    expect(toast).toHaveBeenLastCalledWith("Couldn’t delete");
+    expect(undoFloat.shown.get()).toMatchObject({ words: "Archived" });
   });
 
-  it("asks the server for no members of a row that is one message", async () => {
-    await seenRow(qc, row({ seen: false }), false, false);
-    expect(get).not.toHaveBeenCalled();
-    expect(asked()).toEqual([["/api/command/flag", 1, "seen", true]]);
+  it("offers what one of two verbs did where the other came to nothing", async () => {
+    for (const [first, second, words] of [[done({ undo_group: "command:a" }), new ApiError(502, {}), "Archived"], [new ApiError(502, {}), done(), "Trashed"]] as const) {
+      const answers = [inFlight(), inFlight()];
+      const filing = [fileRow(qc, "archive", alone(one), null), fileRow(qc, "trash", alone(one), null)];
+      answers[0]!(first);
+      answers[1]!(second);
+      await Promise.all(filing);
+      expect(undoFloat.shown.get()).toMatchObject({ words });
+      takeOffer();
+    }
   });
 
-  it("puts the row back and says so when the server says no", async () => {
-    vi.mocked(post).mockRejectedValue(new Error("HTTP 500"));
-    await seenRow(qc, row({ seen: false }), true, false);
-    expect(vi.mocked(qc.setQueriesData)).toHaveBeenCalledTimes(2);
-    expect(toast).toHaveBeenCalledWith("Couldn’t update");
+  it("isn't offered again of what was taken back, or ran out, by a verb with no Undo of its own", async () => {
+    const answer = inFlight(), saving = replyLater(qc, alone(one), null);
+    offerUndo("Archived", "command:a");
+    vi.mocked(post).mockResolvedValue(undone());
+    await undo(qc);
+    answer(new ApiError(502, {}));
+    await saving;
+    expect(undoFloat.shown.get()).toBeNull();
+    offerUndo("Archived", "command:b");
+    vi.advanceTimersByTime(OFFERS_MS);
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(502, {}));
+    await replyLater(qc, alone(one), null);
+    expect(undoFloat.shown.get()).toMatchObject({ over: true });
+  });
+
+  it("offers again what stays to be tried again, so z asks for that and not what was done before it", async () => {
+    offerUndo("Archived 3", "command:a");
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(502, { detail: "couldn’t undo" }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(undone({ failed: 2 }))
+      .mockRejectedValueOnce(new ApiError(404, { empty: true }));
+    for (let i = 0; i < 3; i++) {
+      await undo(qc);
+      expect(undoFloat.shown.get()).toMatchObject({ words: "Archived 3" });
+    }
+    await undo(qc);
+    expect(undoFloat.shown.get()).toBeNull();
+    expect(asked()).toEqual(Array.from({ length: 4 }, () => ({ command: "undo", group: "command:a" })));
+  });
+
+  it("doesn't put what it failed to take back in place of what was done since", async () => {
+    offerUndo("Archived", "command:a");
+    let no: (e: Error) => void = () => undefined;
+    vi.mocked(post).mockImplementationOnce(() => new Promise((_, fail) => { no = fail; }))
+      .mockResolvedValueOnce(done({ undo_group: "command:b" })).mockResolvedValue(undone());
+    const undoing = undo(qc);
+    await fileRow(qc, "trash", alone(one), null);
+    no(new ApiError(502, { detail: "couldn’t undo" }));
+    await undoing;
+    expect(undoFloat.shown.get()).toMatchObject({ words: "Trashed" });
+    await undo(qc);
+    expect(asked().at(-1)).toEqual({ command: "undo", group: "command:b" });
+  });
+  it("is offered again of what was done before a verb that came to nothing", async () => {
+    offerUndo("Archived 3", "command:a");
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(503, { detail: "the server is away" }));
+    await fileRow(qc, "trash", alone(one), null);
+    expect(undoFloat.shown.get()).toMatchObject({ words: "Archived 3" });
+    await undo(qc);
+    expect(asked().at(-1)).toEqual({ command: "undo", group: "command:a" });
+  });
+  it("says what of a group didn't go back, and that what read only kept waits for it to be off, not to press z again", async () => {
+    vi.mocked(post).mockResolvedValueOnce(undone({ failed: 2, waiting_for_full_run: 2 }));
+    await undo(qc);
+    expect(toast).toHaveBeenLastCalledWith("2 couldn’t be restored while read only is on — undo again once it’s off");
+    vi.mocked(post).mockResolvedValueOnce(undone({ failed: 3, waiting_for_full_run: 1 }));
+    await undo(qc);
+    expect(toast).toHaveBeenLastCalledWith("3 couldn’t be restored — 1 of them wait until read only is off");
+    vi.mocked(post).mockResolvedValueOnce(undone({ failed: 2 }));
+    await undo(qc);
+    expect(toast).toHaveBeenLastCalledWith("2 couldn’t be restored — press z to try again");
+  });
+
+  it("says there is nothing to undo, or why what there was couldn't be", async () => {
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(404, { empty: true }));
+    await undo(qc);
+    expect(toast).toHaveBeenLastCalledWith("Nothing to undo");
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(502, { detail: "couldn’t undo" }));
+    await undo(qc);
+    expect(toast).toHaveBeenLastCalledWith("Couldn’t undo");
+    expect(qc.removeQueries).not.toHaveBeenCalled();
+  });
+});
+
+describe("a mark on a row", () => {
+  it("shows at once, before the server has it, until its list has been read since, which says how it stands", async () => {
+    const shown = listed(itself), answer = inFlight();
+    const starring = star(qc, conversation, true);
+    expect(shown()).toEqual([{ ...itself, flagged: true }]);
+    expect(toast).not.toHaveBeenCalled();
+    const meanwhile = listed(itself);            // read before the answer, it says how the row stood
+    answer();
+    await starring;
+    expect(toast).toHaveBeenLastCalledWith("Starred");
+    expect(shown()).toEqual([{ ...itself, flagged: true }]);
+    expect(meanwhile()).toEqual([{ ...itself, flagged: true }]);
+    expect(listed(itself)()).toEqual([itself]);
+    expect(reads()).toEqual(["messages", "folders"]);
+  });
+
+  it("goes, and is said to have, when the server says no", async () => {
+    const shown = listed(itself);
+    vi.mocked(post).mockRejectedValue(new ApiError(500, {}));
+    await setSeen(qc, alone(one), true, false);
+    expect(toast).toHaveBeenLastCalledWith("Couldn’t update");
+    await star(qc, alone(one), true);
+    expect(toast).toHaveBeenLastCalledWith("Couldn’t star");
+    await bulk(qc, "read", [itself], alone, null);
+    expect(toast).toHaveBeenLastCalledWith("Couldn’t update");
+    expect(shown()).toEqual([itself]);
   });
 });
 
 describe("a marked row filed on its own", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
-  const filed = { id: "7:70:INBOX", key: 7, folder: "INBOX", uid: 70 } as unknown as Row;
+  const filed = { id: "7:70:INBOX", ...one } as unknown as Row;
   const other = { id: "8:80:INBOX", key: 8, folder: "INBOX", uid: 80 } as unknown as Row;
 
-  beforeEach(() => {
-    clearMarks();
-    vi.mocked(post).mockReset();
-    vi.stubGlobal("location", { pathname: "/", search: "" });
-  });
-  afterEach(() => vi.unstubAllGlobals());
-
   it("is no longer marked once it has gone, and the rest stay marked", async () => {
-    vi.mocked(post).mockResolvedValue({ ok: true, undoable: true });
     toggleMark(filed.id, filed);
     toggleMark(other.id, other);
-    await fileRow(qc, "archive", filed, false, null);
+    await fileRow(qc, "archive", alone(filed), null);
     expect([...marked.get()]).toEqual([other.id]);
     expect(markedRow(filed.id)).toBeUndefined();
     expect(markedRow(other.id)).toBe(other);
   });
   it("stays marked when it didn't go", async () => {
-    vi.mocked(post).mockRejectedValue(new Error("HTTP 502"));
+    vi.mocked(post).mockRejectedValue(new ApiError(502, {}));
     toggleMark(filed.id, filed);
-    await fileRow(qc, "archive", filed, false, null);
+    await fileRow(qc, "archive", alone(filed), null);
     expect([...marked.get()]).toEqual([filed.id]);
     expect(markedRow(filed.id)).toBe(filed);
   });
 });
 
-describe("the lists once an action went only in part", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
-  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i + 1}:${1000 + i}:INBOX`, key: i + 1, folder: "INBOX", uid: 1000 + i, account: "ada@example.test", threadId: `t${i + 1}`, seen: false, flagged: false })) as unknown as Row[];
-  const refused = () => Object.assign(new Error("MailMind is running read-only"), { status: 409, readOnly: true });
-  // The lists opened again, whole, rather than each held list's view hearing what the server moved.
-  const afresh = () => vi.mocked(qc.invalidateQueries).mock.calls.filter(([filters]) => JSON.stringify(filters) === JSON.stringify({ queryKey: ["messages"] }));
-  const filed = { ok: true as const, count: 1, undoable: true, rows_failed: 0, partial: false };
-
-  beforeEach(() => {
-    vi.mocked(post).mockReset().mockResolvedValue(filed);
-    vi.mocked(qc.invalidateQueries).mockReset();
-    vi.mocked(toast).mockReset();
-    vi.stubGlobal("location", { pathname: "/", search: "" });
-  });
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("are heard from their views where every row went", async () => {
-    await moveMarked(qc, "Clients", "Clients", rows(3), () => false, null);
-    await bulk(qc, "read", rows(3), () => false, null);
-    expect(afresh()).toEqual([]);
+describe("the rows a verb takes off", () => {
+  it("are gone at once, and what stayed is there again as its list is read after the answer", async () => {
+    const [first, second, third] = rows(3) as [Row, Row, Row], shown = listed(first, second, third), answer = inFlight();
+    const going = await renderHook(useGoing);
+    let moving = Promise.resolve();
+    await act(async () => { moving = moveMarked(qc, "Clients", "Clients", [first, second], alone, null); });
+    expect(shown()).toEqual([third]);
+    expect([...going.result]).toEqual([first.id, second.id]);       // the brief leaves them out too
+    await act(async () => {
+      answer(done({ count: 1, rows_failed: 1 }));
+      await moving;
+    });
+    expect(shown()).toEqual([third]);
+    expect(going.result.size).toBe(0);
+    expect(listed(second, third)()).toEqual([second, third]);
   });
 
-  it("open again where a request of marked rows failed, so the rows it left come back", async () => {
-    vi.mocked(post).mockRejectedValueOnce(new Error("HTTP 502"));
-    await moveMarked(qc, "Clients", "Clients", rows(LIMITS.bulk_rows + 3), () => false, null);
-    expect(afresh()).toHaveLength(1);
+  it("are none of those a list goes on holding, as a search does what is muted", async () => {
+    const [first, second] = rows(2) as [Row, Row], shown = listed(first, second), answer = inFlight();
+    const muting = bulk(qc, "mute", [first, second], alone, null, true);
+    expect(shown()).toEqual([first, second]);
+    answer(done({ count: 2 }));
+    await muting;
+    expect(shown()).toEqual([first, second]);
+  });
+  it("are every copy the server took, a conversation's others among them", async () => {
+    const other = { ...itself, id: "8:80:INBOX", key: 8, uid: 80 } as Row, shown = listed(itself, other);
+    vi.mocked(post).mockResolvedValueOnce(done({ count: 2, filed: [one, { key: 8, folder: "INBOX", uid: 80 }] }));
+    await fileRow(qc, "archive", conversation, null);
+    expect(shown()).toEqual([]);
   });
 
-  it("open again where the server says some of a filing's messages stayed", async () => {
-    vi.mocked(post).mockResolvedValueOnce({ ...filed, partial: true }).mockResolvedValueOnce({ ok: true, count: 1, failed: 2 });
-    await bulk(qc, "archive", rows(2), () => true, null);
-    await fileRow(qc, "archive", rows(1)[0]!, true, null);
-    expect(afresh()).toHaveLength(2);
+  it("have the lists read again as each verb is answered, whatever else is in flight: an Undo may wait long on its server", async () => {
+    const answer = inFlight(), undoing = undo(qc);
+    await fileRow(qc, "archive", alone(one), null);
+    expect(reads()).toEqual(["messages", "folders"]);
+    await star(qc, conversation, true);
+    expect(reads()).toEqual(["messages", "folders", "messages", "folders"]);
+    answer();
+    await undoing;
   });
 
-  it("open again where read only refused marked rows marked read, or one of them failed, so they show as they are", async () => {
-    vi.mocked(post).mockRejectedValueOnce(refused());
-    await bulk(qc, "read", rows(3), () => false, null);
-    expect(afresh()).toHaveLength(1);
-    vi.mocked(post).mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("HTTP 502"));
-    await bulk(qc, "star", rows(2), () => false, null);
-    expect(afresh()).toHaveLength(2);
+  it("stay off the brief though its digest was being read as they were filed: it is read again", async () => {
+    await fileRow(qc, "archive", alone(one), null, "card");
+    expect(reads()).not.toContain("digest");
+    vi.mocked(qc.isFetching).mockReturnValue(1);
+    await fileRow(qc, "archive", alone(one), null, "card");
+    expect(reads()).toContain("digest");
+  });
+});
+
+describe("a change its server refuses after its answer", () => {
+  const REFUSED = "Couldn’t archive — the server refused it";
+  const said = () => vi.mocked(toast).mock.calls.map(([words]) => words);
+
+  it("is said at once with nothing in flight", () => {
+    givenBack(REFUSED);
+    expect(said()).toEqual([REFUSED]);
   });
 
-  it("open again where a conversation of those marked wasn't muted, and are heard again once one goes whole", async () => {
-    vi.mocked(post).mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("HTTP 502"));
-    await bulk(qc, "mute", rows(2), () => true, null);
-    expect(afresh()).toHaveLength(1);
-    await bulk(qc, "mute", rows(2), () => true, null);
-    expect(afresh()).toHaveLength(1);
+  it.each([
+    ["a filing", "Archived", () => fileRow(qc, "archive", alone(one), null)],
+    ["a star", "Starred", () => star(qc, alone(one), true)],
+    ["marks on many rows", "Updated 3", () => bulk(qc, "read", rows(3), alone, null)],
+    ["an Undo", "Action undone", () => undo(qc)],
+  ])("waits for the answer of %s in flight, which it may be of, and is said last", async (_, words, ask) => {
+    const answer = inFlight(), asking = ask();
+    givenBack(REFUSED);
+    expect(said()).toEqual([]);
+    answer();
+    await asking;
+    expect(said()).toEqual([words, REFUSED]);
+  });
+
+  it("waits for the last answer where several are in flight, and what is done after it is as ever", async () => {
+    const first = inFlight(), filing = fileRow(qc, "archive", alone(one), null);
+    const last = inFlight(), starring = star(qc, conversation, true);
+    givenBack(REFUSED);
+    first();
+    await filing;
+    expect(said()).toEqual(["Archived"]);
+    last();
+    await starring;
+    expect(said()).toEqual(["Archived", "Starred", REFUSED]);
+    await fileRow(qc, "trash", alone(one), null);
+    expect(said().slice(3)).toEqual(["Trashed"]);
   });
 });
 
 describe("a change read only refuses", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), removeQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
   const WORDS = "Read only is on, so nothing was changed.";
-  // The server's 409, as the client throws it: what the page reads is `readOnly`.
-  const refused = () => Object.assign(new Error("MailMind is running read-only"), { status: 409, readOnly: true });
-  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${i + 1}:${1000 + i}:INBOX`, key: i + 1, folder: "INBOX", uid: 1000 + i, account: "ada@example.test", threadId: `t${i + 1}`, seen: false, flagged: false })) as unknown as Row[];
-  const one: Copy = { key: 7, folder: "INBOX", uid: 70 };
 
-  beforeEach(() => {
-    vi.mocked(post).mockReset().mockRejectedValue(refused());
-    vi.mocked(get).mockReset();
-    vi.mocked(toast).mockReset();
-    vi.mocked(qc.setQueriesData).mockReset();
-    vi.stubGlobal("location", { pathname: "/", search: "" });
-  });
-  afterEach(() => vi.unstubAllGlobals());
+  beforeEach(() => void vi.mocked(post).mockRejectedValue(new ApiError(409, { detail: "MailMind is running read-only", read_only: true })));
 
-  it("says so in its own words when filing is refused, and the row comes back", async () => {
-    await fileRow(qc, "archive", one, false, null);
-    expect(toast).toHaveBeenCalledWith(WORDS);
-    expect(filing.get().size).toBe(0);
-  });
-
-  it("says so for a move, not the server's words", async () => {
-    await moveRow(qc, "Clients", "Clients", one, false, null);
-    expect(toast).toHaveBeenCalledWith(WORDS);
-    expect(toast).not.toHaveBeenCalledWith(expect.stringContaining("Couldn’t move"));
-  });
-
-  it("asks once for marked rows, since it refuses every request alike, and says so rather than counting them failed", async () => {
-    await moveMarked(qc, "Clients", "Clients", rows(LIMITS.bulk_rows + 3), () => false, null);
-    expect(vi.mocked(post).mock.calls).toHaveLength(1);
-    expect(toast).toHaveBeenCalledWith(WORDS);
-    await bulk(qc, "archive", rows(3), () => false, null);
-    expect(toast).toHaveBeenLastCalledWith(WORDS);
+  it("says so in the page's words, whatever was asked, and the rows come back", async () => {
+    const all = [itself, ...rows(3)], shown = listed(...all);
+    const tries = [
+      () => fileRow(qc, "archive", alone(one), null),
+      () => moveRow(qc, "Clients", "Clients", alone(one), null),
+      () => snooze(qc, [alone(one)], { preset: "tomorrow" }, ["7:70:INBOX"], null),
+      () => moveMarked(qc, "Clients", "Clients", rows(3), alone, null),
+      () => bulk(qc, "archive", rows(3), alone, null),
+      () => bulk(qc, "star", rows(3), alone, null),
+      () => bulk(qc, "mute", rows(2), conversationsOf, null),
+      () => star(qc, alone(one), true),
+      () => setSeen(qc, alone(one), true, false),
+      () => undo(qc),
+    ];
+    for (const attempt of tries) {
+      vi.mocked(toast).mockReset();
+      await attempt();
+      expect(vi.mocked(toast).mock.calls).toEqual([[WORDS]]);
+      expect(shown()).toEqual(all);
+    }
   });
 
-  it("stops at the first star or read mark of marked rows, and says so", async () => {
-    await bulk(qc, "star", rows(3), () => false, null);
-    expect(vi.mocked(post).mock.calls).toHaveLength(1);
-    expect(toast).toHaveBeenCalledWith(WORDS);
-    expect(toast).not.toHaveBeenCalledWith(expect.stringMatching(/^Updated/));
-  });
-
-  it("says so for muting marked conversations", async () => {
-    await bulk(qc, "mute", rows(2), () => true, null);
-    expect(vi.mocked(post).mock.calls).toHaveLength(1);
-    expect(toast).toHaveBeenCalledWith(WORDS);
-  });
-
-  it("puts a row's mark back and says so", async () => {
-    await seenRow(qc, { ...rows(1)[0]!, seen: false }, false, false);
-    expect(vi.mocked(qc.setQueriesData)).toHaveBeenCalledTimes(2);
-    expect(toast).toHaveBeenCalledWith(WORDS);
-    await starRow(qc, rows(1)[0]!, false);
-    expect(toast).toHaveBeenLastCalledWith(WORDS);
-  });
-
-  it("says so for a snooze", async () => {
-    await snooze(qc, { key: 7, folder: "INBOX", uid: 70 }, { preset: "tomorrow" }, ["7:70:INBOX"], null);
-    expect(toast).toHaveBeenCalledWith(WORDS);
-  });
-
-  it("says so for an Undo that would reach a server, which stays to undo", async () => {
+  it("leaves an Undo that would reach a server on the stack: a conversation read stays as it was", async () => {
     await undo(qc);
-    expect(toast).toHaveBeenCalledWith(WORDS);
     expect(qc.removeQueries).not.toHaveBeenCalled();
-  });
-
-  it("says of a group only partly undone that what read only kept waits for it to be off, not to press z again", async () => {
-    const undone = { ok: true as const, label: "Archived", account: null, folder: null, remaining: 1, reversed: 1 };
-    vi.mocked(post).mockResolvedValueOnce({ ...undone, failed: 2, waiting_for_full_run: 2 });
-    await undo(qc);
-    expect(toast).toHaveBeenLastCalledWith("2 couldn’t be restored while read only is on — undo again once it’s off");
-    vi.mocked(post).mockResolvedValueOnce({ ...undone, failed: 3, waiting_for_full_run: 1 });
-    await undo(qc);
-    expect(toast).toHaveBeenLastCalledWith("3 couldn’t be restored — 1 of them wait until read only is off");
-    vi.mocked(post).mockResolvedValueOnce({ ...undone, failed: 2, waiting_for_full_run: 0 });
-    await undo(qc);
-    expect(toast).toHaveBeenLastCalledWith("2 couldn’t be restored — press z to try again");
   });
 });
 
 describe("opening a message", () => {
-  const qc = { setQueriesData: vi.fn(), setQueryData: vi.fn(), invalidateQueries: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
-  const one: Copy = { key: 7, folder: "INBOX", uid: 70 };
+  const read: Command = { command: "flag", flag: "seen", on: true, rows: [alone(one)] };
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.mocked(post).mockReset().mockResolvedValue({ ok: true });
-    vi.mocked(qc.setQueriesData).mockReset();
-    readOnly.set(false);
-  });
-  afterEach(() => {
-    readOnly.set(false);
-    vi.useRealTimers();
-  });
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
 
   it("marks it read after a moment on it", async () => {
     armDwell(qc, one);
     await vi.advanceTimersByTimeAsync(1200);
-    expect(vi.mocked(post).mock.calls).toEqual([["/api/command/flag", { ...one, flag: "seen", on: true }]]);
+    expect(asked()).toEqual([read]);
+  });
+
+  it("doesn't take back a mark a person put on it meanwhile", async () => {
+    armDwell(qc, one);
+    await setSeen(qc, alone(one), false, true);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(asked()).toEqual([{ ...read, on: false }]);
   });
 
   it("asks no server to mark it read while read only is on, which would refuse it, and leaves its row as it was", async () => {
+    const shown = listed(itself);
     readOnly.set(true);
     armDwell(qc, one);
     await vi.advanceTimersByTimeAsync(5000);
     markOpenedRead(qc, one);              // a conversation's member, opened
     expect(post).not.toHaveBeenCalled();
-    expect(qc.setQueriesData).not.toHaveBeenCalled();
+    expect(shown()).toEqual([itself]);
   });
 
   it("asks no server to mark it read before the digest has said whether read only is on, as after a reload", async () => {
-    vi.resetModules();                    // a page as it loads: nothing has said yet
-    const loaded = await import("./actions");
-    const { post: posted } = await import("../../lib/api/client");
-    vi.mocked(posted).mockResolvedValue({ ok: true });
-    loaded.armDwell(qc, one);
+    const shown = listed(itself);
+    readOnly.set(null);
+    armDwell(qc, one);
     await vi.advanceTimersByTimeAsync(5000);
-    loaded.markOpenedRead(qc, one);
-    expect(posted).not.toHaveBeenCalled();
-    expect(qc.setQueriesData).not.toHaveBeenCalled();
-    loaded.readOnly.set(false);           // the digest says read only is off
-    loaded.markOpenedRead(qc, one);
-    expect(vi.mocked(posted).mock.calls).toEqual([["/api/command/flag", { ...one, flag: "seen", on: true }]]);
+    markOpenedRead(qc, one);
+    expect(post).not.toHaveBeenCalled();
+    expect(shown()).toEqual([itself]);
+    readOnly.set(false);                  // the digest says read only is off
+    markOpenedRead(qc, one);
+    expect(asked()).toEqual([read]);
   });
 });
