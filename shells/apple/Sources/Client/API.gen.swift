@@ -7,20 +7,6 @@ import Foundation
 public enum API {}
 
 extension API {
-    /// A copy of a message, one of many a request names: its key, the folder it is in and its uid there. Without a uid it is
-    /// the only copy of that key in that folder, or none.
-    public struct ACopy: Codable, Hashable, Sendable {
-        public var folder: String
-        public var key: Int
-        public var uid: Int?
-
-        public init(folder: String, key: Int, uid: Int? = nil) {
-            self.folder = folder
-            self.key = key
-            self.uid = uid
-        }
-    }
-
     /// A program that may read mail over MCP: the accounts it may read, whether their Trash is synced for it, whether it may
     /// write drafts in them and mark their messages, when it was added, and when it last asked anything (null when it hasn't in
     /// the last 30 days). Never its token.
@@ -918,16 +904,9 @@ extension API {
 
     public struct BatchCleanupBody: Codable, Hashable, Sendable {
         public var senders: [String]?
-        public var undoGroup: String?
 
-        public init(senders: [String]? = nil, undoGroup: String? = nil) {
+        public init(senders: [String]? = nil) {
             self.senders = senders
-            self.undoGroup = undoGroup
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case senders
-            case undoGroup = "undo_group"
         }
     }
 
@@ -1064,78 +1043,11 @@ extension API {
         }
     }
 
-    public struct BulkFileBody: Codable, Hashable, Sendable {
-        public var mutationId: String?
-        public var rows: [BulkRow]?
-        public var undoGroup: String?
-        public var verb: FilingVerb?
-
-        public init(mutationId: String? = nil, rows: [BulkRow]? = nil, undoGroup: String? = nil, verb: FilingVerb? = nil) {
-            self.mutationId = mutationId
-            self.rows = rows
-            self.undoGroup = undoGroup
-            self.verb = verb
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case mutationId = "mutation_id"
-            case rows
-            case undoGroup = "undo_group"
-            case verb
-        }
-    }
-
-    public struct BulkMoveBody: Codable, Hashable, Sendable {
-        public var mutationId: String?
-        public var rows: [BulkRow]?
-        public var to: String
-        public var undoGroup: String?
-
-        public init(mutationId: String? = nil, rows: [BulkRow]? = nil, to: String, undoGroup: String? = nil) {
-            self.mutationId = mutationId
-            self.rows = rows
-            self.to = to
-            self.undoGroup = undoGroup
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case mutationId = "mutation_id"
-            case rows
-            case to
-            case undoGroup = "undo_group"
-        }
-    }
-
-    public struct BulkRow: Codable, Hashable, Sendable {
-        public var folder: String
-        public var key: Int
-        public var uid: Int?
-        public var whole: Bool?
-
-        public init(folder: String, key: Int, uid: Int? = nil, whole: Bool? = nil) {
-            self.folder = folder
-            self.key = key
-            self.uid = uid
-            self.whole = whole
-        }
-    }
-
     public struct Cancelled: Codable, Hashable, Sendable {
         public var ok: Bool
 
         public init(ok: Bool) {
             self.ok = ok
-        }
-    }
-
-    /// The contract's `retry_change` and `discard_change` commands, by the id the tray names a change by: one that was
-    /// given up on (its `state` is `error`) asked again, and any its server hasn't taken dropped. One still waiting is asked
-    /// again on its own, so a retry of it is not found.
-    public struct ChangeCommand: Codable, Hashable, Sendable {
-        public var id: Int
-
-        public init(id: Int) {
-            self.id = id
         }
     }
 
@@ -1290,14 +1202,12 @@ extension API {
         public var confirmToken: String?
         public var doUnsubscribe: Bool?
         public var fromAddr: String?
-        public var undoGroup: String?
 
-        public init(blockScope: BlockScope? = nil, confirmToken: String? = nil, doUnsubscribe: Bool? = nil, fromAddr: String? = nil, undoGroup: String? = nil) {
+        public init(blockScope: BlockScope? = nil, confirmToken: String? = nil, doUnsubscribe: Bool? = nil, fromAddr: String? = nil) {
             self.blockScope = blockScope
             self.confirmToken = confirmToken
             self.doUnsubscribe = doUnsubscribe
             self.fromAddr = fromAddr
-            self.undoGroup = undoGroup
         }
 
         enum CodingKeys: String, CodingKey {
@@ -1305,7 +1215,6 @@ extension API {
             case confirmToken = "confirm_token"
             case doUnsubscribe = "do_unsubscribe"
             case fromAddr = "from_addr"
-            case undoGroup = "undo_group"
         }
     }
 
@@ -1328,16 +1237,9 @@ extension API {
 
     public struct ConfirmBody: Codable, Hashable, Sendable {
         public var plan: String?
-        public var undoGroup: String?
 
-        public init(plan: String? = nil, undoGroup: String? = nil) {
+        public init(plan: String? = nil) {
             self.plan = plan
-            self.undoGroup = undoGroup
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case plan
-            case undoGroup = "undo_group"
         }
     }
 
@@ -1377,32 +1279,6 @@ extension API {
             case ok
             case recent
             case replied
-        }
-    }
-
-    /// The contract's `unmute` and `dismiss_follow_up` commands: a conversation by its account and thread (`account` and `thread_id`), which goes
-    /// first, or by a copy of one of its messages (`key`, `folder` and `uid`).
-    public struct ConversationCommand: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String?
-        public var key: Int?
-        public var threadId: String?
-        public var uid: Int?
-
-        public init(account: String? = nil, folder: String? = nil, key: Int? = nil, threadId: String? = nil, uid: Int? = nil) {
-            self.account = account
-            self.folder = folder
-            self.key = key
-            self.threadId = threadId
-            self.uid = uid
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case key
-            case threadId = "thread_id"
-            case uid
         }
     }
 
@@ -1915,14 +1791,6 @@ extension API {
             self.ok = ok
             self.shown = shown
             self.total = total
-        }
-    }
-
-    public struct Done: Codable, Hashable, Sendable {
-        public var ok: Bool
-
-        public init(ok: Bool) {
-            self.ok = ok
         }
     }
 
@@ -2528,26 +2396,6 @@ extension API {
         }
     }
 
-    /// The contract's `file` command: the rows a filing verb files as one, one row at least and 500 at most, under one
-    /// undo group. Junk takes each row's own message, never its conversation.
-    public struct FileCommand: Codable, Hashable, Sendable {
-        public var rows: [MarkedRow]
-        public var undoGroup: String?
-        public var verb: FilingVerb
-
-        public init(rows: [MarkedRow], undoGroup: String? = nil, verb: FilingVerb) {
-            self.rows = rows
-            self.undoGroup = undoGroup
-            self.verb = verb
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case rows
-            case undoGroup = "undo_group"
-            case verb
-        }
-    }
-
     /// A file a composer sends, as `attachments::decode` reads one: its name, its type, its bytes in base64 and, for a picture
     /// in the text, the token its mark names it by. What it can't take is refused in its own words; a field it doesn't
     /// read is left out.
@@ -2573,26 +2421,6 @@ extension API {
             case contentType = "content_type"
             case filename
         }
-    }
-
-    public struct Filed: Codable, Hashable, Sendable {
-        public var msg: String
-        public var ok: Bool
-        public var status: String?
-        public var undoable: Bool
-
-        public init(msg: String, ok: Bool, status: String? = nil, undoable: Bool) {
-            self.msg = msg
-            self.ok = ok
-            self.status = status
-            self.undoable = undoable
-        }
-    }
-
-    public enum FilingVerb: String, Codable, Hashable, Sendable, CaseIterable {
-        case archive
-        case trash
-        case junk
     }
 
     public struct FilterChange: Codable, Hashable, Sendable {
@@ -2625,55 +2453,6 @@ extension API {
             self.filters = filters
             self.ok = ok
         }
-    }
-
-    public struct FlagBody: Codable, Hashable, Sendable {
-        public var flag: FlagName?
-        public var folder: String
-        public var key: Int
-        public var mutationId: String?
-        public var on: Bool?
-        public var uid: Int?
-
-        public init(flag: FlagName? = nil, folder: String, key: Int, mutationId: String? = nil, on: Bool? = nil, uid: Int? = nil) {
-            self.flag = flag
-            self.folder = folder
-            self.key = key
-            self.mutationId = mutationId
-            self.on = on
-            self.uid = uid
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case flag
-            case folder
-            case key
-            case mutationId = "mutation_id"
-            case on
-            case uid
-        }
-    }
-
-    /// The contract's `flag` command: a mark on a copy of a message, set (`on`) or taken off.
-    public struct FlagCommand: Codable, Hashable, Sendable {
-        public var flag: FlagName
-        public var folder: String
-        public var key: Int
-        public var on: Bool
-        public var uid: Int
-
-        public init(flag: FlagName, folder: String, key: Int, on: Bool, uid: Int) {
-            self.flag = flag
-            self.folder = folder
-            self.key = key
-            self.on = on
-            self.uid = uid
-        }
-    }
-
-    public enum FlagName: String, Codable, Hashable, Sendable, CaseIterable {
-        case flagged
-        case seen
     }
 
     public struct FolderChanged: Codable, Hashable, Sendable {
@@ -2741,145 +2520,6 @@ extension API {
             case toTrash = "to_trash"
             case trashed
             case type
-        }
-    }
-
-    public struct FolderListing: Codable, Hashable, Sendable {
-        public var account: String?
-        public var catchingUp: Bool?
-        public var folder: String
-        public var grouped: Bool
-        public var hasMore: Bool
-        public var items: [FolderRow]
-        public var offset: Int
-        public var ok: Bool
-        public var syncFailed: Bool?
-        public var syncing: Bool?
-        public var total: Int
-
-        public init(account: String? = nil, catchingUp: Bool? = nil, folder: String, grouped: Bool, hasMore: Bool, items: [FolderRow], offset: Int, ok: Bool, syncFailed: Bool? = nil, syncing: Bool? = nil, total: Int) {
-            self.account = account
-            self.catchingUp = catchingUp
-            self.folder = folder
-            self.grouped = grouped
-            self.hasMore = hasMore
-            self.items = items
-            self.offset = offset
-            self.ok = ok
-            self.syncFailed = syncFailed
-            self.syncing = syncing
-            self.total = total
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case catchingUp = "catching_up"
-            case folder
-            case grouped
-            case hasMore = "has_more"
-            case items
-            case offset
-            case ok
-            case syncFailed = "sync_failed"
-            case syncing
-            case total
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["account", "catching_up", "folder", "grouped", "has_more", "items", "offset", "ok", "sync_failed", "syncing", "total"]
-        static let required: Set<String> = ["account", "folder", "grouped", "has_more", "items", "offset", "ok", "total"]
-    }
-
-    public struct FolderRow: Codable, Hashable, Sendable {
-        public var account: String
-        public var action: String
-        public var bucket: String?
-        public var category: String?
-        public var commitmentWorthy: Bool
-        public var count: Int?
-        public var flagged: Bool
-        public var folder: String
-        public var fromAddr: String?
-        public var fromName: String?
-        public var hasAttach: Bool
-        public var importance: Int?
-        public var isJunk: Bool
-        public var key: Int
-        public var needsYou: Bool
-        public var replyWorthy: Bool
-        public var safeToFile: Bool
-        public var seen: Bool
-        public var sentTo: [Addressee]
-        public var sentToMore: Int
-        public var snippet: String
-        public var subject: String
-        public var summary: String
-        public var threadCount: Int?
-        public var threadId: String?
-        public var ts: Int?
-        public var uid: Int
-        public var when: String
-
-        public init(account: String, action: String, bucket: String? = nil, category: String? = nil, commitmentWorthy: Bool, count: Int? = nil, flagged: Bool, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasAttach: Bool, importance: Int? = nil, isJunk: Bool, key: Int, needsYou: Bool, replyWorthy: Bool, safeToFile: Bool, seen: Bool, sentTo: [Addressee], sentToMore: Int, snippet: String, subject: String, summary: String, threadCount: Int? = nil, threadId: String? = nil, ts: Int? = nil, uid: Int, when: String) {
-            self.account = account
-            self.action = action
-            self.bucket = bucket
-            self.category = category
-            self.commitmentWorthy = commitmentWorthy
-            self.count = count
-            self.flagged = flagged
-            self.folder = folder
-            self.fromAddr = fromAddr
-            self.fromName = fromName
-            self.hasAttach = hasAttach
-            self.importance = importance
-            self.isJunk = isJunk
-            self.key = key
-            self.needsYou = needsYou
-            self.replyWorthy = replyWorthy
-            self.safeToFile = safeToFile
-            self.seen = seen
-            self.sentTo = sentTo
-            self.sentToMore = sentToMore
-            self.snippet = snippet
-            self.subject = subject
-            self.summary = summary
-            self.threadCount = threadCount
-            self.threadId = threadId
-            self.ts = ts
-            self.uid = uid
-            self.when = when
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case action
-            case bucket
-            case category
-            case commitmentWorthy = "commitment_worthy"
-            case count
-            case flagged
-            case folder
-            case fromAddr = "from_addr"
-            case fromName = "from_name"
-            case hasAttach = "has_attach"
-            case importance
-            case isJunk = "is_junk"
-            case key
-            case needsYou = "needs_you"
-            case replyWorthy = "reply_worthy"
-            case safeToFile = "safe_to_file"
-            case seen
-            case sentTo = "sent_to"
-            case sentToMore = "sent_to_more"
-            case snippet
-            case subject
-            case summary
-            case threadCount = "thread_count"
-            case threadId = "thread_id"
-            case ts
-            case uid
-            case when
         }
     }
 
@@ -3076,39 +2716,6 @@ extension API {
         }
     }
 
-    public struct InboxesListing: Codable, Hashable, Sendable {
-        public var folder: String
-        public var grouped: Bool
-        public var hasMore: Bool
-        public var items: [FolderRow]
-        public var offset: Int
-        public var ok: Bool
-        public var syncing: Bool?
-        public var total: Int
-
-        public init(folder: String, grouped: Bool, hasMore: Bool, items: [FolderRow], offset: Int, ok: Bool, syncing: Bool? = nil, total: Int) {
-            self.folder = folder
-            self.grouped = grouped
-            self.hasMore = hasMore
-            self.items = items
-            self.offset = offset
-            self.ok = ok
-            self.syncing = syncing
-            self.total = total
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case folder
-            case grouped
-            case hasMore = "has_more"
-            case items
-            case offset
-            case ok
-            case syncing
-            case total
-        }
-    }
-
     public struct Invite: Codable, Hashable, Sendable {
         public var allDay: Bool
         public var attendees: [Party]
@@ -3244,29 +2851,6 @@ extension API {
         }
     }
 
-    /// The copy open in the reader, which a tab or a search holds where it stands. `account` and `thread` name the conversation
-    /// it is read in, both or neither, where the reader has it open as one: a list of conversations then holds that one's row
-    /// in a tab whichever of its messages the row shows, where that is in the copy's folder.
-    public struct KeptCopy: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String
-        public var key: Int
-        public var thread: String?
-        public var uid: Int
-
-        public init(account: String? = nil, folder: String, key: Int, thread: String? = nil, uid: Int) {
-            self.account = account
-            self.folder = folder
-            self.key = key
-            self.thread = thread
-            self.uid = uid
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["account", "folder", "key", "thread", "uid"]
-        static let required: Set<String> = ["folder", "key", "uid"]
-    }
-
     /// An AI provider's API key, as typed or pasted.
     public struct KeyBody: Codable, Hashable, Sendable {
         public var key: String
@@ -3385,16 +2969,6 @@ extension API {
         }
     }
 
-    public struct ListedCopy: Codable, Hashable, Sendable {
-        public var ok: Bool
-        public var row: FolderRow
-
-        public init(ok: Bool, row: FolderRow) {
-            self.ok = ok
-            self.row = row
-        }
-    }
-
     public struct ListedView: Codable, Hashable, Sendable {
         public var builtin: Bool
         public var dynamic: String?
@@ -3474,42 +3048,6 @@ extension API {
             self.q = q
             self.read = read
             self.star = star
-        }
-    }
-
-    public struct ManyFiled: Codable, Hashable, Sendable {
-        public var count: Int
-        public var failed: Int
-        public var filed: [Copy]
-        public var msg: String
-        public var ok: Bool
-        public var queued: Int
-        public var undoable: Bool
-
-        public init(count: Int, failed: Int, filed: [Copy], msg: String, ok: Bool, queued: Int, undoable: Bool) {
-            self.count = count
-            self.failed = failed
-            self.filed = filed
-            self.msg = msg
-            self.ok = ok
-            self.queued = queued
-            self.undoable = undoable
-        }
-    }
-
-    /// A row a command files: a copy of a message by its key, the folder it is in and its uid there, and whether the
-    /// row stands for its whole conversation in its folder (`whole`).
-    public struct MarkedRow: Codable, Hashable, Sendable {
-        public var folder: String
-        public var key: Int
-        public var uid: Int
-        public var whole: Bool?
-
-        public init(folder: String, key: Int, uid: Int, whole: Bool? = nil) {
-            self.folder = folder
-            self.key = key
-            self.uid = uid
-            self.whole = whole
         }
     }
 
@@ -3634,240 +3172,6 @@ extension API {
         }
     }
 
-    public struct MoveBody: Codable, Hashable, Sendable {
-        public var folder: String
-        public var key: Int
-        public var mutationId: String?
-        public var uid: Int?
-        public var undoGroup: String?
-
-        public init(folder: String, key: Int, mutationId: String? = nil, uid: Int? = nil, undoGroup: String? = nil) {
-            self.folder = folder
-            self.key = key
-            self.mutationId = mutationId
-            self.uid = uid
-            self.undoGroup = undoGroup
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case folder
-            case key
-            case mutationId = "mutation_id"
-            case uid
-            case undoGroup = "undo_group"
-        }
-    }
-
-    /// The contract's `move` command: the rows, all of one account, to a folder of that account's a person picked, as
-    /// `file` files them.
-    public struct MoveCommand: Codable, Hashable, Sendable {
-        public var rows: [MarkedRow]
-        public var to: String
-        public var undoGroup: String?
-
-        public init(rows: [MarkedRow], to: String, undoGroup: String? = nil) {
-            self.rows = rows
-            self.to = to
-            self.undoGroup = undoGroup
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case rows
-            case to
-            case undoGroup = "undo_group"
-        }
-    }
-
-    public struct MoveToBody: Codable, Hashable, Sendable {
-        public var folder: String
-        public var key: Int
-        public var mutationId: String?
-        public var to: String
-        public var uid: Int?
-        public var undoGroup: String?
-
-        public init(folder: String, key: Int, mutationId: String? = nil, to: String, uid: Int? = nil, undoGroup: String? = nil) {
-            self.folder = folder
-            self.key = key
-            self.mutationId = mutationId
-            self.to = to
-            self.uid = uid
-            self.undoGroup = undoGroup
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case folder
-            case key
-            case mutationId = "mutation_id"
-            case to
-            case uid
-            case undoGroup = "undo_group"
-        }
-    }
-
-    public struct MuteBody: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String?
-        public var key: Int?
-        public var threadId: String?
-        public var uid: Int?
-        public var undoGroup: String?
-
-        public init(account: String? = nil, folder: String? = nil, key: Int? = nil, threadId: String? = nil, uid: Int? = nil, undoGroup: String? = nil) {
-            self.account = account
-            self.folder = folder
-            self.key = key
-            self.threadId = threadId
-            self.uid = uid
-            self.undoGroup = undoGroup
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case key
-            case threadId = "thread_id"
-            case uid
-            case undoGroup = "undo_group"
-        }
-    }
-
-    /// The contract's `mute` command: a conversation by its account and thread (`account` and `thread_id`), which goes
-    /// first, or by a copy of one of its messages (`key`, `folder` and `uid`),
-    /// silenced under `undo_group` if one is named.
-    public struct MuteCommand: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String?
-        public var key: Int?
-        public var threadId: String?
-        public var uid: Int?
-        public var undoGroup: String?
-
-        public init(account: String? = nil, folder: String? = nil, key: Int? = nil, threadId: String? = nil, uid: Int? = nil, undoGroup: String? = nil) {
-            self.account = account
-            self.folder = folder
-            self.key = key
-            self.threadId = threadId
-            self.uid = uid
-            self.undoGroup = undoGroup
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case key
-            case threadId = "thread_id"
-            case uid
-            case undoGroup = "undo_group"
-        }
-    }
-
-    public struct MutedListing: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String
-        public var hasMore: Bool
-        public var items: [MutedRow]
-        public var muted: Bool
-        public var offset: Int
-        public var ok: Bool
-        public var total: Int
-
-        public init(account: String? = nil, folder: String, hasMore: Bool, items: [MutedRow], muted: Bool, offset: Int, ok: Bool, total: Int) {
-            self.account = account
-            self.folder = folder
-            self.hasMore = hasMore
-            self.items = items
-            self.muted = muted
-            self.offset = offset
-            self.ok = ok
-            self.total = total
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case hasMore = "has_more"
-            case items
-            case muted
-            case offset
-            case ok
-            case total
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["account", "folder", "has_more", "items", "muted", "offset", "ok", "total"]
-        static let required: Set<String> = ["account", "folder", "has_more", "items", "muted", "offset", "ok", "total"]
-    }
-
-    public struct MutedRow: Codable, Hashable, Sendable {
-        public var account: String
-        public var bucket: String?
-        public var count: Int
-        public var flagged: Bool
-        public var folder: String
-        public var fromAddr: String?
-        public var fromName: String?
-        public var hasAttach: Bool
-        public var isJunk: Bool
-        public var key: Int
-        public var muted: Bool
-        public var seen: Bool
-        public var sentTo: [Addressee]
-        public var sentToMore: Int
-        public var snippet: String
-        public var subject: String
-        public var threadId: String?
-        public var ts: Int?
-        public var uid: Int
-        public var when: String
-
-        public init(account: String, bucket: String? = nil, count: Int, flagged: Bool, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasAttach: Bool, isJunk: Bool, key: Int, muted: Bool, seen: Bool, sentTo: [Addressee], sentToMore: Int, snippet: String, subject: String, threadId: String? = nil, ts: Int? = nil, uid: Int, when: String) {
-            self.account = account
-            self.bucket = bucket
-            self.count = count
-            self.flagged = flagged
-            self.folder = folder
-            self.fromAddr = fromAddr
-            self.fromName = fromName
-            self.hasAttach = hasAttach
-            self.isJunk = isJunk
-            self.key = key
-            self.muted = muted
-            self.seen = seen
-            self.sentTo = sentTo
-            self.sentToMore = sentToMore
-            self.snippet = snippet
-            self.subject = subject
-            self.threadId = threadId
-            self.ts = ts
-            self.uid = uid
-            self.when = when
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case bucket
-            case count
-            case flagged
-            case folder
-            case fromAddr = "from_addr"
-            case fromName = "from_name"
-            case hasAttach = "has_attach"
-            case isJunk = "is_junk"
-            case key
-            case muted
-            case seen
-            case sentTo = "sent_to"
-            case sentToMore = "sent_to_more"
-            case snippet
-            case subject
-            case threadId = "thread_id"
-            case ts
-            case uid
-            case when
-        }
-    }
-
     /// A message by its key, and the copy the page has of it by that key, its folder and its uid there.
     /// A route that acts on the message takes that copy where there is one, else another.
     public struct NamesAMessage: Codable, Hashable, Sendable {
@@ -3882,14 +3186,6 @@ extension API {
         }
     }
 
-    public struct NamesAPending: Codable, Hashable, Sendable {
-        public var id: Int
-
-        public init(id: Int) {
-            self.id = id
-        }
-    }
-
     public struct NamesASend: Codable, Hashable, Sendable {
         public var id: Int
 
@@ -3898,67 +3194,11 @@ extension API {
         }
     }
 
-    /// A thread, by its account and id, or by a message of it (`Threads.target`), its key and the folder of the copy the
-    /// page has.
-    public struct NamesAThread: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String?
-        public var key: Int?
-        public var threadId: String?
-        public var uid: Int?
-
-        public init(account: String? = nil, folder: String? = nil, key: Int? = nil, threadId: String? = nil, uid: Int? = nil) {
-            self.account = account
-            self.folder = folder
-            self.key = key
-            self.threadId = threadId
-            self.uid = uid
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case key
-            case threadId = "thread_id"
-            case uid
-        }
-    }
-
     public struct NamesAnAccount: Codable, Hashable, Sendable {
         public var email: String?
 
         public init(email: String? = nil) {
             self.email = email
-        }
-    }
-
-    /// A whole thread, by its account and id, else the copies named by key and folder (`snooze.named_thread`, `named_pks`):
-    /// `copies`, or the one `key` and `folder` name. More copies than BULK_CAP is the `bad request`, never the first of them: the
-    /// page sends more as more requests, under one undo group.
-    public struct NamesThreadOrMessages: Codable, Hashable, Sendable {
-        public var account: String?
-        public var copies: [ACopy]?
-        public var folder: String?
-        public var key: Int?
-        public var threadId: String?
-        public var uid: Int?
-
-        public init(account: String? = nil, copies: [ACopy]? = nil, folder: String? = nil, key: Int? = nil, threadId: String? = nil, uid: Int? = nil) {
-            self.account = account
-            self.copies = copies
-            self.folder = folder
-            self.key = key
-            self.threadId = threadId
-            self.uid = uid
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case copies
-            case folder
-            case key
-            case threadId = "thread_id"
-            case uid
         }
     }
 
@@ -4055,34 +3295,6 @@ extension API {
         }
     }
 
-    public struct NothingAsked: Codable, Hashable, Sendable {
-        public var hasMore: Bool
-        public var items: [SearchHit]
-        public var ok: Bool
-        public var query: String
-        public var total: Int
-
-        public init(hasMore: Bool, items: [SearchHit], ok: Bool, query: String, total: Int) {
-            self.hasMore = hasMore
-            self.items = items
-            self.ok = ok
-            self.query = query
-            self.total = total
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case hasMore = "has_more"
-            case items
-            case ok
-            case query
-            case total
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["has_more", "items", "ok", "query", "total"]
-        static let required: Set<String> = ["has_more", "items", "ok", "query", "total"]
-    }
-
     public struct NothingToSave: Codable, Hashable, Sendable {
         public var draftId: Int?
         public var empty: Bool
@@ -4145,62 +3357,6 @@ extension API {
             case status
             case title
             case type
-        }
-    }
-
-    public struct OnThread: Codable, Hashable, Sendable {
-        public var ok: Bool
-        public var threadId: String
-
-        public init(ok: Bool, threadId: String) {
-            self.ok = ok
-            self.threadId = threadId
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case ok
-            case threadId = "thread_id"
-        }
-    }
-
-    /// A list to hold as a view, a window at a time: one account's folder (`list` "folder", with `account` and `folder`) or
-    /// every account's Inbox (`list` "inboxes"), as one row a conversation when `grouped`, held to the rows one of the
-    /// Inbox's tabs shows when `only` names one, with the copy open in the reader (`keep`) held where it stands whatever
-    /// it is now; a view that isn't a folder (`list` "snoozed", "muted", "waiting" or "replylater"), over `account` or,
-    /// with none, every account; what a search finds (`list` "search", with `q`, and `scope`, `account`, `thread` and
-    /// `lane` as `/api/search` reads them); or one of the brief's lists (`list` "brief", with `brief`, and a topic's
-    /// `label`); and, if it says, the rows it shows first, `count` of them from `first`, no more than 500.
-    public struct OpenViewBody: Codable, Hashable, Sendable {
-        public var account: String?
-        public var brief: ViewBrief?
-        public var count: Int?
-        public var first: Int?
-        public var folder: String?
-        public var grouped: Bool?
-        public var keep: KeptCopy?
-        public var label: String?
-        public var lane: String?
-        public var list: String
-        public var only: ViewTab?
-        public var q: String?
-        public var scope: SearchScope?
-        public var thread: String?
-
-        public init(account: String? = nil, brief: ViewBrief? = nil, count: Int? = nil, first: Int? = nil, folder: String? = nil, grouped: Bool? = nil, keep: KeptCopy? = nil, label: String? = nil, lane: String? = nil, list: String, only: ViewTab? = nil, q: String? = nil, scope: SearchScope? = nil, thread: String? = nil) {
-            self.account = account
-            self.brief = brief
-            self.count = count
-            self.first = first
-            self.folder = folder
-            self.grouped = grouped
-            self.keep = keep
-            self.label = label
-            self.lane = lane
-            self.list = list
-            self.only = only
-            self.q = q
-            self.scope = scope
-            self.thread = thread
         }
     }
 
@@ -4427,21 +3583,27 @@ extension API {
 
     public struct PlanCarriedOut: Codable, Hashable, Sendable {
         public var count: Int
-        public var failed: Int
+        /// Of the messages the preview froze, how many had gone from where it saw them, or were on their way out: a mark follows one of those to where it goes, and counts it as done.
         public var gone: Int
         public var ok: Bool
-        public var queued: Int
-        public var undoable: Bool
+        /// The group an `undo` names to take it back; null where nothing can.
+        public var undoGroup: String?
         public var verb: PlanVerb
 
-        public init(count: Int, failed: Int, gone: Int, ok: Bool, queued: Int, undoable: Bool, verb: PlanVerb) {
+        public init(count: Int, gone: Int, ok: Bool, undoGroup: String? = nil, verb: PlanVerb) {
             self.count = count
-            self.failed = failed
             self.gone = gone
             self.ok = ok
-            self.queued = queued
-            self.undoable = undoable
+            self.undoGroup = undoGroup
             self.verb = verb
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case count
+            case gone
+            case ok
+            case undoGroup = "undo_group"
+            case verb
         }
     }
 
@@ -5143,24 +4305,6 @@ extension API {
         }
     }
 
-    public struct RepliedLater: Codable, Hashable, Sendable {
-        public var ok: Bool
-        public var on: Bool
-        public var threadId: String
-
-        public init(ok: Bool, on: Bool, threadId: String) {
-            self.ok = ok
-            self.on = on
-            self.threadId = threadId
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case ok
-            case on
-            case threadId = "thread_id"
-        }
-    }
-
     /// A reply already saved to a message, which Reply opens rather than a second, empty one: its newest.
     public struct ReplyDraft: Codable, Hashable, Sendable {
         public var draftId: Int?
@@ -5182,172 +4326,6 @@ extension API {
         /// The keys it names, and those it requires, which a union's decoding goes by.
         static let named: Set<String> = ["draft_id", "in_drafts", "more"]
         static let required: Set<String> = ["draft_id", "in_drafts", "more"]
-    }
-
-    public struct ReplyLaterBody: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String?
-        public var key: Int?
-        public var on: Bool?
-        public var threadId: String?
-        public var uid: Int?
-
-        public init(account: String? = nil, folder: String? = nil, key: Int? = nil, on: Bool? = nil, threadId: String? = nil, uid: Int? = nil) {
-            self.account = account
-            self.folder = folder
-            self.key = key
-            self.on = on
-            self.threadId = threadId
-            self.uid = uid
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case key
-            case on
-            case threadId = "thread_id"
-            case uid
-        }
-    }
-
-    /// The contract's `reply_later` command: a conversation by its account and thread (`account` and `thread_id`), which goes
-    /// first, or by a copy of one of its messages (`key`, `folder` and `uid`),
-    /// put in the stack to reply to later (`on`), or taken off it.
-    public struct ReplyLaterCommand: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String?
-        public var key: Int?
-        public var on: Bool
-        public var threadId: String?
-        public var uid: Int?
-
-        public init(account: String? = nil, folder: String? = nil, key: Int? = nil, on: Bool, threadId: String? = nil, uid: Int? = nil) {
-            self.account = account
-            self.folder = folder
-            self.key = key
-            self.on = on
-            self.threadId = threadId
-            self.uid = uid
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case key
-            case on
-            case threadId = "thread_id"
-            case uid
-        }
-    }
-
-    public struct ReplyLaterListing: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String
-        public var hasMore: Bool
-        public var items: [ReplyLaterRow]
-        public var offset: Int
-        public var ok: Bool
-        public var replylater: Bool
-        public var total: Int
-
-        public init(account: String? = nil, folder: String, hasMore: Bool, items: [ReplyLaterRow], offset: Int, ok: Bool, replylater: Bool, total: Int) {
-            self.account = account
-            self.folder = folder
-            self.hasMore = hasMore
-            self.items = items
-            self.offset = offset
-            self.ok = ok
-            self.replylater = replylater
-            self.total = total
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case hasMore = "has_more"
-            case items
-            case offset
-            case ok
-            case replylater
-            case total
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["account", "folder", "has_more", "items", "offset", "ok", "replylater", "total"]
-        static let required: Set<String> = ["account", "folder", "has_more", "items", "offset", "ok", "replylater", "total"]
-    }
-
-    public struct ReplyLaterRow: Codable, Hashable, Sendable {
-        public var account: String
-        public var bucket: String?
-        public var count: Int
-        public var flagged: Bool
-        public var folder: String
-        public var fromAddr: String?
-        public var fromName: String?
-        public var hasAttach: Bool
-        public var isJunk: Bool
-        public var key: Int
-        public var replylater: Bool
-        public var seen: Bool
-        public var sentTo: [Addressee]
-        public var sentToMore: Int
-        public var snippet: String
-        public var subject: String
-        public var threadId: String?
-        public var ts: Int?
-        public var uid: Int
-        public var waitingLabel: String
-        public var when: String
-
-        public init(account: String, bucket: String? = nil, count: Int, flagged: Bool, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasAttach: Bool, isJunk: Bool, key: Int, replylater: Bool, seen: Bool, sentTo: [Addressee], sentToMore: Int, snippet: String, subject: String, threadId: String? = nil, ts: Int? = nil, uid: Int, waitingLabel: String, when: String) {
-            self.account = account
-            self.bucket = bucket
-            self.count = count
-            self.flagged = flagged
-            self.folder = folder
-            self.fromAddr = fromAddr
-            self.fromName = fromName
-            self.hasAttach = hasAttach
-            self.isJunk = isJunk
-            self.key = key
-            self.replylater = replylater
-            self.seen = seen
-            self.sentTo = sentTo
-            self.sentToMore = sentToMore
-            self.snippet = snippet
-            self.subject = subject
-            self.threadId = threadId
-            self.ts = ts
-            self.uid = uid
-            self.waitingLabel = waitingLabel
-            self.when = when
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case bucket
-            case count
-            case flagged
-            case folder
-            case fromAddr = "from_addr"
-            case fromName = "from_name"
-            case hasAttach = "has_attach"
-            case isJunk = "is_junk"
-            case key
-            case replylater
-            case seen
-            case sentTo = "sent_to"
-            case sentToMore = "sent_to_more"
-            case snippet
-            case subject
-            case threadId = "thread_id"
-            case ts
-            case uid
-            case waitingLabel = "waiting_label"
-            case when
-        }
     }
 
     /// A draft MailMind saved, by its id, or a copy of one in Drafts by its key and folder.
@@ -5632,42 +4610,6 @@ extension API {
         }
     }
 
-    public struct RowsFiled: Codable, Hashable, Sendable {
-        public var count: Int
-        public var failed: Int
-        public var filed: [Copy]
-        public var msg: String
-        public var ok: Bool
-        public var partial: Bool
-        public var queued: Int
-        public var rowsFailed: Int
-        public var undoable: Bool
-
-        public init(count: Int, failed: Int, filed: [Copy], msg: String, ok: Bool, partial: Bool, queued: Int, rowsFailed: Int, undoable: Bool) {
-            self.count = count
-            self.failed = failed
-            self.filed = filed
-            self.msg = msg
-            self.ok = ok
-            self.partial = partial
-            self.queued = queued
-            self.rowsFailed = rowsFailed
-            self.undoable = undoable
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case count
-            case failed
-            case filed
-            case msg
-            case ok
-            case partial
-            case queued
-            case rowsFailed = "rows_failed"
-            case undoable
-        }
-    }
-
     /// The invite, by its message's key, and the folder and uid of the copy the page has.
     public struct RsvpBody: Codable, Hashable, Sendable {
         public var decision: RsvpDecision?
@@ -5899,124 +4841,6 @@ extension API {
         }
     }
 
-    public struct SearchHit: Codable, Hashable, Sendable {
-        public var account: String
-        public var action: String?
-        public var alias: String?
-        public var bucket: String?
-        public var commitmentWorthy: Bool
-        public var date: String
-        public var flagged: Bool
-        public var folder: String
-        public var fromAddr: String?
-        public var fromName: String?
-        public var hasAttach: Bool
-        public var importance: Int?
-        public var isJunk: Bool
-        public var key: Int
-        public var needsYou: Bool
-        public var replyWorthy: Bool
-        public var safeToFile: Bool
-        public var seen: Bool
-        public var sentTo: [Addressee]
-        public var sentToMore: Int
-        public var snippet: String
-        public var subject: String
-        public var threadId: String?
-        public var uid: Int
-        public var when: String
-
-        public init(account: String, action: String? = nil, alias: String? = nil, bucket: String? = nil, commitmentWorthy: Bool, date: String, flagged: Bool, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasAttach: Bool, importance: Int? = nil, isJunk: Bool, key: Int, needsYou: Bool, replyWorthy: Bool, safeToFile: Bool, seen: Bool, sentTo: [Addressee], sentToMore: Int, snippet: String, subject: String, threadId: String? = nil, uid: Int, when: String) {
-            self.account = account
-            self.action = action
-            self.alias = alias
-            self.bucket = bucket
-            self.commitmentWorthy = commitmentWorthy
-            self.date = date
-            self.flagged = flagged
-            self.folder = folder
-            self.fromAddr = fromAddr
-            self.fromName = fromName
-            self.hasAttach = hasAttach
-            self.importance = importance
-            self.isJunk = isJunk
-            self.key = key
-            self.needsYou = needsYou
-            self.replyWorthy = replyWorthy
-            self.safeToFile = safeToFile
-            self.seen = seen
-            self.sentTo = sentTo
-            self.sentToMore = sentToMore
-            self.snippet = snippet
-            self.subject = subject
-            self.threadId = threadId
-            self.uid = uid
-            self.when = when
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case action
-            case alias
-            case bucket
-            case commitmentWorthy = "commitment_worthy"
-            case date
-            case flagged
-            case folder
-            case fromAddr = "from_addr"
-            case fromName = "from_name"
-            case hasAttach = "has_attach"
-            case importance
-            case isJunk = "is_junk"
-            case key
-            case needsYou = "needs_you"
-            case replyWorthy = "reply_worthy"
-            case safeToFile = "safe_to_file"
-            case seen
-            case sentTo = "sent_to"
-            case sentToMore = "sent_to_more"
-            case snippet
-            case subject
-            case threadId = "thread_id"
-            case uid
-            case when
-        }
-    }
-
-    public struct SearchPage: Codable, Hashable, Sendable {
-        public var generated: String
-        public var hasMore: Bool
-        public var items: [SearchHit]
-        public var offset: Int
-        public var ok: Bool
-        public var query: String
-        public var scope: String
-
-        public init(generated: String, hasMore: Bool, items: [SearchHit], offset: Int, ok: Bool, query: String, scope: String) {
-            self.generated = generated
-            self.hasMore = hasMore
-            self.items = items
-            self.offset = offset
-            self.ok = ok
-            self.query = query
-            self.scope = scope
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case generated
-            case hasMore = "has_more"
-            case items
-            case offset
-            case ok
-            case query
-            case scope
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["generated", "has_more", "items", "offset", "ok", "query", "scope"]
-        static let required: Set<String> = ["generated", "has_more", "items", "offset", "ok", "query", "scope"]
-    }
-
     public enum SearchScope: String, Codable, Hashable, Sendable, CaseIterable {
         case all
         case account
@@ -6043,30 +4867,6 @@ extension API {
         public init(items: [SearchSuggestion], ok: Bool) {
             self.items = items
             self.ok = ok
-        }
-    }
-
-    public struct SeenBody: Codable, Hashable, Sendable {
-        public var folder: String
-        public var key: Int
-        public var mutationId: String?
-        public var seen: Bool?
-        public var uid: Int?
-
-        public init(folder: String, key: Int, mutationId: String? = nil, seen: Bool? = nil, uid: Int? = nil) {
-            self.folder = folder
-            self.key = key
-            self.mutationId = mutationId
-            self.seen = seen
-            self.uid = uid
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case folder
-            case key
-            case mutationId = "mutation_id"
-            case seen
-            case uid
         }
     }
 
@@ -6368,71 +5168,6 @@ extension API {
         }
     }
 
-    public struct SnoozeBody: Codable, Hashable, Sendable {
-        public var account: String?
-        public var copies: [ACopy]?
-        public var folder: String?
-        public var key: Int?
-        public var preset: SnoozePreset?
-        public var threadId: String?
-        public var uid: Int?
-        public var undoGroup: String?
-        public var until: SnoozeBodyUntil?
-
-        public init(account: String? = nil, copies: [ACopy]? = nil, folder: String? = nil, key: Int? = nil, preset: SnoozePreset? = nil, threadId: String? = nil, uid: Int? = nil, undoGroup: String? = nil, until: SnoozeBodyUntil? = nil) {
-            self.account = account
-            self.copies = copies
-            self.folder = folder
-            self.key = key
-            self.preset = preset
-            self.threadId = threadId
-            self.uid = uid
-            self.undoGroup = undoGroup
-            self.until = until
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case copies
-            case folder
-            case key
-            case preset
-            case threadId = "thread_id"
-            case uid
-            case undoGroup = "undo_group"
-            case until
-        }
-    }
-
-    /// The contract's `snooze` command: a whole conversation (`account` and `thread_id`), which goes first, or the copies
-    /// listed, at most 500, hidden until a preset wakes them, or else `until`: seconds since 1970, or a time as text.
-    public struct SnoozeCommand: Codable, Hashable, Sendable {
-        public var account: String?
-        public var copies: [Copy]?
-        public var preset: SnoozePreset?
-        public var threadId: String?
-        public var undoGroup: String?
-        public var until: SnoozeCommandUntil?
-
-        public init(account: String? = nil, copies: [Copy]? = nil, preset: SnoozePreset? = nil, threadId: String? = nil, undoGroup: String? = nil, until: SnoozeCommandUntil? = nil) {
-            self.account = account
-            self.copies = copies
-            self.preset = preset
-            self.threadId = threadId
-            self.undoGroup = undoGroup
-            self.until = until
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case copies
-            case preset
-            case threadId = "thread_id"
-            case undoGroup = "undo_group"
-            case until
-        }
-    }
-
     public enum SnoozePreset: String, Codable, Hashable, Sendable, CaseIterable {
         case laterToday = "later_today"
         case tomorrow
@@ -6457,133 +5192,6 @@ extension API {
 
         public init(presets: [SnoozePresetWake]) {
             self.presets = presets
-        }
-    }
-
-    public struct Snoozed: Codable, Hashable, Sendable {
-        public var count: Int
-        public var ok: Bool
-        public var until: Int
-
-        public init(count: Int, ok: Bool, until: Int) {
-            self.count = count
-            self.ok = ok
-            self.until = until
-        }
-    }
-
-    public struct SnoozedListing: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String
-        public var hasMore: Bool
-        public var items: [SnoozedRow]
-        public var offset: Int
-        public var ok: Bool
-        public var snoozed: Bool
-        public var total: Int
-
-        public init(account: String? = nil, folder: String, hasMore: Bool, items: [SnoozedRow], offset: Int, ok: Bool, snoozed: Bool, total: Int) {
-            self.account = account
-            self.folder = folder
-            self.hasMore = hasMore
-            self.items = items
-            self.offset = offset
-            self.ok = ok
-            self.snoozed = snoozed
-            self.total = total
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case hasMore = "has_more"
-            case items
-            case offset
-            case ok
-            case snoozed
-            case total
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["account", "folder", "has_more", "items", "offset", "ok", "snoozed", "total"]
-        static let required: Set<String> = ["account", "folder", "has_more", "items", "offset", "ok", "snoozed", "total"]
-    }
-
-    public struct SnoozedRow: Codable, Hashable, Sendable {
-        public var account: String
-        public var bucket: String?
-        public var commitmentWorthy: Bool
-        public var flagged: Bool
-        public var folder: String
-        public var fromAddr: String?
-        public var fromName: String?
-        public var hasAttach: Bool
-        public var importance: Int?
-        public var isJunk: Bool
-        public var key: Int
-        public var needsYou: Bool
-        public var replyWorthy: Bool
-        public var safeToFile: Bool
-        public var seen: Bool
-        public var sentTo: [Addressee]
-        public var sentToMore: Int
-        public var snippet: String
-        public var snoozedUntil: Int
-        public var subject: String
-        public var threadId: String?
-        public var uid: Int
-        public var when: String
-
-        public init(account: String, bucket: String? = nil, commitmentWorthy: Bool, flagged: Bool, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasAttach: Bool, importance: Int? = nil, isJunk: Bool, key: Int, needsYou: Bool, replyWorthy: Bool, safeToFile: Bool, seen: Bool, sentTo: [Addressee], sentToMore: Int, snippet: String, snoozedUntil: Int, subject: String, threadId: String? = nil, uid: Int, when: String) {
-            self.account = account
-            self.bucket = bucket
-            self.commitmentWorthy = commitmentWorthy
-            self.flagged = flagged
-            self.folder = folder
-            self.fromAddr = fromAddr
-            self.fromName = fromName
-            self.hasAttach = hasAttach
-            self.importance = importance
-            self.isJunk = isJunk
-            self.key = key
-            self.needsYou = needsYou
-            self.replyWorthy = replyWorthy
-            self.safeToFile = safeToFile
-            self.seen = seen
-            self.sentTo = sentTo
-            self.sentToMore = sentToMore
-            self.snippet = snippet
-            self.snoozedUntil = snoozedUntil
-            self.subject = subject
-            self.threadId = threadId
-            self.uid = uid
-            self.when = when
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case bucket
-            case commitmentWorthy = "commitment_worthy"
-            case flagged
-            case folder
-            case fromAddr = "from_addr"
-            case fromName = "from_name"
-            case hasAttach = "has_attach"
-            case importance
-            case isJunk = "is_junk"
-            case key
-            case needsYou = "needs_you"
-            case replyWorthy = "reply_worthy"
-            case safeToFile = "safe_to_file"
-            case seen
-            case sentTo = "sent_to"
-            case sentToMore = "sent_to_more"
-            case snippet
-            case snoozedUntil = "snoozed_until"
-            case subject
-            case threadId = "thread_id"
-            case uid
-            case when
         }
     }
 
@@ -6762,18 +5370,15 @@ extension API {
     public struct SweepBody: Codable, Hashable, Sendable {
         public var account: String?
         public var dryRun: Bool?
-        public var undoGroup: String?
 
-        public init(account: String? = nil, dryRun: Bool? = nil, undoGroup: String? = nil) {
+        public init(account: String? = nil, dryRun: Bool? = nil) {
             self.account = account
             self.dryRun = dryRun
-            self.undoGroup = undoGroup
         }
 
         enum CodingKeys: String, CodingKey {
             case account
             case dryRun = "dry_run"
-            case undoGroup = "undo_group"
         }
     }
 
@@ -7100,14 +5705,6 @@ extension API {
         }
     }
 
-    public struct TidyUndoBody: Codable, Hashable, Sendable {
-        public var group: String?
-
-        public init(group: String? = nil) {
-            self.group = group
-        }
-    }
-
     public struct Totals: Codable, Hashable, Sendable {
         public var inInbox: Int
         public var junk: Int
@@ -7191,89 +5788,6 @@ extension API {
         }
     }
 
-    public struct UndoBody: Codable, Hashable, Sendable {
-        public var group: String?
-
-        public init(group: String? = nil) {
-            self.group = group
-        }
-    }
-
-    /// The contract's `undo` command: what `group` named is taken back, or with none the last thing done that can be.
-    /// Filing, moving, a snooze and a mute can be undone; a mark, waking, unmuting, Reply later and a follow-up dismissed can't,
-    /// and an undo after one of those takes back what was done before it.
-    public struct UndoCommand: Codable, Hashable, Sendable {
-        public var group: String?
-
-        public init(group: String? = nil) {
-            self.group = group
-        }
-    }
-
-    public struct Undone: Codable, Hashable, Sendable {
-        public var account: String?
-        public var failed: Int?
-        public var folder: String?
-        public var label: String?
-        public var ok: Bool
-        public var remaining: Int
-        public var reversed: Int?
-        /// Of a group's members that didn't go back, how many a read-only process kept on the stack for a full run, as they would have asked a server: an Undo here would only be refused again.
-        public var waitingForFullRun: Int?
-
-        public init(account: String? = nil, failed: Int? = nil, folder: String? = nil, label: String? = nil, ok: Bool, remaining: Int, reversed: Int? = nil, waitingForFullRun: Int? = nil) {
-            self.account = account
-            self.failed = failed
-            self.folder = folder
-            self.label = label
-            self.ok = ok
-            self.remaining = remaining
-            self.reversed = reversed
-            self.waitingForFullRun = waitingForFullRun
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case failed
-            case folder
-            case label
-            case ok
-            case remaining
-            case reversed
-            case waitingForFullRun = "waiting_for_full_run"
-        }
-    }
-
-    /// The contract's `unsnooze` command: a whole conversation (`account` and `thread_id`), which goes first, or the
-    /// copies listed, at most 500, woken now.
-    public struct UnsnoozeCommand: Codable, Hashable, Sendable {
-        public var account: String?
-        public var copies: [Copy]?
-        public var threadId: String?
-
-        public init(account: String? = nil, copies: [Copy]? = nil, threadId: String? = nil) {
-            self.account = account
-            self.copies = copies
-            self.threadId = threadId
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case copies
-            case threadId = "thread_id"
-        }
-    }
-
-    public struct Unsnoozed: Codable, Hashable, Sendable {
-        public var count: Int
-        public var ok: Bool
-
-        public init(count: Int, ok: Bool) {
-            self.count = count
-            self.ok = ok
-        }
-    }
-
     public enum UnsubMethod: String, Codable, Hashable, Sendable, CaseIterable {
         case oneClick = "one-click"
         case mailto
@@ -7344,66 +5858,6 @@ extension API {
         case block
     }
 
-    /// One person a message went to, as a held list's row names them (`mm_app::Addressee`): the name it was
-    /// written with, or null, and their address.
-    public struct ViewAddressee: Codable, Hashable, Sendable {
-        public var address: String
-        public var name: String?
-
-        public init(address: String, name: String? = nil) {
-            self.address = address
-            self.name = name
-        }
-    }
-
-    /// What a view sends: the rows the page lacks, all inside the range it is to hold from `held_first` for
-    /// `held_count` rows, dropping any others it has. Where the list changed under the view (`/api/view/changed`),
-    /// `moved` says which rows the page holds the list still holds as they were, each run from its old place to its new
-    /// one: the page keeps those at their new places and lets go of every other row it holds before it takes `ranges`.
-    public struct ViewBatch: Codable, Hashable, Sendable {
-        public var heldCount: Int
-        public var heldFirst: Int
-        public var moved: [ViewMoved]?
-        public var ranges: [ViewRowRange]
-        public var total: Int
-
-        public init(heldCount: Int, heldFirst: Int, moved: [ViewMoved]? = nil, ranges: [ViewRowRange], total: Int) {
-            self.heldCount = heldCount
-            self.heldFirst = heldFirst
-            self.moved = moved
-            self.ranges = ranges
-            self.total = total
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case heldCount = "held_count"
-            case heldFirst = "held_first"
-            case moved
-            case ranges
-            case total
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["held_count", "held_first", "moved", "ranges", "total"]
-        static let required: Set<String> = ["held_count", "held_first", "ranges", "total"]
-    }
-
-    /// A view the page no longer shows.
-    public struct ViewBody: Codable, Hashable, Sendable {
-        public var view: Int
-
-        public init(view: Int) {
-            self.view = view
-        }
-    }
-
-    /// Which of the brief's lists a view holds: what needs you, what is safe to file, or a topic the brief named.
-    public enum ViewBrief: String, Codable, Hashable, Sendable, CaseIterable {
-        case needsYou = "needs_you"
-        case safeToFile = "safe_to_file"
-        case topic
-    }
-
     public struct ViewChange: Codable, Hashable, Sendable {
         public var id: String?
         public var name: String?
@@ -7415,40 +5869,6 @@ extension API {
             self.name = name
             self.q = q
             self.verb = verb
-        }
-    }
-
-    /// What moved of the rows the page holds once the view read its list again, or null when nothing did, and how
-    /// many rows each tab holds now when it was opened as one.
-    public struct ViewChanged: Codable, Hashable, Sendable {
-        public var batch: ViewBatch?
-        public var counts: ViewTabCounts?
-        public var ok: Bool
-
-        public init(batch: ViewBatch? = nil, counts: ViewTabCounts? = nil, ok: Bool) {
-            self.batch = batch
-            self.counts = counts
-            self.ok = ok
-        }
-    }
-
-    /// A view whose list may have changed, and the copy open in the reader now (`keep`), which a view of one of the
-    /// Inbox's tabs, or of a search, holds where it stands whatever it is now. With no `keep`, no copy is open.
-    public struct ViewChangedBody: Codable, Hashable, Sendable {
-        public var keep: KeptCopy?
-        public var view: Int
-
-        public init(keep: KeptCopy? = nil, view: Int) {
-            self.keep = keep
-            self.view = view
-        }
-    }
-
-    public struct ViewClosed: Codable, Hashable, Sendable {
-        public var ok: Bool
-
-        public init(ok: Bool) {
-            self.ok = ok
         }
     }
 
@@ -7467,212 +5887,6 @@ extension API {
             self.snoozed = snoozed
             self.waiting = waiting
         }
-    }
-
-    /// Rows the page holds that a changed list still holds as they were: `count` of them, from place `from` before
-    /// the change to place `to` after it.
-    public struct ViewMoved: Codable, Hashable, Sendable {
-        public var count: Int
-        public var `from`: Int
-        public var to: Int
-
-        public init(count: Int, `from`: Int, to: Int) {
-            self.count = count
-            self.`from` = `from`
-            self.to = to
-        }
-    }
-
-    /// A view opened: its id, the rows in its list, how its sync went as it opened, as the list's route says on its
-    /// first page, how many rows each tab holds when it was opened as one, and the first window's batch when the body
-    /// named one.
-    public struct ViewOpened: Codable, Hashable, Sendable {
-        public var batch: ViewBatch?
-        public var catchingUp: Bool?
-        public var counts: ViewTabCounts?
-        public var ok: Bool
-        public var syncFailed: Bool?
-        public var syncing: Bool?
-        public var total: Int
-        public var view: Int
-
-        public init(batch: ViewBatch? = nil, catchingUp: Bool? = nil, counts: ViewTabCounts? = nil, ok: Bool, syncFailed: Bool? = nil, syncing: Bool? = nil, total: Int, view: Int) {
-            self.batch = batch
-            self.catchingUp = catchingUp
-            self.counts = counts
-            self.ok = ok
-            self.syncFailed = syncFailed
-            self.syncing = syncing
-            self.total = total
-            self.view = view
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case batch
-            case catchingUp = "catching_up"
-            case counts
-            case ok
-            case syncFailed = "sync_failed"
-            case syncing
-            case total
-            case view
-        }
-    }
-
-    /// One row of a held list, as the contract's `mm_app::MessageRow` says it in every shell alike: the copy it is
-    /// (`key`, `account`, `folder`, `uid`), who sent it (`sender`, their name or else their address, and
-    /// `sender_address`) and the first people it went to (`sent_to`, and `sent_to_more`), its `subject` and
-    /// `snippet`, when it came (`date`, seconds since 1970, 0 for none; `when`, as the list says it in the person's
-    /// zone, or what a view that isn't a folder says in its place: when a snoozed message wakes, what a thread waits
-    /// on), whether it is `unread`, `flagged`, has an `attachment` or is `junk`, its conversation (`thread`, empty
-    /// for none; `count`, how many of it the row stands for in this list; `thread_count`, how many it holds in every
-    /// folder), what the AI's verdict asks (`needs_you`, `reply_worthy`, its next step `action` and its `summary`,
-    /// each empty for none) and the Inbox's `bucket`. A conversation's row is its latest message, unread, flagged
-    /// or with a file where any of it is.
-    public struct ViewRow: Codable, Hashable, Sendable {
-        public var account: String
-        public var action: String
-        public var attachment: Bool
-        public var bucket: String?
-        public var count: Int
-        public var date: Int
-        public var flagged: Bool
-        public var folder: String
-        public var junk: Bool
-        public var key: Int
-        public var needsYou: Bool
-        public var replyWorthy: Bool
-        public var sender: String
-        public var senderAddress: String
-        public var sentTo: [ViewAddressee]
-        public var sentToMore: Int
-        public var snippet: String
-        public var subject: String
-        public var summary: String
-        public var thread: String
-        public var threadCount: Int
-        public var uid: Int
-        public var unread: Bool
-        public var when: String
-
-        public init(account: String, action: String, attachment: Bool, bucket: String? = nil, count: Int, date: Int, flagged: Bool, folder: String, junk: Bool, key: Int, needsYou: Bool, replyWorthy: Bool, sender: String, senderAddress: String, sentTo: [ViewAddressee], sentToMore: Int, snippet: String, subject: String, summary: String, thread: String, threadCount: Int, uid: Int, unread: Bool, when: String) {
-            self.account = account
-            self.action = action
-            self.attachment = attachment
-            self.bucket = bucket
-            self.count = count
-            self.date = date
-            self.flagged = flagged
-            self.folder = folder
-            self.junk = junk
-            self.key = key
-            self.needsYou = needsYou
-            self.replyWorthy = replyWorthy
-            self.sender = sender
-            self.senderAddress = senderAddress
-            self.sentTo = sentTo
-            self.sentToMore = sentToMore
-            self.snippet = snippet
-            self.subject = subject
-            self.summary = summary
-            self.thread = thread
-            self.threadCount = threadCount
-            self.uid = uid
-            self.unread = unread
-            self.when = when
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case action
-            case attachment
-            case bucket
-            case count
-            case date
-            case flagged
-            case folder
-            case junk
-            case key
-            case needsYou = "needs_you"
-            case replyWorthy = "reply_worthy"
-            case sender
-            case senderAddress = "sender_address"
-            case sentTo = "sent_to"
-            case sentToMore = "sent_to_more"
-            case snippet
-            case subject
-            case summary
-            case thread
-            case threadCount = "thread_count"
-            case uid
-            case unread
-            case when
-        }
-    }
-
-    /// Rows that start at one place in the list.
-    public struct ViewRowRange: Codable, Hashable, Sendable {
-        public var first: Int
-        public var rows: [ViewRow]
-
-        public init(first: Int, rows: [ViewRow]) {
-            self.first = first
-            self.rows = rows
-        }
-    }
-
-    /// The rows the page lacks of what it is to hold, or null when it lacks none.
-    public struct ViewShown: Codable, Hashable, Sendable {
-        public var batch: ViewBatch?
-        public var ok: Bool
-
-        public init(batch: ViewBatch? = nil, ok: Bool) {
-            self.batch = batch
-            self.ok = ok
-        }
-    }
-
-    /// The rows of a view the page shows: `count` of them from `first`, no more than 500.
-    public struct ViewShownBody: Codable, Hashable, Sendable {
-        public var count: Int
-        public var first: Int
-        public var view: Int
-
-        public init(count: Int, first: Int, view: Int) {
-            self.count = count
-            self.first = first
-            self.view = view
-        }
-    }
-
-    /// Which of a held list's rows one of the Inbox's tabs shows: every one, those that need you, or those unread.
-    public enum ViewTab: String, Codable, Hashable, Sendable, CaseIterable {
-        case everything
-        case needsYou = "needs_you"
-        case unread
-    }
-
-    /// How many rows each of a held list's tabs holds, the copy kept in the reader left out.
-    public struct ViewTabCounts: Codable, Hashable, Sendable {
-        public var everything: Int
-        public var needsYou: Int
-        public var unread: Int
-
-        public init(everything: Int, needsYou: Int, unread: Int) {
-            self.everything = everything
-            self.needsYou = needsYou
-            self.unread = unread
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case everything
-            case needsYou = "needs_you"
-            case unread
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["everything", "needs_you", "unread"]
-        static let required: Set<String> = ["everything", "needs_you", "unread"]
     }
 
     public enum ViewVerb: String, Codable, Hashable, Sendable, CaseIterable {
@@ -7718,43 +5932,6 @@ extension API {
             case savedAt = "saved_at"
             case subject
         }
-    }
-
-    public struct WaitingListing: Codable, Hashable, Sendable {
-        public var account: String?
-        public var folder: String
-        public var hasMore: Bool
-        public var items: [WaitingRow]
-        public var offset: Int
-        public var ok: Bool
-        public var total: Int
-        public var waiting: Bool
-
-        public init(account: String? = nil, folder: String, hasMore: Bool, items: [WaitingRow], offset: Int, ok: Bool, total: Int, waiting: Bool) {
-            self.account = account
-            self.folder = folder
-            self.hasMore = hasMore
-            self.items = items
-            self.offset = offset
-            self.ok = ok
-            self.total = total
-            self.waiting = waiting
-        }
-
-        enum CodingKeys: String, CodingKey {
-            case account
-            case folder
-            case hasMore = "has_more"
-            case items
-            case offset
-            case ok
-            case total
-            case waiting
-        }
-
-        /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["account", "folder", "has_more", "items", "offset", "ok", "total", "waiting"]
-        static let required: Set<String> = ["account", "folder", "has_more", "items", "offset", "ok", "total", "waiting"]
     }
 
     public struct WaitingOnOthers: Codable, Hashable, Sendable {
@@ -8080,54 +6257,6 @@ extension API {
         }
     }
 
-    public enum SnoozeBodyUntil: Codable, Hashable, Sendable {
-        case int(Int)
-        case string(String)
-
-        public init(from decoder: any Decoder) throws {
-            if let value = try? Int(from: decoder) {
-                self = .int(value)
-                return
-            }
-            if let value = try? String(from: decoder) {
-                self = .string(value)
-                return
-            }
-            throw Union.noMember(SnoozeBodyUntil.self, decoder)
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            switch self {
-            case .int(let value): try value.encode(to: encoder)
-            case .string(let value): try value.encode(to: encoder)
-            }
-        }
-    }
-
-    public enum SnoozeCommandUntil: Codable, Hashable, Sendable {
-        case int(Int)
-        case string(String)
-
-        public init(from decoder: any Decoder) throws {
-            if let value = try? Int(from: decoder) {
-                self = .int(value)
-                return
-            }
-            if let value = try? String(from: decoder) {
-                self = .string(value)
-                return
-            }
-            throw Union.noMember(SnoozeCommandUntil.self, decoder)
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            switch self {
-            case .int(let value): try value.encode(to: encoder)
-            case .string(let value): try value.encode(to: encoder)
-            }
-        }
-    }
-
     public enum AiDraftAheadAnswer: Codable, Hashable, Sendable {
         case draftAheadStatus(DraftAheadStatus)
         case draftAheadReady(DraftAheadReady)
@@ -8270,69 +6399,6 @@ extension API {
         }
     }
 
-    public enum MessagesAnswer: Codable, Hashable, Sendable {
-        case folderListing(FolderListing)
-        case snoozedListing(SnoozedListing)
-        case mutedListing(MutedListing)
-        case waitingListing(WaitingListing)
-        case replyLaterListing(ReplyLaterListing)
-
-        public init(from decoder: any Decoder) throws {
-            let keys = Union.keys(of: decoder)
-            if Union.fits(keys, named: FolderListing.named, required: FolderListing.required), let value = try? FolderListing(from: decoder) {
-                self = .folderListing(value)
-                return
-            }
-            if Union.fits(keys, named: SnoozedListing.named, required: SnoozedListing.required), let value = try? SnoozedListing(from: decoder) {
-                self = .snoozedListing(value)
-                return
-            }
-            if Union.fits(keys, named: MutedListing.named, required: MutedListing.required), let value = try? MutedListing(from: decoder) {
-                self = .mutedListing(value)
-                return
-            }
-            if Union.fits(keys, named: WaitingListing.named, required: WaitingListing.required), let value = try? WaitingListing(from: decoder) {
-                self = .waitingListing(value)
-                return
-            }
-            if Union.fits(keys, named: ReplyLaterListing.named, required: ReplyLaterListing.required), let value = try? ReplyLaterListing(from: decoder) {
-                self = .replyLaterListing(value)
-                return
-            }
-            if let value = try? FolderListing(from: decoder) {
-                self = .folderListing(value)
-                return
-            }
-            if let value = try? SnoozedListing(from: decoder) {
-                self = .snoozedListing(value)
-                return
-            }
-            if let value = try? MutedListing(from: decoder) {
-                self = .mutedListing(value)
-                return
-            }
-            if let value = try? WaitingListing(from: decoder) {
-                self = .waitingListing(value)
-                return
-            }
-            if let value = try? ReplyLaterListing(from: decoder) {
-                self = .replyLaterListing(value)
-                return
-            }
-            throw Union.noMember(MessagesAnswer.self, decoder)
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            switch self {
-            case .folderListing(let value): try value.encode(to: encoder)
-            case .snoozedListing(let value): try value.encode(to: encoder)
-            case .mutedListing(let value): try value.encode(to: encoder)
-            case .waitingListing(let value): try value.encode(to: encoder)
-            case .replyLaterListing(let value): try value.encode(to: encoder)
-            }
-        }
-    }
-
     public enum ReviewAnswer: Codable, Hashable, Sendable {
         case review(Review)
         case reviewMissing(ReviewMissing)
@@ -8362,39 +6428,6 @@ extension API {
             switch self {
             case .review(let value): try value.encode(to: encoder)
             case .reviewMissing(let value): try value.encode(to: encoder)
-            }
-        }
-    }
-
-    public enum SearchAnswer: Codable, Hashable, Sendable {
-        case searchPage(SearchPage)
-        case nothingAsked(NothingAsked)
-
-        public init(from decoder: any Decoder) throws {
-            let keys = Union.keys(of: decoder)
-            if Union.fits(keys, named: SearchPage.named, required: SearchPage.required), let value = try? SearchPage(from: decoder) {
-                self = .searchPage(value)
-                return
-            }
-            if Union.fits(keys, named: NothingAsked.named, required: NothingAsked.required), let value = try? NothingAsked(from: decoder) {
-                self = .nothingAsked(value)
-                return
-            }
-            if let value = try? SearchPage(from: decoder) {
-                self = .searchPage(value)
-                return
-            }
-            if let value = try? NothingAsked(from: decoder) {
-                self = .nothingAsked(value)
-                return
-            }
-            throw Union.noMember(SearchAnswer.self, decoder)
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            switch self {
-            case .searchPage(let value): try value.encode(to: encoder)
-            case .nothingAsked(let value): try value.encode(to: encoder)
             }
         }
     }
@@ -8601,8 +6634,6 @@ extension API {
         public enum Folders {}
         /// GET /api/folders/across
         public enum FoldersAcross {}
-        /// GET /api/inboxes
-        public enum Inboxes {}
         /// GET /api/labels
         public enum Labels {}
         /// GET /api/message/attachment
@@ -8613,10 +6644,6 @@ extension API {
         public enum MessageBody {}
         /// GET /api/message/body.html
         public enum MessageBodyHtml {}
-        /// GET /api/message/row
-        public enum MessageRow {}
-        /// GET /api/messages
-        public enum Messages {}
         /// GET /api/outbox
         public enum Outbox {}
         /// GET /api/pending
@@ -8635,8 +6662,6 @@ extension API {
         public enum RulesExpiry {}
         /// GET /api/screener
         public enum Screener {}
-        /// GET /api/search
-        public enum Search {}
         /// GET /api/sender/images
         public enum SenderImages {}
         /// GET /api/shell
@@ -8704,18 +6729,12 @@ extension API {
         public enum AiRewrite {}
         /// POST /api/ai/summarize
         public enum AiSummarize {}
-        /// POST /api/archive
-        public enum Archive {}
         /// POST /api/briefing
         public enum Briefing {}
         /// POST /api/briefing/refresh
         public enum BriefingRefresh {}
         /// POST /api/briefing/since
         public enum BriefingSince {}
-        /// POST /api/bulk/file
-        public enum BulkFile {}
-        /// POST /api/bulk/move
-        public enum BulkMove {}
         /// POST /api/calendar/event
         public enum CalendarEvent {}
         /// POST /api/cleanup/batch
@@ -8726,30 +6745,6 @@ extension API {
         public enum CleanupExecute {}
         /// POST /api/cleanup/rationale
         public enum CleanupRationale {}
-        /// POST /api/command/discard_change
-        public enum CommandDiscardChange {}
-        /// POST /api/command/dismiss_follow_up
-        public enum CommandDismissFollowUp {}
-        /// POST /api/command/file
-        public enum CommandFile {}
-        /// POST /api/command/flag
-        public enum CommandFlag {}
-        /// POST /api/command/move
-        public enum CommandMove {}
-        /// POST /api/command/mute
-        public enum CommandMute {}
-        /// POST /api/command/reply_later
-        public enum CommandReplyLater {}
-        /// POST /api/command/retry_change
-        public enum CommandRetryChange {}
-        /// POST /api/command/snooze
-        public enum CommandSnooze {}
-        /// POST /api/command/undo
-        public enum CommandUndo {}
-        /// POST /api/command/unmute
-        public enum CommandUnmute {}
-        /// POST /api/command/unsnooze
-        public enum CommandUnsnooze {}
         /// POST /api/compose/preview
         public enum ComposePreview {}
         /// POST /api/contact/summary
@@ -8762,34 +6757,20 @@ extension API {
         public enum DraftResume {}
         /// POST /api/filters
         public enum Filters {}
-        /// POST /api/flag
-        public enum Flag {}
         /// POST /api/folders/create
         public enum FoldersCreate {}
         /// POST /api/folders/delete
         public enum FoldersDelete {}
         /// POST /api/folders/rename
         public enum FoldersRename {}
-        /// POST /api/followups/dismiss
-        public enum FollowupsDismiss {}
         /// POST /api/invite/rsvp
         public enum InviteRsvp {}
-        /// POST /api/junk
-        public enum Junk {}
-        /// POST /api/move
-        public enum Move {}
-        /// POST /api/mute
-        public enum Mute {}
         /// POST /api/outbox/cancel
         public enum OutboxCancel {}
         /// POST /api/outbox/retry
         public enum OutboxRetry {}
         /// POST /api/outbox/sendnow
         public enum OutboxSendnow {}
-        /// POST /api/pending/discard
-        public enum PendingDiscard {}
-        /// POST /api/pending/retry
-        public enum PendingRetry {}
         /// POST /api/places
         public enum Places {}
         /// POST /api/preferences
@@ -8810,8 +6791,6 @@ extension API {
         public enum Reconcile {}
         /// POST /api/refresh
         public enum Refresh {}
-        /// POST /api/replylater
-        public enum Replylater {}
         /// POST /api/review
         public enum Review {}
         /// POST /api/review/refresh
@@ -8820,16 +6799,12 @@ extension API {
         public enum Rules {}
         /// POST /api/screener/suggest
         public enum ScreenerSuggest {}
-        /// POST /api/seen
-        public enum Seen {}
         /// POST /api/send
         public enum Send {}
         /// POST /api/sender/images
         public enum SenderImages {}
         /// POST /api/snippets
         public enum Snippets {}
-        /// POST /api/snooze
-        public enum Snooze {}
         /// POST /api/sweep
         public enum Sweep {}
         /// POST /api/sync-retry-account
@@ -8840,30 +6815,6 @@ extension API {
         public enum TasksDone {}
         /// POST /api/tasks/remove
         public enum TasksRemove {}
-        /// POST /api/thread/archive
-        public enum ThreadArchive {}
-        /// POST /api/thread/move
-        public enum ThreadMove {}
-        /// POST /api/thread/trash
-        public enum ThreadTrash {}
-        /// POST /api/tidy/undo
-        public enum TidyUndo {}
-        /// POST /api/trash
-        public enum Trash {}
-        /// POST /api/undo
-        public enum Undo {}
-        /// POST /api/unmute
-        public enum Unmute {}
-        /// POST /api/unsnooze
-        public enum Unsnooze {}
-        /// POST /api/view/changed
-        public enum ViewChanged {}
-        /// POST /api/view/close
-        public enum ViewClose {}
-        /// POST /api/view/open
-        public enum ViewOpen {}
-        /// POST /api/view/visible
-        public enum ViewVisible {}
         /// POST /api/views
         public enum Views {}
     }
@@ -8877,13 +6828,11 @@ extension API {
         public static let aiDailyLimitUsd = 1000
         public static let aiModelChars = 200
         public static let attachBytes = 26214400
-        public static let bulkRows = 500
         public static let instructionChars = 400
         public static let placeBytes = 4096
         public static let placesAtOnce = 64
         public static let retentionDaysFewest = 7
         public static let retentionDaysMost = 3650
-        public static let snoozeCopies = 500
         public static let undoSendLongest = 60
         public static let undoSendShortest = 5
     }
@@ -9034,11 +6983,6 @@ extension API.Get.FoldersAcross: GetRoute {
     public typealias Answer = API.ViewCounts
 }
 
-extension API.Get.Inboxes: GetRoute {
-    public static let path = "/api/inboxes"
-    public typealias Answer = API.InboxesListing
-}
-
 extension API.Get.Labels: GetRoute {
     public static let path = "/api/labels"
     public typealias Answer = API.Labels
@@ -9062,16 +7006,6 @@ extension API.Get.MessageBody: GetRoute {
 extension API.Get.MessageBodyHtml: GetRoute {
     public static let path = "/api/message/body.html"
     public typealias Answer = NotJSON
-}
-
-extension API.Get.MessageRow: GetRoute {
-    public static let path = "/api/message/row"
-    public typealias Answer = API.ListedCopy
-}
-
-extension API.Get.Messages: GetRoute {
-    public static let path = "/api/messages"
-    public typealias Answer = API.MessagesAnswer
 }
 
 extension API.Get.Outbox: GetRoute {
@@ -9117,11 +7051,6 @@ extension API.Get.RulesExpiry: GetRoute {
 extension API.Get.Screener: GetRoute {
     public static let path = "/api/screener"
     public typealias Answer = API.ScreenerQueue
-}
-
-extension API.Get.Search: GetRoute {
-    public static let path = "/api/search"
-    public typealias Answer = API.SearchAnswer
 }
 
 extension API.Get.SenderImages: GetRoute {
@@ -9304,12 +7233,6 @@ extension API.Post.AiSummarize: PostRoute {
     public typealias Body = API.SummarizeBody
 }
 
-extension API.Post.Archive: PostRoute {
-    public static let path = "/api/archive"
-    public typealias Answer = API.Filed
-    public typealias Body = API.MoveBody
-}
-
 extension API.Post.Briefing: PostRoute {
     public static let path = "/api/briefing"
     public typealias Answer = API.Brief
@@ -9326,18 +7249,6 @@ extension API.Post.BriefingSince: PostRoute {
     public static let path = "/api/briefing/since"
     public typealias Answer = API.BriefingSincePostAnswer
     public typealias Body = API.DeltaBody
-}
-
-extension API.Post.BulkFile: PostRoute {
-    public static let path = "/api/bulk/file"
-    public typealias Answer = API.RowsFiled
-    public typealias Body = API.BulkFileBody
-}
-
-extension API.Post.BulkMove: PostRoute {
-    public static let path = "/api/bulk/move"
-    public typealias Answer = API.RowsFiled
-    public typealias Body = API.BulkMoveBody
 }
 
 extension API.Post.CalendarEvent: PostRoute {
@@ -9368,78 +7279,6 @@ extension API.Post.CleanupRationale: PostRoute {
     public static let path = "/api/cleanup/rationale"
     public typealias Answer = API.CleanupRationales
     public typealias Body = API.RationaleBody
-}
-
-extension API.Post.CommandDiscardChange: PostRoute {
-    public static let path = "/api/command/discard_change"
-    public typealias Answer = API.Done
-    public typealias Body = API.ChangeCommand
-}
-
-extension API.Post.CommandDismissFollowUp: PostRoute {
-    public static let path = "/api/command/dismiss_follow_up"
-    public typealias Answer = API.OnThread
-    public typealias Body = API.ConversationCommand
-}
-
-extension API.Post.CommandFile: PostRoute {
-    public static let path = "/api/command/file"
-    public typealias Answer = API.RowsFiled
-    public typealias Body = API.FileCommand
-}
-
-extension API.Post.CommandFlag: PostRoute {
-    public static let path = "/api/command/flag"
-    public typealias Answer = API.Filed
-    public typealias Body = API.FlagCommand
-}
-
-extension API.Post.CommandMove: PostRoute {
-    public static let path = "/api/command/move"
-    public typealias Answer = API.RowsFiled
-    public typealias Body = API.MoveCommand
-}
-
-extension API.Post.CommandMute: PostRoute {
-    public static let path = "/api/command/mute"
-    public typealias Answer = API.OnThread
-    public typealias Body = API.MuteCommand
-}
-
-extension API.Post.CommandReplyLater: PostRoute {
-    public static let path = "/api/command/reply_later"
-    public typealias Answer = API.RepliedLater
-    public typealias Body = API.ReplyLaterCommand
-}
-
-extension API.Post.CommandRetryChange: PostRoute {
-    public static let path = "/api/command/retry_change"
-    public typealias Answer = API.Done
-    public typealias Body = API.ChangeCommand
-}
-
-extension API.Post.CommandSnooze: PostRoute {
-    public static let path = "/api/command/snooze"
-    public typealias Answer = API.Snoozed
-    public typealias Body = API.SnoozeCommand
-}
-
-extension API.Post.CommandUndo: PostRoute {
-    public static let path = "/api/command/undo"
-    public typealias Answer = API.Undone
-    public typealias Body = API.UndoCommand
-}
-
-extension API.Post.CommandUnmute: PostRoute {
-    public static let path = "/api/command/unmute"
-    public typealias Answer = API.OnThread
-    public typealias Body = API.ConversationCommand
-}
-
-extension API.Post.CommandUnsnooze: PostRoute {
-    public static let path = "/api/command/unsnooze"
-    public typealias Answer = API.Unsnoozed
-    public typealias Body = API.UnsnoozeCommand
 }
 
 extension API.Post.ComposePreview: PostRoute {
@@ -9478,12 +7317,6 @@ extension API.Post.Filters: PostRoute {
     public typealias Body = API.FilterChange
 }
 
-extension API.Post.Flag: PostRoute {
-    public static let path = "/api/flag"
-    public typealias Answer = API.Filed
-    public typealias Body = API.FlagBody
-}
-
 extension API.Post.FoldersCreate: PostRoute {
     public static let path = "/api/folders/create"
     public typealias Answer = API.FolderChanged
@@ -9502,34 +7335,10 @@ extension API.Post.FoldersRename: PostRoute {
     public typealias Body = API.RenameFolderBody
 }
 
-extension API.Post.FollowupsDismiss: PostRoute {
-    public static let path = "/api/followups/dismiss"
-    public typealias Answer = API.OnThread
-    public typealias Body = API.NamesAThread
-}
-
 extension API.Post.InviteRsvp: PostRoute {
     public static let path = "/api/invite/rsvp"
     public typealias Answer = API.RsvpQueued
     public typealias Body = API.RsvpBody
-}
-
-extension API.Post.Junk: PostRoute {
-    public static let path = "/api/junk"
-    public typealias Answer = API.Filed
-    public typealias Body = API.MoveBody
-}
-
-extension API.Post.Move: PostRoute {
-    public static let path = "/api/move"
-    public typealias Answer = API.Filed
-    public typealias Body = API.MoveToBody
-}
-
-extension API.Post.Mute: PostRoute {
-    public static let path = "/api/mute"
-    public typealias Answer = API.OnThread
-    public typealias Body = API.MuteBody
 }
 
 extension API.Post.OutboxCancel: PostRoute {
@@ -9548,18 +7357,6 @@ extension API.Post.OutboxSendnow: PostRoute {
     public static let path = "/api/outbox/sendnow"
     public typealias Answer = API.SentNow
     public typealias Body = API.NamesASend
-}
-
-extension API.Post.PendingDiscard: PostRoute {
-    public static let path = "/api/pending/discard"
-    public typealias Answer = API.Done
-    public typealias Body = API.NamesAPending
-}
-
-extension API.Post.PendingRetry: PostRoute {
-    public static let path = "/api/pending/retry"
-    public typealias Answer = API.Done
-    public typealias Body = API.NamesAPending
 }
 
 extension API.Post.Places: PostRoute {
@@ -9622,12 +7419,6 @@ extension API.Post.Refresh: PostRoute {
     public typealias Body = API.NoBody
 }
 
-extension API.Post.Replylater: PostRoute {
-    public static let path = "/api/replylater"
-    public typealias Answer = API.RepliedLater
-    public typealias Body = API.ReplyLaterBody
-}
-
 extension API.Post.Review: PostRoute {
     public static let path = "/api/review"
     public typealias Answer = API.Review
@@ -9652,12 +7443,6 @@ extension API.Post.ScreenerSuggest: PostRoute {
     public typealias Body = API.ScreenerSuggestBody
 }
 
-extension API.Post.Seen: PostRoute {
-    public static let path = "/api/seen"
-    public typealias Answer = API.Filed
-    public typealias Body = API.SeenBody
-}
-
 extension API.Post.Send: PostRoute {
     public static let path = "/api/send"
     public typealias Answer = API.Queued
@@ -9674,12 +7459,6 @@ extension API.Post.Snippets: PostRoute {
     public static let path = "/api/snippets"
     public typealias Answer = API.Snippets
     public typealias Body = API.SnippetChange
-}
-
-extension API.Post.Snooze: PostRoute {
-    public static let path = "/api/snooze"
-    public typealias Answer = API.Snoozed
-    public typealias Body = API.SnoozeBody
 }
 
 extension API.Post.Sweep: PostRoute {
@@ -9710,78 +7489,6 @@ extension API.Post.TasksRemove: PostRoute {
     public static let path = "/api/tasks/remove"
     public typealias Answer = API.TaskGone
     public typealias Body = API.TaskRemoveBody
-}
-
-extension API.Post.ThreadArchive: PostRoute {
-    public static let path = "/api/thread/archive"
-    public typealias Answer = API.ManyFiled
-    public typealias Body = API.MoveBody
-}
-
-extension API.Post.ThreadMove: PostRoute {
-    public static let path = "/api/thread/move"
-    public typealias Answer = API.ManyFiled
-    public typealias Body = API.MoveToBody
-}
-
-extension API.Post.ThreadTrash: PostRoute {
-    public static let path = "/api/thread/trash"
-    public typealias Answer = API.ManyFiled
-    public typealias Body = API.MoveBody
-}
-
-extension API.Post.TidyUndo: PostRoute {
-    public static let path = "/api/tidy/undo"
-    public typealias Answer = API.Undone
-    public typealias Body = API.TidyUndoBody
-}
-
-extension API.Post.Trash: PostRoute {
-    public static let path = "/api/trash"
-    public typealias Answer = API.Filed
-    public typealias Body = API.MoveBody
-}
-
-extension API.Post.Undo: PostRoute {
-    public static let path = "/api/undo"
-    public typealias Answer = API.Undone
-    public typealias Body = API.UndoBody
-}
-
-extension API.Post.Unmute: PostRoute {
-    public static let path = "/api/unmute"
-    public typealias Answer = API.OnThread
-    public typealias Body = API.NamesAThread
-}
-
-extension API.Post.Unsnooze: PostRoute {
-    public static let path = "/api/unsnooze"
-    public typealias Answer = API.Unsnoozed
-    public typealias Body = API.NamesThreadOrMessages
-}
-
-extension API.Post.ViewChanged: PostRoute {
-    public static let path = "/api/view/changed"
-    public typealias Answer = API.ViewChanged
-    public typealias Body = API.ViewChangedBody
-}
-
-extension API.Post.ViewClose: PostRoute {
-    public static let path = "/api/view/close"
-    public typealias Answer = API.ViewClosed
-    public typealias Body = API.ViewBody
-}
-
-extension API.Post.ViewOpen: PostRoute {
-    public static let path = "/api/view/open"
-    public typealias Answer = API.ViewOpened
-    public typealias Body = API.OpenViewBody
-}
-
-extension API.Post.ViewVisible: PostRoute {
-    public static let path = "/api/view/visible"
-    public typealias Answer = API.ViewShown
-    public typealias Body = API.ViewShownBody
 }
 
 extension API.Post.Views: PostRoute {
