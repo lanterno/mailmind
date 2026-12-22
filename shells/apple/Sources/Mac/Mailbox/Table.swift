@@ -344,7 +344,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         // below it gives that row its day's head, and its height already made room for it.
         redraw(rows: IndexSet(reshown.map { row(at: $0) }))
         // New mail above the rows chosen moves them: keep the rows, not the positions.
-        mailbox?.goOnWithConversation()
+        mailbox?.goOnWithConversations()
         let chosen = mailbox?.marks ?? []
         follow(chosen, scroll: false)
         if !firstRowsShown { showChosen(chosen) }

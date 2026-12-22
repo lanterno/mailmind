@@ -287,6 +287,12 @@ final class MailListModel {
         return found
     }
 
+    /// The rows held that are shown, each by the conversation it is of.
+    func conversations() -> [MailConversation: MessageRow] {
+        Dictionary(shownRows().values.filter { !$0.thread.isEmpty }
+            .map { (MailConversation(account: $0.account, threadId: $0.thread), $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// Where the first row held that `matches` is, in the list's order.
     func position(where matches: (MessageRow) -> Bool) -> Int? {
         for place in rows.keys.sorted() {

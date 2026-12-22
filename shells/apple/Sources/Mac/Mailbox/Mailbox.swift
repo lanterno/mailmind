@@ -59,7 +59,8 @@ final class Mailbox {
     private(set) var documents: DocumentsModel?
     /// The rows a person chose, as they were when chosen: one is open in the reader, several are marked. Kept whole, so
     /// a verb reaches rows scrolled far from the screen, which the list has let go, and each stays the message it was
-    /// as the list changes. In the list's order, but for those that had to be read (`unheld`), which come last.
+    /// as the list changes, but for a conversation's, which goes on with it (`goOnWithConversations`). In the list's
+    /// order, but for those that had to be read (`unheld`), which come last.
     var chosenRows: [MessageRow] = [] {
         didSet { marks = Set(marked) }
     }
@@ -101,15 +102,12 @@ final class Mailbox {
 
     @ObservationIgnored private var shownConversations: [ShownConversation] = []
 
-    /// The message the conversation open goes by, its row's, and those it went by before mail made that row another
-    /// message's (`goOnWithConversation`). It is read as one for as long as it is open, though its row is left with one
-    /// message, the rest filed elsewhere.
-    struct OpenConversation: Equatable {
-        var now: MailCopy
-        var before: Set<MailCopy> = []
-    }
-
-    private(set) var openConversation: OpenConversation?
+    /// The message the conversation open goes by, its row's. It is read as one for as long as it is open, though its row
+    /// is left with one message, the rest filed elsewhere.
+    private(set) var openConversation: MailCopy?
+    /// The messages the rows marked or open went by before mail made each row another message's
+    /// (`goOnWithConversations`), each with the one its row goes by now, until something else is chosen.
+    @ObservationIgnored private var wentOn: [MailCopy: MailCopy] = [:]
     /// The row opened beside rows marked (`openBeside`), as it was then: it is among neither the rows chosen nor, once
     /// its place is another message's, the list's.
     @ObservationIgnored private var beside: MessageRow?
@@ -488,6 +486,7 @@ final class Mailbox {
     private func choose(_ rows: [MessageRow], unheld: IndexSet = []) {
         choices += 1
         (chosenRows, self.unheld, markedAlone, readingMarks) = (rows, unheld, false, nil)
+        wentOn = [:]
         if !unheld.isEmpty { readMarks() }
     }
 
@@ -509,27 +508,54 @@ final class Mailbox {
         }
     }
 
-    /// The conversation open is one row of the list, by its latest message there: mail that arrives in it, or its latest
-    /// filed, makes that row another message's. The row is the one chosen still, and the window goes by its message
-    /// now, so j, k and the verbs go on from it, while the reader shows what it showed. Only to a row in the folder it
-    /// was opened in, which is what filing it takes, and never in a list just gone to, whose first rows say whether
-    /// what is open stays (`MailApp.keepIfListed`), nor in one whose rows are messages, not conversations: there its row
-    /// has only scrolled away, and another message of it is another row.
-    func goOnWithConversation() {
-        guard let app, let list = app.list, list.onceRead == nil, listsConversations, let open = app.selection.copy,
-              let was = marking ? beside : chosenRows.first, MailCopy(was) == open,
-              standsForAll(was) || openConversation?.now == open, list.position(of: open) == nil
-        else { return }
-        let read = shownConversations.compactMap(\.model).filter { $0.account == open.account }
-        let ids = Set([was.thread] + read.map(\.id)).subtracting([""])
-        guard let at = list.position(where: {
-            $0.account == open.account && $0.folder == open.folder && ids.contains($0.thread)
-        }), let row = list.row(at: at) else { return }
+    /// A conversation is one row of the list, by its latest message there: mail that arrives in it, or its latest filed,
+    /// makes that row another message's. A row chosen, or open beside those marked, goes on as the list has it now. Only
+    /// as a row in the folder it was chosen in, which is what filing it takes, and never in a list just gone to, whose
+    /// first rows say whether what is open stays (`MailApp.keepIfListed`), nor in one whose rows are messages, not
+    /// conversations: there a row has only scrolled away, and another message of its conversation is another row.
+    func goOnWithConversations() {
+        guard let list = app?.list, list.onceRead == nil, listsConversations else { return }
+        let rows = list.conversations()
+        goOnReading(in: rows)
+        if marking { goOnMarked(in: rows) }
+    }
+
+    /// The conversation open goes on as its row among `rows`: the window goes by that row's message now, so j, k and
+    /// the verbs go on from it, while the reader shows what it showed. A message open alone stays that message.
+    private func goOnReading(in rows: [MailConversation: MessageRow]) {
+        guard let app, let open = app.selection.copy, app.list?.position(of: open) == nil,
+              let was = heldRow(of: open), standsForAll(was) || openConversation == open else { return }
+        // The reader may know it by another id by now, where arriving mail joined it to another.
+        let read = shownConversations.compactMap(\.model).filter { $0.account == open.account }.map(\.id)
+        guard let row = ([was.thread] + read).lazy
+            .compactMap({ rows[MailConversation(account: open.account, threadId: $0)] })
+            .first(where: { $0.folder == open.folder }) else { return }
         let now = MailCopy(row)
-        let before = openConversation.flatMap { $0.now == open ? $0.before : nil } ?? []
-        openConversation = OpenConversation(now: now, before: before.union([open]))
-        if marking { beside = row } else { chosenRows = [row] }
+        goes(open, by: now)
+        openConversation = now
+        beside = beside.map { MailCopy($0) == open ? row : $0 }
+        if let at = chosenRows.firstIndex(where: { MailCopy($0) == open }) { chosenRows[at] = row }
         app.goOn(as: now)
+    }
+
+    /// Each row marked that the list no longer holds by its message goes on as its conversation's row among `rows`. One
+    /// marked as a message alone does too, once mail has made it a conversation: what is marked is the row.
+    private func goOnMarked(in rows: [MailConversation: MessageRow]) {
+        guard let held = app?.list?.positions(of: marks), held.count < marks.count else { return }
+        var marked = chosenRows
+        for (at, was) in chosenRows.enumerated() where held[MailCopy(was)] == nil {
+            guard let row = rows[MailConversation(account: was.account, threadId: was.thread)], row.folder == was.folder,
+                  standsForAll(was) || standsForAll(row) else { continue }
+            goes(MailCopy(was), by: MailCopy(row))
+            marked[at] = row
+        }
+        if marked != chosenRows { chosenRows = marked }
+    }
+
+    /// The row that went by `was` goes by `now`.
+    private func goes(_ was: MailCopy, by now: MailCopy) {
+        for (before, then) in wentOn where then == was { wentOn[before] = now }
+        wentOn[was] = now
     }
 
     /// Whether each row of the list on screen stands for a whole conversation: not in a search, nor in Snoozed, which
@@ -540,18 +566,22 @@ final class Mailbox {
         return true
     }
 
-    /// `copy` as the window names it now: what was asked of the conversation open by the message it went by then (a
-    /// snooze's time still being chosen as mail came in it) is asked of it by the one it goes by now.
-    func goesBy(_ copy: MailCopy) -> MailCopy {
-        guard let openConversation, openConversation.before.contains(copy),
-              app?.selection.copy == openConversation.now else { return copy }
-        return openConversation.now
+    /// The message that the row of `copy`, marked or open, goes by now.
+    func rowGoesBy(_ copy: MailCopy) -> MailCopy { wentOn[copy] ?? copy }
+
+    /// `copy` as a verb names it now: what was asked of a row by the message it went by then (a snooze's time still
+    /// being chosen as mail came in its conversation) is asked of it by the one it goes by now. The message the reader
+    /// has open is itself, whatever its row.
+    func goesBy(_ copy: MailCopy) -> MailCopy { copy == app?.selection.copy ? copy : rowGoesBy(copy) }
+
+    /// The messages the rows that go by `copies` went by before.
+    func messagesBefore(_ copies: Set<MailCopy>) -> Set<MailCopy> {
+        Set(wentOn.filter { copies.contains($0.value) }.keys)
     }
 
     /// The reader has the message open as its whole conversation, or (`nil`) alone.
     func readsWhole(_ copy: MailCopy?) {
-        guard openConversation?.now != copy else { return }
-        openConversation = copy.map { OpenConversation(now: $0) }
+        if openConversation != copy { openConversation = copy }
     }
 
     /// A reader shows `model`: it is read again as mail changes, for as long as the reader keeps it.
@@ -612,7 +642,9 @@ final class Mailbox {
     /// x: mark the row the keyboard is on, the message open in the list, or take its mark off. With no row of the
     /// list open, it says so.
     func markOpen() {
-        guard let open = app?.selection.copy, let row = row(of: open) else { return saysNothingChosen() }
+        guard let open = app?.selection.copy, let row = row(of: rowGoesBy(open)) else {
+            return saysNothingChosen()
+        }
         toggleMark(row)
     }
 
@@ -809,11 +841,13 @@ final class Mailbox {
     /// row (`attended`), or where they are among the marks every one of those, still being read too. Only the marks are
     /// ever several.
     func about(_ copies: [MailCopy]) async -> (copies: [MailCopy], names: [RowName]) {
-        guard copies.count > 1, copies.allSatisfy(marks.contains) else { return (copies, copies.map(attended)) }
-        let rows = await targets(standing: false), marked = rows.map(MailCopy.init), now = marked.map(goesBy)
-        let held = app?.list?.positions(of: Set(now)) ?? [:]
-        return (marked, zip(rows, now).map { row, now in
-            attended(now, by: held[now].flatMap { app?.list?.row(at: $0) } ?? row)
+        guard copies.count > 1, copies.allSatisfy({ marks.contains(rowGoesBy($0)) }) else {
+            return (copies, copies.map(attended))
+        }
+        let rows = await targets(standing: false), marked = rows.map(MailCopy.init)
+        let held = app?.list?.positions(of: Set(marked)) ?? [:]
+        return (marked, zip(rows, marked).map { row, copy in
+            attended(copy, by: held[copy].flatMap { app?.list?.row(at: $0) } ?? row)
         })
     }
 
@@ -826,7 +860,7 @@ final class Mailbox {
     /// `copy` by the row that shows it. The conversation open whole is all of it, though its row is left with one
     /// message, the rest filed elsewhere.
     private func attended(_ copy: MailCopy, by row: MessageRow) -> RowName {
-        openConversation?.now == copy && !row.thread.isEmpty ? copy.whole(row.thread) : name(row)
+        openConversation == copy && !row.thread.isEmpty ? copy.whole(row.thread) : name(row)
     }
 
     /// A message neither the list nor a lane holds, as the server says it stands (`standing`), its head as the reader
@@ -1048,7 +1082,7 @@ extension MailApp {
         reader.open(copy)
     }
 
-    /// The conversation open goes by `copy` now, another of its messages, and stays open (`goOnWithConversation`).
+    /// The conversation open goes by `copy` now, another of its messages, and stays open (`goOnWithConversations`).
     func goOn(as copy: MailCopy) {
         selection.copy = copy
         reader.goOn(as: copy)

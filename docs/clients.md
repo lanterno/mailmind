@@ -261,9 +261,10 @@ Every list of mail and every change to mail goes through the contract, in the pa
   the core (`CoreCalls`), which a test answers in its place. The table says which rows show (`setVisible`), the model
   asks the view for them, and rows a person files are left out from the click until the list read after the core's
   answer says how they stand (`leave`, `stay`). Select All reads at once the rows it doesn't hold, from the window's own
-  view, so each mark is the message shown at its place, and stays it as the list changes (`Mailbox.readMarks`,
-  `MailListModel.reading`); a verb asked meanwhile takes what was marked as it was asked (`Mailbox.targets`). The
-  Mac's lanes read the first 200 rows of theirs and 200 more when asked, and keep all they read (`Lists.read`).
+  view, so each mark is the message shown at its place (`Mailbox.readMarks`, `MailListModel.reading`), and stays it as
+  the list changes, or its conversation, as on the page (`Mailbox.goOnWithConversations`); a verb asked meanwhile takes
+  what was marked as it was asked (`Mailbox.targets`). The Mac's lanes read the first 200 rows of theirs and 200 more
+  when asked, and keep all they read (`Lists.read`).
 - **Android** holds its list the same way (`MailListModel.kt`), for the mailbox over `CoreHost` and for the demo over a
   `Session`. Its rows leave at the tap too, until the list has heard since the answer (`leave`, `answered`), and a mark
   shows in the reader at once.
@@ -275,7 +276,7 @@ Every list of mail and every change to mail goes through the contract, in the pa
   `ConversationModel.readOn`), and so does all of it when the server has none left or can't be asked; a draft sent or
   thrown away goes (`draft`). Its row in the list is its latest message there, so mail that arrives in it makes that row
   another message's: the shell goes on by that message, in the folder it was opened in, and the reader keeps what it
-  shows (`useMailbox`'s `follow`, `Mailbox.goOnWithConversation`). Mail that joins it to another conversation takes its
+  shows (`useMailbox`'s `follow`, `Mailbox.goOnWithConversations`). Mail that joins it to another conversation takes its
   id: asked with a message of it (`key`), the route answers it under the id it has now, and the shell goes on under
   that. On the Mac a reply being written in the reader's box, or closed there with its words kept since the conversation
   was opened, keeps the message it answers whatever comes (`Composing.answering`).

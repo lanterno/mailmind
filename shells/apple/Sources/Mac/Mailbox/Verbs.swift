@@ -301,8 +301,7 @@ extension Mailbox {
         let copies = asked.map(goesBy)
         let leaving = Set(copies)
         // The windows of their own may show the conversation by a message it went by before.
-        var shown = leaving.union(asked)
-        if let open = openConversation, asked.contains(open.now) { shown.formUnion(open.before) }
+        let shown = leaving.union(asked).union(messagesBefore(leaving))
         let after = nextOpen(leaving: leaving)
         let gone = Departure(copies: copies, left: after == nil ? nil : app?.selection.copy, to: after.flatMap { $0 },
                              windows: windowsShowing(shown), list: app?.list, lane: lane)
@@ -348,8 +347,10 @@ extension Mailbox {
 
     func nextOpen(leaving: Set<MailCopy>) -> MailCopy?? {
         guard let open = app?.selection.copy else { return nil }
-        guard leaving.contains(open) else { return nil }
-        if let app, app.place == app.listed, let list = app.list, let at = list.position(of: open) {
+        // A message read alone leaves with its row too, where that was marked and mail has made it a conversation's.
+        let row = rowGoesBy(open)
+        guard leaving.contains(open) || leaving.contains(row) else { return nil }
+        if let app, app.place == app.listed, let list = app.list, let at = list.position(of: row) {
             return Self.next(after: at, leaving: leaving, list.row(at:))
         }
         if let hits = lane?.hits, let at = hits.firstIndex(where: { MailCopy($0) == open }) {

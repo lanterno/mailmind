@@ -66,7 +66,7 @@ struct ReaderPane: View {
     /// stands for one. One open stays so when its row is left with one message, the rest filed elsewhere.
     private var thread: Thread? {
         guard prefs.conversations, let row, !row.thread.isEmpty,
-              row.whole || app.mailbox.openConversation?.now == MailCopy(row) else { return nil }
+              row.whole || app.mailbox.openConversation == MailCopy(row) else { return nil }
         return Thread(account: row.account, id: row.thread)
     }
 
@@ -143,7 +143,7 @@ struct ReaderPane: View {
             app.mailbox.shows(model)
             await model.load()
         }
-        .onChange(of: conversation?.id) { app.mailbox.goOnWithConversation() }
+        .onChange(of: conversation?.id) { app.mailbox.goOnWithConversations() }
         .task(id: openCopy) { await dwell() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await composing.readPreferences() }
