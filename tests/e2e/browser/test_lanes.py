@@ -190,6 +190,32 @@ def test_j_moves_through_a_lane(page, world):
     clean(page)
 
 
+@pytest.mark.parametrize("view, name, line", [("feed", NEWS, ".fr-card"), ("papertrail", RECEIPT, ".pt-row")])
+def test_k_brings_what_it_opens_in_a_lane_out_from_under_the_lists_head(page, world, view, name, line):
+    for i in range(20):
+        world.server.deliver(w.ADA, "INBOX", w.variant(name, Message_ID=f"<more-{i}@example.test>", Subject=f"Number {i}",
+                                                       Date=f"Tue, 01 Sep 2026 10:{i:02d}:00 +0000"))
+    world.sync(w.ADA, "INBOX")
+    lane(page, view)
+    page.locator(line, has_text="Number 5").click()
+    for _ in range(10):
+        page.keyboard.press("k")
+        page.wait_for_timeout(100)
+    expect(page.locator(f"{line}.reading")).to_contain_text("Number 15")
+    opened, head = page.locator(f"{line}.reading").bounding_box(), page.locator(".listhead").bounding_box()
+    assert opened["y"] >= head["y"] + head["height"] - 1
+    clean(page)
+
+
+def test_a_word_too_long_for_the_feed_wraps_and_the_list_scrolls_no_way_but_down(page, world):
+    world.deliver(w.ADA, "INBOX", w.variant(NEWS, Message_ID="<issue-220@loom.example.test>",
+                                            Subject="Donaudampfschifffahrtsgesellschaftskapitaenswitwenpension"))
+    lane(page, "feed")
+    expect(page.locator(".fr-card", has_text="Donaudampfschiff")).to_be_visible()
+    assert page.locator("#list").evaluate("el => el.scrollWidth - el.clientWidth") == 0
+    clean(page)
+
+
 def test_a_lane_in_the_palette_opens_as_a_lane(page, world):
     page.goto(f"/m/{w.ADA}/INBOX")
     expect(page.locator("#monos")).not_to_be_empty()
