@@ -5,6 +5,7 @@ use mm_kernel::errors::Fault;
 use mm_mailbox::ingest::SyncError;
 use mm_mailbox::reconcile::{EVERY_AT_LEAST, Pruned, empty_search, next_round, renumbered};
 use mm_mailbox::session::ServerError;
+use mm_mailbox::sync_health::may_pass;
 use mm_mailbox::syncing::error_kind;
 use serde_json::json;
 
@@ -60,7 +61,12 @@ fn a_syncs_failure_is_called_by_its_class_alone() {
     assert_eq!(error_kind(SyncError::Server(ServerError::Refused("LoginRefused"))), "AUTH");
     assert_eq!(error_kind(unreachable("ConnectionRefused")), "NETWORK");
     assert_eq!(error_kind(unreachable("NameNotResolved")), "NETWORK");
+    assert_eq!(error_kind(unreachable("ConnectionLost")), "NETWORK");
     assert_eq!(error_kind(unreachable("TlsError")), "NETWORK");
+    assert_eq!(error_kind(unreachable("GentleMailUnreachable")), "NETWORK");
+    assert_eq!(error_kind(SyncError::Server(ServerError::Failed(Fault::new("SignInUnreachable")))), "NETWORK");
+    // A certificate no trusted root vouches for is no trouble that may pass.
+    assert!(!may_pass("CertificateNotVerified", error_kind(unreachable("CertificateNotVerified"))));
     assert_eq!(error_kind(SyncError::Server(ServerError::Refused("BadMailbox"))), "IMAP");
     assert_eq!(error_kind(SyncError::Store(Fault::new("StorageError"))), "UNKNOWN");
     assert_eq!(error_kind(SyncError::UnknownAccount), "UNKNOWN");

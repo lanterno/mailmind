@@ -348,9 +348,9 @@ fn a_failure_held_back_still_logs_its_class() {
     let kept = logged();
     let world = World::with(&[ADA]);
     // A class no other test here fails by, as every test logs to the one sink.
-    fail(&world, ADA, ServerError::Unreachable("ConnectTimeout"));
+    fail(&world, ADA, ServerError::Unreachable("NameNotResolved"));
     syncing(&world).sync_guarded(None);
-    let said = r#"INFO [sync] an account's sync failed; it shows if the next fails too [] (Some("ConnectTimeout"))"#;
+    let said = r#"INFO [sync] an account's sync failed; it shows if the next fails too [] (Some("NameNotResolved"))"#;
     assert!(kept.lock().unwrap().iter().any(|line| line == said), "{:?}", kept.lock().unwrap());
 }
 
@@ -367,18 +367,18 @@ fn a_failure_held_back_still_logs_its_class() {
 fn a_failed_syncs_log_lines_name_no_account_and_its_status_and_record_do() {
     let kept = logged();
     let world = World::with(&[ADA]);
-    fail(&world, ADA, ServerError::Unreachable("ConnectTimeoutNamingNone"));
+    fail(&world, ADA, ServerError::Unreachable("BadServerName"));
     let syncing = syncing(&world);
     // Held back once, then shown: both lines a failing account's sync writes.
     syncing.sync_guarded(None);
     syncing.sync_guarded(None);
     let said = kept.lock().unwrap().clone();
     let held_back =
-        r#"INFO [sync] an account's sync failed; it shows if the next fails too [] (Some("ConnectTimeoutNamingNone"))"#;
+        r#"INFO [sync] an account's sync failed; it shows if the next fails too [] (Some("BadServerName"))"#;
     assert!(said.iter().any(|line| line == held_back), "{said:?}");
     // No line of any sync here, in its message, a field or its class, holds an address.
     assert!(said.iter().all(|line| !line.contains('@') && !line.contains("example.test")), "{said:?}");
-    assert_eq!(standing(&syncing, ADA), error("ConnectTimeoutNamingNone"));
+    assert_eq!(standing(&syncing, ADA), error("BadServerName"));
     assert_eq!(world.recorded.load(Ordering::SeqCst), 1, "the record names the account, with its class");
 }
 

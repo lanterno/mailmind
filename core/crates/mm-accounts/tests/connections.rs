@@ -255,8 +255,10 @@ fn a_failure_says_what_went_wrong_in_words_of_its_own() {
         ("NoCredential", "no password"),
         ("TLSPinMismatch", "certificate changed"),
         ("NameNotResolved", "host not found"),
-        ("CertificateNotVerified", "SSLCertVerificationError"),
-        ("ConnectionLost", "ConnectionLost"),
+        ("CertificateNotVerified", "certificate not trusted"),
+        ("TlsError", "no secure connection"),
+        ("ConnectionLost", "connection lost"),
+        ("NoImapServer", "NoImapServer"),
     ] {
         let w = world(Some(class));
         let answer = w.connections.test(&object(json!({"email": ADA}))).unwrap();
@@ -394,7 +396,7 @@ fn an_outgoing_server_that_wont_take_the_login_says_so_after_smtp() {
         ("LoginRefused", "SMTP AUTHENTICATIONFAILED"),
         ("ConnectionRefused", "SMTP connection refused"),
         ("Timeout", "SMTP timeout"),
-        ("CertificateNotVerified", "SMTP SSLCertVerificationError"),
+        ("CertificateNotVerified", "SMTP certificate not trusted"),
     ] {
         let w = world_sending(None, Some(class));
         let answer = w.connections.test(&object(json!({"email": ADA}))).unwrap();

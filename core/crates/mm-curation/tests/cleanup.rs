@@ -1,6 +1,5 @@
-//! A sender's cleanup and its unsubscribe: what a cleanup is before anything happens, what trying a way out comes to,
-//! where the way comes from, and that a way this server can't send yet changes nothing. On fakes behind Curation's
-//! ports, with no database and no I/O.
+//! A sender's cleanup and its unsubscribe: what a cleanup is before anything happens, what trying a way out comes to
+//! and where the way comes from. On fakes behind Curation's ports, with no database and no I/O.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

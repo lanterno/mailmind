@@ -17,7 +17,7 @@ use mm_server::perimeter::Own;
 use mm_server::real::Sanitizing;
 use mm_server::{App, Seams};
 
-const NOT_YET: Fault = Fault::new("CredentialStyleNotOnTheRustServerYet");
+const NOT_READ_HERE: Fault = Fault::new("CredentialNotReadHere");
 const INSTALL_DB_KEY: &str = "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e";
 
 #[derive(Debug)]
@@ -131,8 +131,8 @@ fn password(app: &App, email: &str) -> Result<String, Fault> {
 #[test]
 fn a_persons_app_reads_no_variable_no_1password_and_no_bridge_password_from_the_environment() {
     let person = assemble(Mode::Person);
-    assert_eq!(password(&person.app, "ada@example.test"), Err(NOT_YET));
-    assert_eq!(password(&person.app, "bob@example.test"), Err(NOT_YET));
+    assert_eq!(password(&person.app, "ada@example.test"), Err(NOT_READ_HERE));
+    assert_eq!(password(&person.app, "bob@example.test"), Err(NOT_READ_HERE));
     // The Bridge's password is looked for in the person's own keychain alone, which holds none.
     let bridge = password(&person.app, "cy@example.test");
     assert!(bridge.is_err(), "{bridge:?}");

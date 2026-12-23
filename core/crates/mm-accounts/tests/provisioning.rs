@@ -352,8 +352,8 @@ fn a_session_login_is_a_bearer_token_from_the_sign_in() {
     let account = world.directory.get("ada@example.test").unwrap().unwrap();
 
     // With no sign-in's tokens given, there is nothing to log in with yet; and never a password.
-    assert_eq!(world.directory.login_secret(&account).unwrap_err(), Fault::new("CredentialStyleNotOnTheRustServerYet"));
-    assert_eq!(world.directory.password(&account).unwrap_err(), Fault::new("CredentialStyleNotOnTheRustServerYet"));
+    assert_eq!(world.directory.login_secret(&account).unwrap_err(), Fault::new("CredentialNotReadHere"));
+    assert_eq!(world.directory.password(&account).unwrap_err(), Fault::new("CredentialNotReadHere"));
 
     let tokens = Arc::new(Tokens::default());
     let directory = world.directory.reading_tokens(tokens.clone());

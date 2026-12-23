@@ -101,7 +101,7 @@ fn a_certificate_not_trusted_says_no_password_was_sent() {
 
 #[test]
 fn the_outgoing_servers_trouble_says_reading_mail_works() {
-    for class in ["LoginRefused", "ConnectionRefused", "CertificateNotVerified", "TlsError", "SMTPServerDisconnected"] {
+    for class in ["LoginRefused", "ConnectionRefused", "CertificateNotVerified", "TlsError", "ConnectionLost"] {
         let said = said_of(quiet(LoginTrouble(class)), at("proton", Some("127.0.0.1"), "pia@proton.me"), true);
         assert!(said.says.starts_with("Reading mail works, but"), "{class}: {}", said.says);
     }
@@ -115,6 +115,6 @@ fn a_port_no_connection_could_reach_says_what_a_port_is() {
 
 #[test]
 fn anything_else_says_what_to_check() {
-    let said = said_of("ConnectionLost", imap("ada@example.test"), false);
+    let said = said_of(quiet(LoginTrouble("ConnectionLost")), imap("ada@example.test"), false);
     assert_eq!(said.says, "MailMind couldn't log in. Check the address, the password and the server's settings.");
 }

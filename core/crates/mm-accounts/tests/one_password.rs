@@ -233,11 +233,11 @@ fn an_accounts_password_is_read_from_1password_its_spaces_out_when_it_asks() {
 }
 
 #[test]
-fn a_directory_given_no_way_to_read_1password_says_it_cant_yet() {
+fn a_directory_given_no_way_to_read_1password_says_so() {
     let Value::Object(raw) = json!({"accounts": [entry(ADA, "imap", json!({"op": REF}))]}) else { unreachable!() };
     let directory = Directory::new(Arc::new(File(Mutex::new(raw))), Arc::new(Held), Arc::new(At));
     let ada = directory.get(ADA).unwrap().unwrap();
-    assert_eq!(directory.password(&ada).unwrap_err(), Fault::new("CredentialStyleNotOnTheRustServerYet"));
+    assert_eq!(directory.password(&ada).unwrap_err(), Fault::new("CredentialNotReadHere"));
 }
 
 #[test]

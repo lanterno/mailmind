@@ -104,6 +104,7 @@ fn each_command_says_its_word_and_the_rows_it_is_about() {
         Command::File { verb: FilingVerb::Trash, rows: rows() },
         Command::Move { to: "Clients".to_owned(), rows: rows() },
         Command::Flag { flag: MailFlag::Flagged, on: true, rows: rows() },
+        Command::Opened { rows: rows() },
         Command::Snooze { rows: rows(), when },
         Command::Unsnooze { rows: rows() },
         Command::Mute { rows: rows() },

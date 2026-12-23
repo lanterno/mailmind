@@ -140,7 +140,7 @@ fn the_password_comes_from_the_keychain_item_the_credential_names() {
     env["credential"] = json!({"env": "ADA_PASSWORD"});
     let (directory, _) = self::directory(json!([env]));
     let account = directory.get("ada@example.test").unwrap().unwrap();
-    assert_eq!(directory.password(&account).unwrap_err(), Fault::new("CredentialStyleNotOnTheRustServerYet"));
+    assert_eq!(directory.password(&account).unwrap_err(), Fault::new("CredentialNotReadHere"));
 
     let mut missing = ada();
     missing["credential"] = json!({"keychain": "account:nobody@example.test"});

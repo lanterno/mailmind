@@ -1001,7 +1001,7 @@ final class AccountFixTests: XCTestCase {
         XCTAssertNil(fix("AUTH", "proton", credential: "proton_bridge"), "Bridge's password has a card of its own")
         XCTAssertEqual(fix("NETWORK", "imap"), .server)
         XCTAssertNil(fix("NETWORK", "gmail"), "Gmail's servers aren't typed")
-        for kind in ["TIMEOUT", "UIDVALIDITY", "TLS_PIN", "IMAP", "UNKNOWN"] {
+        for kind in ["TIMEOUT", "TLS_PIN", "IMAP", "UNKNOWN"] {
             XCTAssertNil(fix(kind, "imap"), "\(kind): nothing in the sheet fixes it")
         }
 
@@ -1102,7 +1102,7 @@ final class AccountFixTests: XCTestCase {
         // A password read from 1Password or a variable is changed there, and the card says so.
         let elsewhere = StatusWords.syncProblem("AUTH", type: "imap")
         XCTAssertTrue(elsewhere.contains("where MailMind reads this account’s password"), elsewhere)
-        for kind in ["AUTH", "NETWORK", "TIMEOUT", "UIDVALIDITY", "TLS_PIN", "IMAP", "UNKNOWN"] {
+        for kind in ["AUTH", "NETWORK", "TIMEOUT", "TLS_PIN", "IMAP", "UNKNOWN"] {
             for type in ["gmail", "imap", "proton"] {
                 for fix in [nil, AccountFix.appPassword, .password, .server] {
                     let said = StatusWords.syncProblem(kind, type: type, error: "LoginRefused", fix: fix)
@@ -1174,10 +1174,10 @@ final class AccountFixTests: XCTestCase {
         XCTAssertTrue(StatusWords.syncProblem("AUTH").hasPrefix("The server turned down the password"),
                       "the Sync card's words for a password turned down")
         let logins = ["AUTHENTICATIONFAILED", "no password", "connection refused", "host not found", "timeout",
-                      "certificate changed", "SSLCertVerificationError", "SSLError", "abort", "ConnectionResetError"]
+                      "certificate changed", "certificate not trusted", "no secure connection", "connection lost"]
         for detail in logins + ["port must be 1–65535", "SMTP port must be 1–65535", "SMTP NoSmtpServer"] {
             let words = try XCTUnwrap(Tested.plainWords(of: detail), detail)
-            for code in ["AUTHENTICATIONFAILED", "SSL", "abort", "timeout", "refused", "–65535", "Error", "Smtp"] {
+            for code in ["AUTHENTICATIONFAILED", "timeout", "refused", "–65535", "Smtp"] {
                 XCTAssertFalse(words.contains(code), "\(detail): \(words)")
             }
         }
@@ -1186,8 +1186,8 @@ final class AccountFixTests: XCTestCase {
             XCTAssertTrue(words.contains("outgoing server"), "\(detail): \(words)")
             XCTAssertFalse(words.contains("SMTP"), "\(detail): \(words)")
         }
-        // Another error's name, which no person needs, says nothing; nor does no class, as Gmail's sentences have.
-        XCTAssertNil(Tested.plainWords(of: "ValueError"))
+        // A class with no words, which no person needs, says nothing; nor does none, as Gmail's sentences have.
+        XCTAssertNil(Tested.plainWords(of: "NoImapServer"))
         XCTAssertNil(Tested.plainWords(of: nil))
     }
 
@@ -1430,13 +1430,14 @@ extension AccountFixTests {
         XCTAssertEqual(ada.inSheet(wrong), .failed("The server didn't accept that address and password. Check them; if "
                                                    + "your provider offers app passwords, make one and paste it here."))
         for said in ["no password", "SMTP AUTHENTICATIONFAILED", "connection refused", "timeout", "host not found",
-                     "certificate changed", "SSLCertVerificationError", "SMTP SSLError", "SMTP port must be 1–65535"] {
+                     "certificate changed", "certificate not trusted", "SMTP no secure connection",
+                     "SMTP port must be 1–65535"] {
             XCTAssertTrue(Tested.saidInFull(said), said)
         }
         let lost = Tested.failed("MailMind couldn't log in. Check the address, the password and the server's settings.",
-                                 detail: "ConnectionResetError")
+                                 detail: "connection lost")
         XCTAssertEqual(ada.inSheet(lost), lost, "the general sentence: what kind of trouble it was stays")
-        XCTAssertEqual(Tested.plainWords(of: "ConnectionResetError"), "The connection to the server was lost.")
+        XCTAssertEqual(Tested.plainWords(of: "connection lost"), "The connection to the server was lost.")
         XCTAssertFalse(Tested.saidInFull(nil))
     }
 
