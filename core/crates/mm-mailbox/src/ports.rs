@@ -239,8 +239,8 @@ pub enum Opened {
     CatchingUp,
 }
 
-/// The sync a folder's opening starts (`on_open`, `scanning_first`), or a copy MailMind put there that couldn't be
-/// read back (`read_again`).
+/// The sync a folder's opening starts (`on_open`, `scanning_first`), a copy MailMind put there that couldn't be read
+/// back (`read_again`), or a reconcile that found it numbered afresh (`catch_up`).
 pub trait FolderSyncs: Send + Sync + fmt::Debug {
     /// A folder opens: its first scan, or a catch-up if one is due, waited for a moment.
     fn on_open(&self, account: &str, folder: &str) -> Result<Opened, Fault>;
@@ -250,6 +250,8 @@ pub trait FolderSyncs: Send + Sync + fmt::Debug {
     /// where they were put failed; and where that fails too, catch the folder up, if it has been read before.
     /// `folder-synced` says when it ends. Best effort: it never fails what asked.
     fn read_again(&self, account: &str, folder: &str, message_ids: &[String]);
+    /// Catch the folder up now, in the background, if it has been read before. Best effort too.
+    fn catch_up(&self, account: &str, folder: &str);
 }
 
 /// The accounts as the Mailbox's reads name them.

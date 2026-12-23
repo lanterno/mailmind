@@ -179,6 +179,11 @@ impl Inner {
             Ok(Err(error)) => log::warning(TAG, "a copy filed couldn't be read back", &[], Some(error.class())),
             _ => {}
         }
+        self.catch_up(account, folder)
+    }
+
+    /// A sync of the folder in the background, if a scan of it has begun.
+    fn catch_up(self: &Arc<Inner>, account: &str, folder: &str) -> Result<(), Fault> {
         if self.stored.scan_begun(account, folder)? {
             self.folder_sync(account, folder, false)?;
             // That took the folder for caught up as it began: should it fail, its next open still catches it up.
@@ -288,5 +293,11 @@ impl FolderSyncs for FolderOpening {
                 log::warning(TAG, "a folder MailMind put mail in couldn't be read again", &[], Some(fault.class));
             }
         }));
+    }
+
+    fn catch_up(&self, account: &str, folder: &str) {
+        if let Err(fault) = self.0.catch_up(account, folder) {
+            log::warning(TAG, "a folder numbered afresh couldn't be caught up", &[], Some(fault.class));
+        }
     }
 }

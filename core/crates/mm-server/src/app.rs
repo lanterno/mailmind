@@ -653,6 +653,7 @@ impl App {
             servers,
             gates: gates.clone(),
             folders: folders.clone(),
+            syncs: syncs.clone(),
             events: mailbox_events,
             clock: seams.clock.clone(),
             stats: stats.clone(),

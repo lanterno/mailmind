@@ -4,6 +4,8 @@
 //!
 //! It never prunes on a server's error, on a folder the server renumbered, or on an empty SEARCH against mail
 //! stored, and only what was stored before its SEARCH may go: the sync passes no gate, and can store mail meanwhile.
+//! A folder found renumbered is caught up in the background: only the Inbox is synced unasked, so what is stored of any
+//! other would stay as it was until someone opened it, and mail filed there since might be listed nowhere.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -19,6 +21,7 @@ use serde_json::{Value, json};
 use crate::command_ports::{self, CommandStore, MoveAccounts};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
+use crate::ports::FolderSyncs;
 use crate::session::{self, MailServers, Search, ServerError, select_or_gone};
 use crate::stats::LiveStats;
 use crate::sync_ports::{Events, MailboxEvent};
@@ -78,6 +81,7 @@ pub struct Reconciler {
     servers: Arc<dyn MailServers>,
     gates: Arc<dyn Gates>,
     folders: Arc<Folders>,
+    syncs: Arc<dyn FolderSyncs>,
     events: Arc<dyn Events>,
     clock: Arc<dyn Clock>,
     stats: Arc<LiveStats>,
@@ -93,6 +97,7 @@ pub struct ReconcilerParts {
     pub servers: Arc<dyn MailServers>,
     pub gates: Arc<dyn Gates>,
     pub folders: Arc<Folders>,
+    pub syncs: Arc<dyn FolderSyncs>,
     pub events: Arc<dyn Events>,
     pub clock: Arc<dyn Clock>,
     /// The counts the page shows, which a prune moves.
@@ -101,8 +106,8 @@ pub struct ReconcilerParts {
 
 impl Reconciler {
     pub fn new(parts: ReconcilerParts) -> Reconciler {
-        let ReconcilerParts { store, accounts, servers, gates, folders, events, clock, stats } = parts;
-        Reconciler { store, accounts, servers, gates, folders, events, clock, stats, turn: AtomicUsize::new(0) }
+        let ReconcilerParts { store, accounts, servers, gates, folders, syncs, events, clock, stats } = parts;
+        Reconciler { store, accounts, servers, gates, folders, syncs, events, clock, stats, turn: AtomicUsize::new(0) }
     }
 
     /// The folders reconcile looks at: each one a sync has stored, INBOX first.
@@ -146,6 +151,9 @@ impl Reconciler {
         };
         let stored_uidvalidity = command_ports::read(&*self.store, |tx| tx.uidvalidity(email, folder))?;
         if let Some(why) = renumbered(uidvalidity, stored_uidvalidity) {
+            if !dry_run {
+                self.syncs.catch_up(email, folder);
+            }
             res.error = Some(why);
             return Ok(res);
         }
