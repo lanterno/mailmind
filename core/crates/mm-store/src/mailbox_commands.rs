@@ -394,8 +394,13 @@ impl Tx for Block<'_> {
             .map(|_| ())
     }
 
-    fn reset_running(&self) -> Result<(), Fault> {
-        self.run("UPDATE mail_commands SET state='queued' WHERE state='running'", []).map(|_| ())
+    fn reset_running(&self, silent_until: i64) -> Result<(), Fault> {
+        self.run(
+            "UPDATE mail_commands SET state='queued', silent_until=CASE begun WHEN 1 THEN ? ELSE silent_until END \
+             WHERE state='running'",
+            [silent_until],
+        )
+        .map(|_| ())
     }
 
     fn requeue(&self, id: i64) -> Result<bool, Fault> {

@@ -72,8 +72,7 @@ impl MailCommands {
             Ok(outcome) if outcome.wont_happen() => {
                 match told {
                     Told::Now => drop(command_ports::write(&*self.store, |tx| Self::forget(tx, row.id))?),
-                    // No Retry finds a folder the account hasn't, so that one leaves nothing in the tray either.
-                    Told::Later => self.give_up(row, command::why_given_up(outcome), outcome != Outcome::NoFolder)?,
+                    Told::Later => self.wont_happen(row, outcome)?,
                 }
                 Ok(outcome)
             }
@@ -284,6 +283,12 @@ impl MailCommands {
     }
 
     // ── a change that won't happen ──
+
+    /// The change `row` won't happen, as its try came to say, with no one waiting to hear: given up on, and kept in the
+    /// tray for a Retry but where the account has no folder for it, which none finds.
+    pub(super) fn wont_happen(&self, row: &Command, outcome: Outcome) -> Result<(), Fault> {
+        self.give_up(row, command::why_given_up(outcome), outcome != Outcome::NoFolder)
+    }
 
     /// The change `row` won't happen, and why, with no one waiting to hear: given back, `kept` in the tray for a Retry,
     /// and told to the clients and the log.

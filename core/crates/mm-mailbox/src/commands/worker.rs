@@ -9,7 +9,7 @@ use mm_kernel::errors::Fault;
 use mm_kernel::log::{self, Field};
 
 use super::{MailCommands, TAG, TryFailed};
-use crate::command::{self, Command, Outcome};
+use crate::command::{Command, Outcome};
 use crate::command_ports;
 use crate::gates::{Priority, Refused, Wait, on_gate};
 use crate::sync_ports::MailboxEvent;
@@ -42,7 +42,7 @@ impl MailCommands {
                 log::info(TAG, "applied #%(id)s %(what)s", &told);
                 Ok(())
             }
-            Ok(outcome) if outcome.wont_happen() => self.give_up(row, command::why_given_up(outcome), true),
+            Ok(outcome) if outcome.wont_happen() => self.wont_happen(row, outcome),
             // No attempt at it.
             Ok(Outcome::Queued) => command_ports::write(&*self.store, |tx| tx.put_back(row.id, 0)),
             // An Undo, a Discard or a newer mark got there first.
@@ -106,9 +106,11 @@ impl Queue for MailCommands {
         self.kicked.clone()
     }
 
-    /// At boot: rows a crash left running go back to the queue.
+    /// At boot: rows a crash left running go back to the queue. The server of one whose try had begun may be at it
+    /// still, so it is left alone for as long as after a silence.
     fn recover(&self) -> Result<(), Fault> {
-        command_ports::write(&*self.store, |tx| tx.reset_running())
+        let until = MailCommands::now(self) + Self::AFTER_SILENCE;
+        command_ports::write(&*self.store, |tx| tx.reset_running(until))
     }
 
     fn now(&self) -> i64 {

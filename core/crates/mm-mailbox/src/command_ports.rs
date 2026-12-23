@@ -134,8 +134,8 @@ pub trait Tx {
     /// The server holds the change: it never runs again.
     fn mark_applied(&self, id: i64) -> Result<(), Fault>;
     fn finish(&self, id: i64, at: &str) -> Result<(), Fault>;
-    /// Rows a crash left running go back to the queue.
-    fn reset_running(&self) -> Result<(), Fault>;
+    /// Rows a crash left running go back to the queue, those begun left alone until `silent_until`.
+    fn reset_running(&self, silent_until: i64) -> Result<(), Fault>;
     /// A row in error back in the queue, its attempts counted afresh; false when it isn't in error.
     fn requeue(&self, id: i64) -> Result<bool, Fault>;
     /// Delete a row whose change hasn't happened, claimed or not; false once it has.

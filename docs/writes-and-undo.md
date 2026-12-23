@@ -57,7 +57,8 @@
 - A try that heard nothing back may still be going on over there. Its change is left alone for `AFTER_SILENCE` (60 s,
   `mail_commands.silent_until`), whichever try comes to it: a copy still being made, asked for again, would be made
   twice, and an older mark would land over the newer one that took its place, which waits the silence out too. That is
-  apart from when it is next due, which a server that answers again brings forward (`release`). An Undo or a Discard in
+  apart from when it is next due, which a server that answers again brings forward (`release`). A try the process ended
+  in the middle of is a silence as well, from the next start (`MailCommands::recover`). An Undo or a Discard in
   a silence says it is done only of what the server has done for certain (`STILL_AT_IT` else, a 502): a message found
   where it was may leave yet. One limit is left: where a move or its Undo landed unheard and the message has moved on
   since, what was asked of it before finds nothing at its UID and is taken for done: a mark is lost, and a move leaves
@@ -70,9 +71,9 @@
   `MailboxEvent::Restored`, saying the change's kind and why (`MailCommands::give_up`). A mark nobody asked for
   (`marks::By::Itself`: a message opened is read, mail that comes to a muted conversation is, one woken is unread, and a
   filter marks what it was made for) is given back with nothing said but that mail changed, and nothing kept for the
-  tray. A `no_folder` in a try after its answer leaves nothing in the tray, as no Retry would find a folder: once one of
-  a request's moves meets it, the rest of that account's are given back with no server asked (`MailCommands::forgo`),
-  and the one event is all that is told.
+  tray. A `no_folder` leaves nothing in the tray either, as no Retry would find a folder: once one of a request's moves
+  meets it in a try after its answer, the rest of that account's are given back with no server asked
+  (`MailCommands::forgo`), and the one event is all that is told.
 - Undo of a move not yet applied gives it back too, and so does a Discard, of a mark as well. One a try may have reached
   the server with (`begun`, its answer lost) is put back there first (`commands/taking_back.rs`,
   `ServerOps::bring_back`): moved back if it moved, or its original's `\Deleted` taken off and the try's copy removed if
