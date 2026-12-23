@@ -164,8 +164,8 @@ impl Gateway {
         }
     }
 
-    /// Why a call for `feature` would be held back now ("yielding", "away", "limit", "breaker"), or None when it
-    /// would go. Background work asks before it starts.
+    /// Why a call for `feature` would be held back now ("closing", "yielding", "away", "limit", "breaker"), or None
+    /// when it would go. Background work asks before it starts.
     pub fn held_back(&self, feature: &str, model: Option<&str>) -> Option<&'static str> {
         let force = self.in_force();
         let name = model.filter(|m| !m.is_empty()).unwrap_or(&force.model);

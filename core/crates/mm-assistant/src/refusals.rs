@@ -21,7 +21,7 @@ pub enum NotSent {
     /// An interactive call at the daily limit, which the person hasn't said may go over: what today's calls cost, and
     /// the limit, in micro-dollars.
     OverLimit { spent: i64, limit: i64 },
-    /// Background or speculative work that may not start now: "yielding", "away", "limit" or "breaker".
+    /// Background or speculative work that may not start now: "closing", "yielding", "away", "limit" or "breaker".
     Deferred(&'static str),
 }
 

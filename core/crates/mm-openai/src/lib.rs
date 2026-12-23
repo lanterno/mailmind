@@ -25,8 +25,8 @@ use std::time::Duration;
 use mm_assistant::ports::{LanguageModel, ModelError, Prompt, RETRIED, Reply};
 use mm_kernel::ai_provider::{self, AiProvider};
 use mm_kernel::seams::{Outside, Secret};
-use mm_net::Lost;
 use mm_net::http::{self, Endpoint, backoff};
+use mm_net::{Lines, Lost};
 use wire::Without;
 
 /// Seconds per attempt.
@@ -42,6 +42,7 @@ pub struct ChatApi {
     outside: Arc<dyn Outside>,
     timeout: Duration,
     retries: u32,
+    lines: Arc<Lines>,
 }
 
 impl std::fmt::Debug for ChatApi {
@@ -64,13 +65,20 @@ impl ChatApi {
     /// endpoint makes every call fail as unreachable.
     pub fn new(provider: AiProvider, base_url: &str, key: Option<Secret>, outside: Arc<dyn Outside>) -> ChatApi {
         let key = key.filter(|k| !k.expose().is_empty());
-        ChatApi { provider, key, endpoint: Endpoint::parse(base_url), outside, timeout: TIMEOUT, retries: RETRIES }
+        let (endpoint, lines) = (Endpoint::parse(base_url), Arc::default());
+        ChatApi { provider, key, endpoint, outside, timeout: TIMEOUT, retries: RETRIES, lines }
     }
 
     /// The same, each attempt held to `timeout` all told, and a call sent again up to `retries` times.
     pub fn with_limits(mut self, timeout: Duration, retries: u32) -> ChatApi {
         self.timeout = timeout;
         self.retries = retries;
+        self
+    }
+
+    /// The same, its connections held in `lines`, which a stop may end.
+    pub fn held_in(mut self, lines: Arc<Lines>) -> ChatApi {
+        self.lines = lines;
         self
     }
 
@@ -95,7 +103,7 @@ impl ChatApi {
         if self.outside.reach(&endpoint.host).is_err() {
             return Attempt::Lost(Lost("Refused"));
         }
-        match endpoint.send(request, self.timeout) {
+        match endpoint.send_on(&self.lines, request, self.timeout) {
             Ok(response) => Attempt::Answered(response),
             Err(lost) => Attempt::Lost(lost),
         }
@@ -140,12 +148,11 @@ impl ChatApi {
                 }
                 Attempt::Lost(lost) => lost.0 != "Refused",
             };
-            if again && retried < retries {
-                let response = match &attempt {
-                    Attempt::Answered(response) => Some(response),
-                    Attempt::Lost(_) => None,
-                };
-                std::thread::sleep(backoff(response, retried));
+            let response = match &attempt {
+                Attempt::Answered(response) => Some(response),
+                Attempt::Lost(_) => None,
+            };
+            if again && retried < retries && self.lines.wait(backoff(response, retried)) {
                 retried += 1;
                 continue;
             }

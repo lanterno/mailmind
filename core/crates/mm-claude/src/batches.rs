@@ -58,7 +58,8 @@ impl ClaudeApi {
         let requests: Vec<Value> = requests.iter().map(|(id, prompt)| wire::batch_request(id, prompt)).collect();
         let body = serde_json::to_vec(&json!({ "requests": requests }))
             .map_err(|_| ModelError::new("Claude API failed", None))?;
-        // No key says "the same batch", so another try could pay for it twice.
+        // No key says "the same batch", so another try could pay for it twice, and one that a stop let go of would be
+        // paid for and never read.
         let call = Call {
             method: "POST",
             path: BATCHES,
@@ -67,6 +68,7 @@ impl ClaudeApi {
             beta: None,
             body: Some(&body),
             retries: 0,
+            heard_out: true,
         };
         let made = parsed(&self.call(&call)?)?;
         match made.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
@@ -86,6 +88,7 @@ impl ClaudeApi {
             beta: None,
             body: None,
             retries: self.retries,
+            heard_out: false,
         };
         parsed(&self.call(&call)?)
     }
@@ -110,6 +113,7 @@ impl ClaudeApi {
             beta: None,
             body: None,
             retries: self.retries,
+            heard_out: false,
         };
         wire::batch_results(&self.call(&call)?.body, asked)
     }
@@ -125,6 +129,7 @@ impl ClaudeApi {
             beta: None,
             body: None,
             retries: self.retries,
+            heard_out: false,
         };
         self.call(&call).map(drop)
     }

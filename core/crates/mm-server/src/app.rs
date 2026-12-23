@@ -159,7 +159,7 @@ pub struct App {
     pub gates: Arc<dyn Gates>,
     /// Each account's connection, kept between the jobs that hold its gate: closed on a wake and logged out on a quit.
     pub kept: Arc<mm_mailbox::kept::KeptServers>,
-    /// Its open connections to the mail servers, for a stop to end where nothing is said on them.
+    /// Its open connections to the mail servers and to the AI, for a stop to end where nothing is said on them.
     pub(crate) lines: Arc<mm_net::Lines>,
     /// The change queue: a change to the mail on a server, and `work commands`.
     pub commands: Arc<MailCommands>,
@@ -439,6 +439,7 @@ impl App {
                 keychain: keychain_reads,
                 op,
                 outside: seams.outside.clone(),
+                lines: lines.clone(),
                 clock: seams.clock.clone(),
                 zone: zone.clone(),
                 local_ai: seams.local_ai.clone(),
@@ -836,6 +837,7 @@ impl App {
     /// left. Each kept connection is logged out, one a job still has as it comes back, and whatever is open after that
     /// is ended, as its server says nothing.
     pub fn stop(&self, workers: Option<Workers>, grace: Duration) {
+        self.assistant.governor.close();
         if let Some(workers) = workers {
             workers.stop();
         }

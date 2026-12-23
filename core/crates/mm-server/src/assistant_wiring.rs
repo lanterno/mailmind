@@ -64,6 +64,7 @@ use mm_mailbox::folders::Folders;
 use mm_mailbox::gates::Gates;
 use mm_mailbox::ports::BodyFetch;
 use mm_mailbox::session::MailServers;
+use mm_net::Lines;
 use mm_store::Database;
 use mm_store::discovery::DiscoveryStore;
 use serde_json::{Value, json};
@@ -102,6 +103,7 @@ pub(crate) struct ApiEngine {
     keychain: Arc<KeychainReads>,
     op: Arc<OpReads>,
     outside: Arc<dyn Outside>,
+    lines: Arc<Lines>,
     environment: Environment,
     /// Whether this is a webmail person's App, whose AI is reached only where the install says (`fixed_url`): the
     /// install's key never goes to a URL the person chose.
@@ -217,9 +219,11 @@ impl ApiEngine {
         let waits = providers::attempt_limit(made_for.provider, &made_for.base_url);
         let (provider, url, outside) = (made_for.provider, made_for.base_url.as_str(), self.outside.clone());
         let model: Arc<dyn LanguageModel> = if speaks_anthropic(provider) {
-            Arc::new(mm_claude::ClaudeApi::new(key, Some(url), outside).with_limits(waits, mm_claude::RETRIES))
+            let api = mm_claude::ClaudeApi::new(key, Some(url), outside).with_limits(waits, mm_claude::RETRIES);
+            Arc::new(api.held_in(self.lines.clone()))
         } else {
-            Arc::new(mm_openai::ChatApi::new(provider, url, Some(key), outside).with_limits(waits, mm_openai::RETRIES))
+            let api = mm_openai::ChatApi::new(provider, url, Some(key), outside).with_limits(waits, mm_openai::RETRIES);
+            Arc::new(api.held_in(self.lines.clone()))
         };
         *made = Some((made_for, model.clone()));
         model
@@ -308,9 +312,11 @@ impl ModelLists for ApiEngine {
         let key = key.map(|k| Secret::new(k.expose().to_owned()));
         if speaks_anthropic(provider) {
             let key = key.unwrap_or_else(|| Secret::new(String::new()));
-            mm_claude::ClaudeApi::new(key, Some(base_url), self.outside.clone()).list_models()
+            let api = mm_claude::ClaudeApi::new(key, Some(base_url), self.outside.clone());
+            api.held_in(self.lines.clone()).list_models()
         } else {
-            mm_openai::ChatApi::new(provider, base_url, key, self.outside.clone()).list_models()
+            let api = mm_openai::ChatApi::new(provider, base_url, key, self.outside.clone());
+            api.held_in(self.lines.clone()).list_models()
         }
     }
 }
@@ -330,6 +336,8 @@ pub(crate) struct Parts {
     /// What 1Password gave this process, which the Directory shares.
     pub(crate) op: Arc<OpReads>,
     pub(crate) outside: Arc<dyn Outside>,
+    /// What holds the connections the AI is asked on, for a stop to end.
+    pub(crate) lines: Arc<Lines>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) zone: Arc<dyn Zone>,
     /// The model servers on this Mac the finder asks (`Seams::local_ai`).
@@ -400,6 +408,7 @@ impl Assistant {
             keychain,
             op,
             outside,
+            lines,
             clock,
             zone,
             local_ai,
@@ -413,6 +422,7 @@ impl Assistant {
             keychain,
             op,
             outside,
+            lines,
             environment: environment.clone(),
             person,
             install_keys,

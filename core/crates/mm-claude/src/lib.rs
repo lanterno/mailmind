@@ -22,9 +22,9 @@ use mm_assistant::models::FALLBACK_BETA;
 use mm_assistant::ports::{BatchResult, LanguageModel, ModelError, Prompt, RETRIED, Reply};
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::seams::{Outside, Secret};
-use mm_net::Lost;
 use mm_net::http::backoff;
 pub use mm_net::http::{self, Endpoint};
+use mm_net::{Lines, Lost};
 
 /// Where API calls go unless ANTHROPIC_BASE_URL names another.
 pub const DEFAULT_URL: &str = "https://api.anthropic.com";
@@ -42,6 +42,7 @@ pub struct ClaudeApi {
     outside: Arc<dyn Outside>,
     timeout: Duration,
     retries: u32,
+    lines: Arc<Lines>,
 }
 
 impl std::fmt::Debug for ClaudeApi {
@@ -64,7 +65,7 @@ impl ClaudeApi {
     pub fn new(key: Secret, base_url: Option<&str>, outside: Arc<dyn Outside>) -> ClaudeApi {
         let url = base_url.filter(|u| !u.is_empty()).unwrap_or(DEFAULT_URL);
         let endpoint = mm_kernel::ai_provider::base_url(url).and_then(|url| Endpoint::parse(&url));
-        ClaudeApi { key, endpoint, outside, timeout: TIMEOUT, retries: RETRIES }
+        ClaudeApi { key, endpoint, outside, timeout: TIMEOUT, retries: RETRIES, lines: Arc::default() }
     }
 
     /// The same, each attempt held to `timeout` all told, and a call sent again up to `retries` times.
@@ -74,12 +75,18 @@ impl ClaudeApi {
         self
     }
 
+    /// The same, its connections held in `lines`, which a stop may end, but the one a batch is sent on.
+    pub fn held_in(mut self, lines: Arc<Lines>) -> ClaudeApi {
+        self.lines = lines;
+        self
+    }
+
     /// One attempt, which the time limit holds all told: connecting, sending and reading the whole answer.
-    fn attempt(&self, endpoint: &Endpoint, request: &[u8]) -> Attempt {
+    fn attempt(&self, endpoint: &Endpoint, request: &[u8], lines: &Arc<Lines>) -> Attempt {
         if self.outside.reach(&endpoint.host).is_err() {
             return Attempt::Lost(Lost("Refused"));
         }
-        match endpoint.send(request, self.timeout) {
+        match endpoint.send_on(lines, request, self.timeout) {
             Ok(response) => Attempt::Answered(response),
             Err(lost) => Attempt::Lost(lost),
         }
@@ -105,6 +112,8 @@ struct Call<'a> {
     body: Option<&'a [u8]>,
     /// Attempts after the first.
     retries: u32,
+    /// What became of it has to be heard, so no stop ends it.
+    heard_out: bool,
 }
 
 impl ClaudeApi {
@@ -133,19 +142,19 @@ impl ClaudeApi {
         }
         let path = if call.from_root { call.path.to_owned() } else { format!("{}{}", endpoint.base, call.path) };
         let request = http::request(call.method, &path, &endpoint.host_header(), &headers, call.body);
+        let lines = if call.heard_out { Arc::default() } else { self.lines.clone() };
         let mut retried = 0;
         loop {
-            let attempt = self.attempt(endpoint, &request);
+            let attempt = self.attempt(endpoint, &request, &lines);
             let again = match &attempt {
                 Attempt::Answered(response) => RETRIED.contains(&response.status),
                 Attempt::Lost(lost) => lost.0 != "Refused",
             };
-            if again && retried < call.retries {
-                let response = match &attempt {
-                    Attempt::Answered(response) => Some(response),
-                    Attempt::Lost(_) => None,
-                };
-                std::thread::sleep(backoff(response, retried));
+            let response = match &attempt {
+                Attempt::Answered(response) => Some(response),
+                Attempt::Lost(_) => None,
+            };
+            if again && retried < call.retries && lines.wait(backoff(response, retried)) {
                 retried += 1;
                 continue;
             }
@@ -190,6 +199,7 @@ impl LanguageModel for ClaudeApi {
             beta,
             body: Some(&body),
             retries: self.retries,
+            heard_out: false,
         };
         Ok(wire::reply(&parsed(&self.call(&call)?)?, &prompt.model))
     }
@@ -227,8 +237,16 @@ impl ClaudeApi {
                 None => format!("/v1/models?limit={MODELS_PAGE}"),
                 Some(last) => format!("/v1/models?limit={MODELS_PAGE}&after_id={}", query_value(last)?),
             };
-            let call =
-                Call { method: "GET", path: &path, from_root: false, accept: JSON, beta: None, body: None, retries: 0 };
+            let call = Call {
+                method: "GET",
+                path: &path,
+                from_root: false,
+                accept: JSON,
+                beta: None,
+                body: None,
+                retries: 0,
+                heard_out: false,
+            };
             let page = parsed(&self.call(&call)?)?;
             let listed = page.get("data").and_then(serde_json::Value::as_array).cloned().unwrap_or_default();
             let named = listed.iter().filter_map(|m| m.get("id")?.as_str()).filter(|id| !id.is_empty());

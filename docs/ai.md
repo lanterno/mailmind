@@ -262,6 +262,7 @@ keeps its plain count.
   call that goes through closes it (someone asking for something, which still goes), and an hour after
   it opened (`CREDIT_RETRY_SECONDS`) background work tries again, which a Gemini quota for the day
   needs. The log says so once each time it opens.
+- Closing. Once MailMind stops (`close`), no background call starts ([concurrency.md](concurrency.md)).
 
 Background work asks `Gateway::held_back(feature, model)` before a batch, and a call that was held
 back anyway is a `NotSent::Deferred(reason)`. Nothing is counted for it, and `Status::noting` doesn't record it

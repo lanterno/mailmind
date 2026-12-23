@@ -14,6 +14,7 @@
 //!   calls still go, so the person sees the error. An account with no credit left stops every background call too,
 //!   but credit can be added to the same key: the next call that goes through closes it, and
 //!   `CREDIT_RETRY_SECONDS` after it opened, background calls try again.
+//! - Closing. Once MailMind stops (`close`), no background call starts, so a stop waits for no backlog.
 //!
 //! Nothing here is durable: a restart closes the breaker. The day's spending is the ledger's, so the limit holds.
 
@@ -128,6 +129,8 @@ struct State {
     open: HashMap<Scope, Arc<dyn LanguageModel>>,
     /// When every call's scope opened for want of credit, not for a refused key.
     no_credit_at: Option<f64>,
+    /// MailMind is stopping.
+    closed: bool,
 }
 
 #[derive(Debug)]
@@ -159,6 +162,7 @@ impl CostGovernor {
                 rejected: HashMap::new(),
                 open: HashMap::new(),
                 no_credit_at: None,
+                closed: false,
             }),
         }
     }
@@ -182,6 +186,11 @@ impl CostGovernor {
         self.state().last_seen = now;
     }
 
+    /// MailMind is stopping: no background call starts from now on.
+    pub fn close(&self) {
+        self.state().closed = true;
+    }
+
     /// Why a call of `kind` for `feature` may not start now, or None when it may. An interactive call is never held
     /// back here: only `OverLimit` stops one.
     pub fn held_back(
@@ -197,6 +206,9 @@ impl CostGovernor {
         let now = self.now();
         {
             let state = self.state();
+            if state.closed {
+                return Some("closing");
+            }
             if state.running > 0 || state.last_interactive.is_some_and(|last| now - last < YIELD_SECONDS) {
                 return Some("yielding");
             }
