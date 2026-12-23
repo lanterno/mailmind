@@ -884,8 +884,11 @@ final class ListKeysTests: XCTestCase {
         app.mailbox.markOpen()
         app.mailbox.toggleMark(rows[2])
         let asked = app.mailbox.marked
-        for (gone, came) in [(2, Fixture.row(9, unread: true, count: 4, thread: "t2", from: "Lin Mori")),
-                             (1, Fixture.row(8, unread: true, count: 2, thread: "t1", from: "Ada Lovelace"))] {
+        let grown: [(MessageKey, MessageRow)] = [
+            (2, Fixture.row(9, unread: true, count: 4, thread: "t2", from: "Lin Mori")),
+            (1, Fixture.row(8, unread: true, count: 2, thread: "t1", from: "Ada Lovelace")),
+        ]
+        for (gone, came) in grown {
             listed.take(gone)
             listed.put(came)
         }
