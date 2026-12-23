@@ -17,10 +17,11 @@ use mm_mailbox::command::{Accepted, Command, Outcome};
 use mm_mailbox::command_ports::{self, MoveAccount, MoveAccounts, Tokens, Tx};
 use mm_mailbox::commands::{CommandParts, MailCommands, TakenBack};
 use mm_mailbox::destination::Provider;
+use mm_mailbox::folders::Folders;
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait, on_gate};
 use mm_mailbox::ingest::Ingest;
 use mm_mailbox::marks::By;
-use mm_mailbox::ports::{FolderSyncs, MailSession, Opened, SessionError};
+use mm_mailbox::ports::{FolderSyncs, MailSession, MailSessions, Opened, SessionError};
 use mm_mailbox::read_back::ReadsBack;
 use mm_mailbox::reversal::Reversals;
 use mm_mailbox::roles::Folder;
@@ -35,6 +36,9 @@ pub const ADA: &str = "ada@example.test";
 pub const BEA: &str = "bea@example.test";
 /// An account whose server marks what lands in Trash read, as Proton Bridge does.
 pub const PROTON: &str = "proton@example.test";
+/// A Gmail account: its folders are labels, and all but what is in Spam and the Trash is in All Mail.
+pub const GMAIL: &str = "gmail@example.test";
+pub const ALL_MAIL: &str = "[Gmail]/All Mail";
 /// An account removed since its mail was stored.
 pub const GONE: &str = "gone@example.test";
 pub const NOW: i64 = 1_793_620_800;
@@ -49,21 +53,42 @@ pub struct Msg {
     pub words: String,
     pub flags: BTreeSet<String>,
     modseq: u64,
+    /// Its INTERNALDATE, which a copy of it keeps.
+    arrived: i64,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Mailbox {
     last: u32,
     modseq: u64,
     held: BTreeMap<u32, Msg>,
+    /// How many times it was numbered afresh: its UIDVALIDITY is that and 7.
+    renumbered: u32,
+    /// The UID each message had, by its words: Gmail gives one back to its Inbox and to All Mail under it.
+    had: BTreeMap<String, u32>,
+    /// A person may only read it.
+    keeps: bool,
 }
 
 impl Mailbox {
+    fn uidvalidity(&self) -> u32 {
+        7 + self.renumbered
+    }
+
     fn put(&mut self, msg: Msg) -> u32 {
         self.last += 1;
+        self.had.insert(msg.words.clone(), self.last);
+        self.put_at(self.last, msg)
+    }
+
+    fn put_at(&mut self, uid: u32, msg: Msg) -> u32 {
         self.modseq += 1;
-        self.held.insert(self.last, Msg { modseq: self.modseq, ..msg });
-        self.last
+        self.held.insert(uid, Msg { modseq: self.modseq, ..msg });
+        uid
+    }
+
+    fn uid_of(&self, words: &str) -> Option<u32> {
+        self.held.iter().find(|(_, held)| held.words == words).map(|(uid, _)| *uid)
     }
 }
 
@@ -108,6 +133,14 @@ pub enum Doing {
         folder: String,
         uids: Vec<u32>,
     },
+    /// \Inbox put on a message or taken off, asked under whichever of its labels (Gmail): it joins the Inbox, at the
+    /// UID it had there, or leaves it.
+    Label {
+        account: String,
+        folder: String,
+        uids: Vec<u32>,
+        add: bool,
+    },
     /// A COPY under way: what it had read as it began, put where it goes as it ends.
     Put {
         account: String,
@@ -116,7 +149,7 @@ pub enum Doing {
     },
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 struct Mail {
     boxes: BTreeMap<(String, String), Mailbox>,
     /// What every server says it can do, as its capabilities name it.
@@ -139,7 +172,32 @@ impl Mail {
         if account == PROTON && to == "Trash" {
             msg.flags.insert("\\Seen".to_owned());
         }
-        self.mailbox(account, to).expect("the folder is there").put(msg)
+        let there = self.mailbox(account, to).expect("the folder is there");
+        if account != GMAIL {
+            return there.put(msg);
+        }
+        // Under a label a message is once.
+        let had = there.had.get(&msg.words).copied().filter(|_| to == "INBOX" || to == ALL_MAIL);
+        match (there.uid_of(&msg.words), had) {
+            (Some(uid), _) => uid,
+            (None, Some(uid)) => there.put_at(uid, msg),
+            (None, None) => there.put(msg),
+        }
+    }
+
+    /// Gmail moved or copied `msg` to `to`: in Spam or the Trash it is under no label and not in All Mail, and anywhere
+    /// else it is in All Mail.
+    fn relabelled(&mut self, msg: Msg, to: &str) {
+        let outside = |folder: &str| folder == "[Gmail]/Spam" || folder == "[Gmail]/Trash";
+        if !outside(to) {
+            self.land(GMAIL, ALL_MAIL, msg);
+            return;
+        }
+        for ((account, folder), held) in &mut self.boxes {
+            if account == GMAIL && !outside(folder) {
+                held.held.retain(|_, held| held.words != msg.words);
+            }
+        }
     }
 
     /// What the server does of `doing`: where each message landed.
@@ -151,7 +209,10 @@ impl Mail {
                     let Some(source) = self.mailbox(account, from) else { continue };
                     let Some(msg) = source.held.remove(uid) else { continue };
                     source.modseq += 1;
-                    landed.push((*uid, self.land(account, to, msg)));
+                    landed.push((*uid, self.land(account, to, msg.clone())));
+                    if account == GMAIL {
+                        self.relabelled(msg, to);
+                    }
                 }
             }
             Doing::Copy { account, from, uids, to } => {
@@ -159,17 +220,37 @@ impl Mail {
                     let Some(msg) = self.mailbox(account, from).and_then(|b| b.held.get(uid).cloned()) else {
                         continue;
                     };
-                    landed.push((*uid, self.land(account, to, msg)));
+                    landed.push((*uid, self.land(account, to, msg.clone())));
+                    if account == GMAIL {
+                        self.relabelled(msg, to);
+                    }
                 }
             }
+            // Gmail has all there is in All Mail, whatever is removed from it.
+            Doing::Expunge { account, folder, .. } if account == GMAIL && folder == ALL_MAIL => {}
             Doing::Expunge { account, folder, uids } => {
                 if let Some(held) = self.mailbox(account, folder) {
                     held.held.retain(|uid, m| !(uids.contains(uid) && m.flags.contains("\\Deleted")));
                 }
             }
+            Doing::Label { account, folder, uids, add } => {
+                for uid in uids {
+                    let Some(msg) = self.mailbox(account, folder).and_then(|b| b.held.get(uid).cloned()) else {
+                        continue;
+                    };
+                    if *add {
+                        self.land(account, "INBOX", msg);
+                    } else if let Some(inbox) = self.mailbox(account, "INBOX") {
+                        inbox.held.retain(|_, held| held.words != msg.words);
+                    }
+                }
+            }
             Doing::Put { account, to, read } => {
                 for msg in read {
                     self.land(account, to, msg.clone());
+                    if account == GMAIL {
+                        self.relabelled(msg.clone(), to);
+                    }
                 }
             }
             Doing::Store { account, folder, uids, add, flags } => {
@@ -212,6 +293,10 @@ thread_local! {
 #[derive(Clone, Debug, Default)]
 pub struct Server(Arc<(Mutex<Mail>, Condvar)>, Arc<Hook>);
 
+/// All the servers hold, as it was.
+#[derive(Clone, Debug)]
+pub struct Snapshot(Mail);
+
 /// A message as its server holds it: its folder, its UID, its words and its flags.
 pub type Held = (String, u32, String, Vec<String>);
 
@@ -243,8 +328,66 @@ impl Server {
         held.modseq = held.modseq.max(1);
         for mid in mids {
             let words = format!("{folder} {}", held.last + 1);
-            held.put(Msg { mid: (*mid).to_owned(), words, ..Msg::default() });
+            let arrived = NOW + i64::from(held.last);
+            held.put(Msg { mid: (*mid).to_owned(), words, arrived, ..Msg::default() });
         }
+    }
+
+    /// All the servers hold now, and that put back.
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot(self.mail().clone())
+    }
+
+    pub fn restore(&self, was: Snapshot) {
+        *self.mail() = was.0;
+    }
+
+    /// `folder` is numbered afresh from 1 up, as Proton Bridge numbers it once set up again: its messages in the order
+    /// `words` names them, then the rest as they were.
+    pub fn renumber(&self, account: &str, folder: &str, words: &[&str]) {
+        let mut mail = self.mail();
+        let Some(held) = mail.mailbox(account, folder) else { return };
+        held.renumbered += 1;
+        let mut old: Vec<Msg> = std::mem::take(&mut held.held).into_values().collect();
+        old.sort_by_key(|m| words.iter().position(|w| *w == m.words).unwrap_or(usize::MAX));
+        (held.last, held.modseq) = (0, 1);
+        held.had.clear();
+        for m in old {
+            held.put(m);
+        }
+    }
+
+    /// `folder` goes by the name `to` from now on.
+    pub fn rename(&self, account: &str, folder: &str, to: &str) {
+        let mut mail = self.mail();
+        let held = mail.boxes.remove(&(account.to_owned(), folder.to_owned())).unwrap();
+        mail.boxes.insert((account.to_owned(), to.to_owned()), held);
+    }
+
+    /// `folder` lets a person read its mail and copy it, and nothing else.
+    pub fn lets_be_read_alone(&self, account: &str, folder: &str) {
+        self.mail().mailbox(account, folder).unwrap().keeps = true;
+    }
+
+    /// The message of these words and this Message-ID joins `folder`. One of the same words in another is that message
+    /// there too, as under each of Gmail's labels.
+    pub fn arrives(&self, account: &str, folder: &str, mid: &str, words: &str) {
+        let mut mail = self.mail();
+        let held = mail.boxes.entry((account.to_owned(), folder.to_owned())).or_default();
+        held.modseq = held.modseq.max(1);
+        held.put(Msg { mid: mid.to_owned(), words: words.to_owned(), arrived: NOW, ..Msg::default() });
+    }
+
+    /// The Message-ID of the message of these words, wherever it is.
+    pub fn mid_of(&self, account: &str, words: &str) -> Option<String> {
+        let mail = self.mail();
+        let mut held = mail.boxes.iter().filter(|((whose, _), _)| whose == account).flat_map(|(_, b)| b.held.values());
+        held.find(|msg| msg.words == words).map(|msg| msg.mid.clone())
+    }
+
+    /// Nothing asked of `account`'s server meets trouble any more.
+    pub fn meets_nothing(&self, account: &str) {
+        self.mail().troubles.retain(|(whose, _, _)| whose != account);
     }
 
     /// The next `verb` asked of `account`'s server, as LOGIN and the rest name it, meets `trouble`.
@@ -345,11 +488,23 @@ impl Session {
     fn doing(&self, verb: &'static str, said: String, doing: &Doing) -> Result<Landed, ServerError> {
         let met = self.meet(verb, said);
         let mut mail = self.server.mail();
+        let changed = match doing {
+            Doing::Move { from: folder, .. } | Doing::Store { folder, .. } => mail.mailbox(&self.account, folder),
+            _ => None,
+        };
+        let refused = changed.is_some_and(|folder| folder.keeps);
         match met {
+            None if refused => Err(ServerError::Refused("error")),
             None => {
                 let uids = mail.does(doing);
                 let says = mail.offers.contains("UIDPLUS");
-                Ok(if says { Landed { uidvalidity: Some(7), uids } } else { Landed::default() })
+                let to = match doing {
+                    Doing::Move { account, to, .. } | Doing::Copy { account, to, .. } => {
+                        mail.mailbox(account, to).map(|b| b.uidvalidity())
+                    }
+                    _ => None,
+                };
+                Ok(if says { Landed { uidvalidity: to, uids } } else { Landed::default() })
             }
             Some(Trouble::Lost) => Err(ServerError::Unreachable("ConnectionLost")),
             Some(Trouble::No) => Err(ServerError::Refused("error")),
@@ -417,13 +572,18 @@ impl MailServer for Session {
         let Some(held) = mail.mailbox(&self.account, folder) else { return Err(ServerError::Refused("error")) };
         let selected = Selected {
             exists: u32::try_from(held.held.len()).unwrap(),
-            uidvalidity: Some(7),
+            uidvalidity: Some(held.uidvalidity()),
             uidnext: Some(held.last + 1),
             highest_modseq: condstore.then_some(held.modseq),
         };
         drop(mail);
         self.selected = Some(folder.to_owned());
         Ok(selected)
+    }
+
+    fn lets_go(&self) -> bool {
+        let folder = self.folder();
+        self.server.mail().mailbox(&self.account, &folder).is_some_and(|folder| !folder.keeps)
     }
 
     fn search(&mut self, criteria: Search<'_>) -> Result<Vec<u32>, ServerError> {
@@ -444,7 +604,7 @@ impl MailServer for Session {
             Search::MessageId(mid) => m.mid == mid,
             Search::UndeletedMessageId(mid) => m.mid == mid && live(m),
             Search::ChangedSince(n) => m.modseq > n,
-            Search::From(_) => false,
+            Search::UndeletedFrom(_) => false,
         });
         Ok(found.map(|(uid, _)| *uid).collect())
     }
@@ -458,11 +618,18 @@ impl MailServer for Session {
         Ok(self.server.offers("CONDSTORE"))
     }
 
-    fn headers(&mut self, uids: &[u32], _: &[&str], _: bool) -> Result<Vec<Headers>, ServerError> {
+    fn headers(&mut self, uids: &[u32], _: &[&str], gmail: bool) -> Result<Vec<Headers>, ServerError> {
+        let labelled: Vec<(String, String)> =
+            self.server.all(&self.account).into_iter().map(|(folder, _, words, _)| (words, folder)).collect();
+        let labels = |m: &Msg| {
+            let its = labelled.iter().filter(|(words, _)| *words == m.words).map(|(_, folder)| folder.as_str());
+            its.map(|folder| if folder == "INBOX" { "\\Inbox".to_owned() } else { folder.to_owned() }).collect()
+        };
         Ok(self.each(uids, |uid, m| Headers {
             uid,
             flags: m.flags.iter().cloned().collect(),
             raw: header(m),
+            gmail_labels: gmail.then(|| labels(m)),
             ..Headers::default()
         }))
     }
@@ -472,7 +639,7 @@ impl MailServer for Session {
     }
 
     fn arrivals(&mut self, uids: &[u32]) -> Result<BTreeMap<u32, i64>, ServerError> {
-        Ok(uids.iter().map(|uid| (*uid, NOW)).collect())
+        Ok(self.each(uids, |uid, m| (uid, m.arrived)).into_iter().collect())
     }
 
     fn store_flags(&mut self, uids: &[u32], add: bool, flags: &[&str]) -> Result<(), ServerError> {
@@ -483,8 +650,13 @@ impl MailServer for Session {
         self.doing("STORE", said, &doing).map(drop)
     }
 
-    fn store_labels(&mut self, _: &[u32], _: bool, _: &[&str]) -> Result<(), ServerError> {
-        Err(ServerError::Refused("error"))
+    fn store_labels(&mut self, uids: &[u32], add: bool, labels: &[&str]) -> Result<(), ServerError> {
+        if self.account != GMAIL || labels != ["\\Inbox"] {
+            return Err(ServerError::Refused("error"));
+        }
+        let (account, folder) = (self.account.clone(), self.folder());
+        let said = format!("STORE {uids:?} {}\\Inbox in {folder}", if add { "+" } else { "-" });
+        self.doing("STORE", said, &Doing::Label { account, folder, uids: uids.to_vec(), add }).map(drop)
     }
 
     fn copy(&mut self, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
@@ -570,13 +742,34 @@ struct Accounts;
 
 impl MoveAccounts for Accounts {
     fn move_account(&self, email: &str) -> Result<Option<MoveAccount>, Fault> {
-        let provider = Provider::of_kind(if email == PROTON { "proton" } else { "imap" });
-        let account = MoveAccount { email: email.to_owned(), trash: "Trash".to_owned(), provider };
+        let provider = Provider::of_kind(match email {
+            PROTON => "proton",
+            GMAIL => "gmail",
+            _ => "imap",
+        });
+        let trash = if email == GMAIL { "[Gmail]/Trash" } else { "Trash" };
+        let account = MoveAccount { email: email.to_owned(), trash: trash.to_owned(), provider };
         Ok((email != GONE).then_some(account))
     }
 
     fn emails(&self) -> Result<Vec<String>, Fault> {
         Ok(vec![ADA.to_owned(), BEA.to_owned()])
+    }
+}
+
+impl mm_mailbox::ports::Accounts for Accounts {
+    fn known(&self, _account: &str) -> Result<bool, Fault> {
+        Ok(true)
+    }
+}
+
+/// No one lists the folders for a rail: what each is here is what its name says.
+#[derive(Debug)]
+struct NoRail;
+
+impl MailSessions for NoRail {
+    fn open(&self, _account: &str) -> Result<Box<dyn MailSession>, SessionError> {
+        Err(SessionError::Unreachable("NoRail"))
     }
 }
 
@@ -627,6 +820,8 @@ impl FolderSyncs for NoSyncs {
     }
 
     fn read_again(&self, _account: &str, _folder: &str, _message_ids: &[String]) {}
+
+    fn catch_up(&self, _account: &str, _folder: &str) {}
 }
 
 /// The program's gates, and how each job asked for one: its priority, and how long it left it to others first.
@@ -725,6 +920,7 @@ impl World {
             store: database.clone(),
             accounts: Arc::new(Accounts),
             server: ServerOps::new(Arc::new(server.clone()), read_only),
+            folders: Arc::new(Folders::new(Arc::new(Accounts), Arc::new(NoRail), database.clone(), clock.clone())),
             gates: gates.clone(),
             clock: clock.clone(),
             events: said.clone(),
@@ -743,6 +939,20 @@ impl World {
         let reversals = Arc::new(Reversals::new(commands.clone(), reads_back));
         let undo = Undo::new(database.clone(), gates.clone(), clock.clone(), said.clone(), vec![reversals]);
         World { server, database, gates, commands, undo, ingest, clock, said, _dir: dir }
+    }
+
+    /// The database as it stands, no block of it open: what a process that ended now would leave.
+    pub fn left(&self) -> Vec<u8> {
+        std::fs::read(self._dir.path().join("mailmind.db")).unwrap()
+    }
+
+    /// The process ended as it had `left` the database, and starts again: what was running goes back to the queue.
+    pub fn starts_again(&self, left: &[u8]) {
+        for beside in ["mailmind.db-wal", "mailmind.db-shm"] {
+            let _ = std::fs::remove_file(self._dir.path().join(beside));
+        }
+        std::fs::write(self._dir.path().join("mailmind.db"), left).unwrap();
+        mm_mailbox::workers::Queue::recover(&*self.commands).unwrap();
     }
 
     /// The clock moves by this many seconds.
@@ -799,6 +1009,17 @@ impl World {
                     })
                 })?
                 .collect()
+            })
+            .unwrap()
+    }
+
+    /// Each row of `folder`: its UID, the words it shows, and the Message-ID it holds.
+    pub fn stored(&self, account: &str, folder: &str) -> Vec<(i64, String, String)> {
+        self.database
+            .read(|c| {
+                c.prepare("SELECT uid, subject, message_id FROM messages WHERE account=? AND folder=? ORDER BY uid")?
+                    .query_map([account, folder], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect()
             })
             .unwrap()
     }
@@ -882,6 +1103,19 @@ impl World {
     pub fn passes(&self) {
         self.commands.drain().unwrap();
     }
+}
+
+/// Ada's mail read in: the Inbox holds a message of each Message-ID, "INBOX 1" the first, and every other folder one of
+/// its own.
+pub fn holding(offers: &[&'static str], inbox: &[&str]) -> World {
+    let w = World::new(offers);
+    w.server.holds(ADA, "INBOX", inbox);
+    for folder in &FOLDERS[1..] {
+        w.server.holds(ADA, folder, &[&format!("<kept-{folder}@example.test>")]);
+    }
+    w.sync(ADA, &FOLDERS);
+    w.server.heard();
+    w
 }
 
 /// The number of the command a change is.

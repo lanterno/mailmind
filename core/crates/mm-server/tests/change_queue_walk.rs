@@ -1,8 +1,9 @@
 //! Random walks over the change queue (`queue_world`), each from its seed alone: what a person files, marks, undoes and
-//! drops from the tray, what the worker, a folder's sync and another client do, the trouble a server meets, and what
-//! comes between one job's commands to it. After every step no message is lost, copied twice where its server can move,
-//! or left hidden by nothing. Once all is over the queue is dry, and each message is where it was last asked to be,
-//! with the marks last asked of it, and shown as its server has it.
+//! drops from the tray, what the worker, a folder's sync and another client do, the trouble a server meets, a folder it
+//! numbers afresh, one renamed and one never read before, a process that ends in the middle of a job and starts again,
+//! and what comes between one job's commands. After every step no message is lost, copied twice where its server can
+//! move, or left hidden by nothing, and each row is of its own message. Once all is over the queue is dry, each message
+//! is where it was last asked to be, with the marks last asked of it, and every folder is listed as its server has it.
 //!
 //! A walk that breaks tells its whole way. `WALKS=1000..3000` takes other seeds than the suite's few, and `WALK=6031`
 //! tells one.
@@ -17,9 +18,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use mm_mailbox::command::Accepted;
+use mm_mailbox::folder_changes::FolderStore;
 use mm_mailbox::workers::{Stop, run_forever};
-use queue_world::{ADA, BEA, Doing, FOLDERS, Row, Trouble, World, number};
+use queue_world::{ADA, BEA, Doing, FOLDERS, NOW, Row, Snapshot, Trouble, World, number};
 
+#[derive(Clone)]
 struct Rng(u64);
 
 impl Rng {
@@ -65,6 +68,7 @@ impl Wanted {
 }
 
 /// A walk's own state: what is wanted, what is still to be tried, and all it did.
+#[derive(Clone)]
 struct Way {
     rng: Rng,
     wanted: BTreeMap<String, Wanted>,
@@ -81,9 +85,21 @@ struct Way {
     /// Of one, no one can say more of its twin either: where no UID says which is which, one is taken for the other.
     anywhere: BTreeSet<String>,
     marked_anyhow: BTreeSet<String>,
+    /// What Clients is called now.
+    clients: &'static str,
     /// How many things may come between the commands of the job under way.
     between: usize,
     told: Vec<String>,
+}
+
+/// The process is to end in the job under way: at which command, and all as it stood then.
+struct End {
+    /// How many commands the job sends before it.
+    after: usize,
+    /// Whether the server does the command it ends at.
+    done: bool,
+    left: Option<(Vec<u8>, Way)>,
+    servers: Option<Snapshot>,
 }
 
 struct Walk {
@@ -93,6 +109,13 @@ struct Walk {
     twins: bool,
     refusals: bool,
     another_client: bool,
+    /// Folders are numbered afresh now and then.
+    renumbers: bool,
+    /// Clients is renamed now and then.
+    renames: bool,
+    /// The process ends now and then, and starts again.
+    ends: bool,
+    end: Mutex<Option<End>>,
 }
 
 type Broke = Result<(), String>;
@@ -104,6 +127,21 @@ impl Walk {
 
     fn tell(&self, what: String) {
         self.way().told.push(what);
+    }
+
+    fn folders(&self) -> [&'static str; 4] {
+        FOLDERS.map(|folder| if folder == "Clients" { self.way().clients } else { folder })
+    }
+
+    /// One of them, three times in four that of a message the walk is about.
+    fn a_folder(&self) -> &'static str {
+        let folders = self.folders();
+        let words: Vec<String> = self.way().wanted.keys().cloned().collect();
+        let words = self.way().rng.pick(&words);
+        let its = self.w.server.at(ADA, &words).first().map(|(folder, ..)| folder.clone());
+        let its = folders.into_iter().find(|folder| its.as_deref() == Some(*folder));
+        let mut way = self.way();
+        its.filter(|_| way.rng.chance(75)).unwrap_or_else(|| way.rng.pick(&folders))
     }
 
     /// No one can say more of this message than that it is shown as its server has it, nor of its twin.
@@ -126,9 +164,10 @@ impl Walk {
         if listed.is_empty() {
             return;
         }
+        let folders = self.folders();
         let (row, to) = {
             let rng = &mut self.way().rng;
-            (rng.pick(&listed), rng.pick(&FOLDERS[1..]))
+            (rng.pick(&listed), rng.pick(&folders[1..]))
         };
         if row.folder == to {
             return;
@@ -140,7 +179,12 @@ impl Walk {
         };
         let accepted = self.w.files(kind, row.pk, named, &self.way().moves.len().to_string()).unwrap();
         let id = number(&accepted);
+        // Filed on from where a move has landed unheard, it isn't found any more by the marks asked of it before.
+        let landed_unheard = self.rows().iter().any(|other| other.words == row.words && other.pk != row.pk);
         let mut way = self.way();
+        if landed_unheard {
+            way.marked_anyhow.insert(row.words.clone());
+        }
         way.told.push(format!("{how}#{id} {kind} '{}' of {}/{}", row.words, row.folder, row.uid));
         way.wanted.get_mut(&row.words).unwrap().folder = to.to_owned();
         way.moves.insert(id, (row.words, row.folder));
@@ -183,8 +227,9 @@ impl Walk {
     /// Another client files or marks a message, which this process hears of by a sync alone.
     fn other_client(&self, how: &str) {
         let all: Vec<_> = self.w.server.all(ADA).into_iter().filter(|(_, _, w, _)| w.starts_with("INBOX ")).collect();
+        let folders = self.folders();
         let mut way = self.way();
-        let (Some(_), to, marks) = (all.first(), way.rng.pick(&FOLDERS), way.rng.chance(40)) else { return };
+        let (Some(_), to, marks) = (all.first(), way.rng.pick(&folders), way.rng.chance(40)) else { return };
         let (folder, uid, words, _) = way.rng.pick(&all);
         let (account, uids) = (ADA.to_owned(), vec![uid]);
         let doing = if marks || folder == to {
@@ -198,7 +243,7 @@ impl Walk {
     }
 
     fn sync(&self, how: &str) {
-        let folder = self.way().rng.pick(&FOLDERS);
+        let folder = self.a_folder();
         let said = self.w.ingest.sync_folder(ADA, folder, false, None);
         self.tell(format!("{how}sync of {folder}: {}", if said.is_ok() { "ok" } else { "failed" }));
     }
@@ -225,8 +270,79 @@ impl Walk {
         self.w.server.meets(ADA, verb, what);
     }
 
+    /// A folder's mail is numbered afresh, in any order.
+    fn renumber(&self) {
+        // Nothing its server is at still can be of a folder it numbers.
+        self.w.server.finish();
+        let folder = self.a_folder();
+        let held = self.w.server.all(ADA).into_iter().filter(|(f, ..)| f == folder);
+        let mut order: Vec<String> = held.map(|(_, _, words, _)| words).collect();
+        for at in (1..order.len()).rev() {
+            let with = self.way().rng.below(at + 1);
+            order.swap(at, with);
+        }
+        self.w.server.renumber(ADA, folder, &order.iter().map(String::as_str).collect::<Vec<_>>());
+        self.tell(format!("{folder} is numbered afresh: {order:?}"));
+    }
+
+    /// Clients gets another name, on its server and here, or its own back.
+    fn rename(&self) {
+        // Nothing its server is at still can be of a folder it renames.
+        self.w.server.finish();
+        let mut way = self.way();
+        let was = way.clients;
+        way.clients = if was == "Clients" { "Customers" } else { "Clients" };
+        self.w.server.rename(ADA, was, way.clients);
+        self.w.database.rename_folder(ADA, was, way.clients, Some("/"), NOW).unwrap();
+        let Way { wanted, moves, clients, .. } = &mut *way;
+        let named =
+            wanted.values_mut().map(|wanted| &mut wanted.folder).chain(moves.values_mut().map(|(_, from)| from));
+        named.filter(|folder| *folder == was).for_each(|folder| (*clients).clone_into(folder));
+        way.told.push(format!("{was} is renamed"));
+    }
+
+    /// `job`, in which the process may end, and start again with all as it stood then. Whether it did.
+    fn may_end_in(&self, job: impl FnOnce()) -> bool {
+        if self.ends && self.way().rng.chance(30) {
+            let mut way = self.way();
+            let (after, done) = (way.rng.below(8), way.rng.chance(50));
+            *self.end.lock().unwrap() = Some(End { after, done, left: None, servers: None });
+        }
+        job();
+        let Some(End { done, left: Some((left, then)), servers, .. }) = self.end.lock().unwrap().take() else {
+            return false;
+        };
+        if let Some(servers) = servers {
+            self.w.server.restore(servers);
+        }
+        self.w.starts_again(&left);
+        let mut way = self.way();
+        let (rng, mut told) = (way.rng.clone(), std::mem::take(&mut way.told));
+        told.push(format!(
+            "   *** the process ended there, its server at the command: {done}; what came after never did"
+        ));
+        *way = Way { rng, told, to_try: Vec::new(), ..then };
+        true
+    }
+
+    /// A command is about to be sent: the last the process sends, where it is to end at it.
+    fn ends_here(&self) {
+        let mut end = self.end.lock().unwrap();
+        let Some(end) = &mut *end else { return };
+        if end.left.is_none() && end.after > 0 {
+            end.after -= 1;
+        } else if end.left.is_none() {
+            end.left = Some((self.w.left(), self.way().clone()));
+            end.servers = (!end.done).then(|| self.w.server.snapshot());
+        } else if end.servers.is_none() {
+            // The next is about to be: the server has done the one it ended at.
+            end.servers = Some(self.w.server.snapshot());
+        }
+    }
+
     /// What may come between a job's commands: nothing that waits for the gate it holds.
     fn between(&self) {
+        self.ends_here();
         let what = {
             let mut way = self.way();
             if way.between == 0 || !way.rng.chance(12) {
@@ -279,12 +395,13 @@ impl Walk {
         self.tell(format!("   -> passed{}", self.asked()));
     }
 
-    fn undo(&self) {
+    /// Undo of a move: its number.
+    fn undo(&self) -> Option<i64> {
         let id = {
             let mut way = self.way();
             let n = way.undoable.len();
             if n == 0 {
-                return;
+                return None;
             }
             let at = if way.rng.chance(70) { n - 1 } else { way.rng.below(n) };
             way.undoable[at]
@@ -307,12 +424,14 @@ impl Walk {
             self.unsure_of(&mut way, &words);
         }
         way.told.push(format!("   -> {undone:?}{asked}"));
+        Some(id)
     }
 
-    fn discard(&self) {
+    /// Discard of a change: its number.
+    fn discard(&self) -> Option<i64> {
         let open: Vec<_> = self.w.queue().into_iter().filter(|(_, _, state)| state != "done").collect();
         if open.is_empty() {
-            return;
+            return None;
         }
         let (id, kind, state) = self.way().rng.pick(&open);
         let begun = self.w.command(id).is_some_and(|change| change.begun);
@@ -328,6 +447,21 @@ impl Walk {
             _ => {}
         }
         way.told.push(format!("   -> {:?}{asked}", gone.map(|gone| gone.is_some())));
+        Some(id)
+    }
+
+    /// An Undo or a Discard of the change `id` was cut short by the end of the process: what it had done of it stands,
+    /// and an Undo is no more to be had.
+    fn cut_short(&self, id: i64) {
+        let mut way = self.way();
+        way.undoable.retain(|other| *other != id);
+        match way.moves.get(&id).cloned() {
+            Some((words, _)) => self.unsure_of(&mut way, &words),
+            None => {
+                let words = way.marks[&id].clone();
+                way.marked_anyhow.insert(words);
+            }
+        }
     }
 
     /// The mark `id` was given back: what stood before it stands again, or no one can say where it took the place of
@@ -392,6 +526,11 @@ impl Walk {
                 return Err(format!("'{words}' is on its server {copies} times"));
             }
         }
+        for (_, words, mid) in self.folders().iter().flat_map(|folder| self.w.stored(ADA, folder)) {
+            if self.w.server.mid_of(ADA, &words).is_some_and(|own| own != mid) {
+                return Err(format!("the row of '{words}' holds {mid}"));
+            }
+        }
         let on_their_way: BTreeSet<i64> = (self.w.queue().into_iter())
             .filter(|(_, _, state)| state == "queued" || state == "running")
             .map(|(id, _, _)| id)
@@ -421,11 +560,32 @@ impl Walk {
         if !left.is_empty() {
             return Err(format!("the queue didn't run dry: {left:?}"));
         }
-        self.w.sync(ADA, &FOLDERS);
-        for folder in FOLDERS {
+        self.w.sync(ADA, &self.folders());
+        for folder in self.folders() {
             self.w.reconcile(ADA, folder);
         }
-        self.as_wanted()
+        self.as_wanted()?;
+        self.as_listed()
+    }
+
+    /// Every message of every folder is listed as its server has it, and nothing else is.
+    fn as_listed(&self) -> Broke {
+        let has = |flags: &[String], flag: &str| flags.iter().any(|held| held == flag);
+        let there: BTreeSet<_> = (self.w.server.all(ADA).into_iter())
+            .filter(|(_, _, _, flags)| !has(flags, "\\Deleted"))
+            .map(|(folder, uid, words, flags)| {
+                (folder, i64::from(uid), words, has(&flags, "\\Flagged"), has(&flags, "\\Seen"))
+            })
+            .collect();
+        let listed: BTreeSet<_> = (self.w.rows(ADA).into_iter())
+            .filter(|row| row.hidden.is_none())
+            .map(|row| (row.folder, row.uid, row.words, row.flagged, row.seen))
+            .collect();
+        if there == listed {
+            return Ok(());
+        }
+        let (only_there, only_listed) = (there.difference(&listed), listed.difference(&there));
+        Err(format!("there alone {:?}, listed alone {:?}", Vec::from_iter(only_there), Vec::from_iter(only_listed)))
     }
 
     /// Each message is where it was last asked to be and marked as last asked, and shown so.
@@ -469,21 +629,28 @@ impl Walk {
         match step {
             0..=2 => self.file(""),
             3..=6 => self.mark(""),
-            7..=10 => self.try_one(),
-            11 | 12 => self.pass(),
+            7..=10 => drop(self.may_end_in(|| self.try_one())),
+            11 | 12 => drop(self.may_end_in(|| self.pass())),
+            13 | 16 if self.renames && self.way().rng.chance(40) => self.rename(),
             13 | 14 => self.trouble(),
+            15 if self.renumbers && self.way().rng.chance(70) => self.renumber(),
             15 => self.sync(""),
             16 => self.time(),
-            17 | 18 => self.undo(),
-            19 => self.discard(),
+            17..=19 => {
+                let mut of = None;
+                let ended = self.may_end_in(|| of = if step == 19 { self.discard() } else { self.undo() });
+                if let (true, Some(id)) = (ended, of) {
+                    self.cut_short(id);
+                }
+            }
             _ => self.other_client(""),
         }
         self.holds()
     }
 }
 
-/// The walk of `seed`, which says what its server offers, whether the Inbox holds one message twice, and who else there
-/// is; and all it did, where it broke.
+/// The walk of `seed`, which says what its server offers, whether the Inbox holds one message twice, who else there is
+/// and what else may come; and all it did, where it broke.
 fn walk(seed: u64) -> (Broke, String) {
     let mut rng = Rng::from(seed);
     let mut offers = Vec::new();
@@ -493,14 +660,19 @@ fn walk(seed: u64) -> (Broke, String) {
         }
     }
     let (twins, refusals, another_client) = (rng.chance(40), rng.chance(25), rng.chance(25));
+    let (renumbers, renames, ends) = (rng.chance(20), rng.chance(20), rng.chance(20));
+    let read: Vec<&str> = FOLDERS.into_iter().filter(|folder| *folder == "INBOX" || rng.chance(75)).collect();
+    // Of a folder numbered afresh no UID says which of two messages under one Message-ID is which, nor what another
+    // client did.
+    let (twins, another_client) = (twins && !renumbers, another_client && !renumbers);
     let mids: &[&str] = if twins { &["<a@x>", "<a@x>", "<b@x>"] } else { &["<a@x>", "<b@x>"] };
-    let told = vec![format!("the server offers {offers:?}, the Inbox holds {mids:?}")];
+    let told = vec![format!("the server offers {offers:?}, the Inbox holds {mids:?}, and {read:?} were read before")];
     let w = World::new(&offers);
     w.server.holds(ADA, "INBOX", mids);
     for folder in &FOLDERS[1..] {
-        w.server.holds(ADA, folder, &[&format!("<kept-{folder}@x>")]);
+        w.server.holds(ADA, folder, &[&format!("<kept-{folder}@x>"), &format!("<other-{folder}@x>")]);
     }
-    w.sync(ADA, &FOLDERS);
+    w.sync(ADA, &read);
     let wanted = |n: usize| (format!("INBOX {n}"), Wanted { folder: "INBOX".to_owned(), marks: Vec::new() });
     let way = Way {
         rng,
@@ -513,10 +685,12 @@ fn walk(seed: u64) -> (Broke, String) {
         given_back: BTreeSet::new(),
         anywhere: BTreeSet::new(),
         marked_anyhow: BTreeSet::new(),
+        clients: "Clients",
         between: 0,
         told,
     };
-    let walk = Arc::new(Walk { w, way: Mutex::new(way), twins, refusals, another_client });
+    let (way, end) = (Mutex::new(way), Mutex::new(None));
+    let walk = Arc::new(Walk { w, way, twins, refusals, another_client, renumbers, renames, ends, end });
     let hooked = Arc::downgrade(&walk);
     walk.w.server.between(Some(Arc::new(move || {
         if let Some(walk) = hooked.upgrade() {

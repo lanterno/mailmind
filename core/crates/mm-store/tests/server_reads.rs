@@ -41,7 +41,7 @@ fn key() -> DbKey {
 }
 
 const ROWS: &str = "
-CREATE TABLE sync_state (account TEXT, folder TEXT);
+CREATE TABLE sync_state (account TEXT, folder TEXT, scan_state TEXT);
 CREATE TABLE snoozes (message_key INTEGER, folder TEXT);
 CREATE TABLE muted (account TEXT, thread_id TEXT);
 CREATE TABLE followups (account TEXT, thread_id TEXT, state TEXT, kind TEXT);
@@ -51,7 +51,8 @@ INSERT INTO messages (account, kind, folder, uid, thread_id, seen, message_key, 
   ('ada@example.test', 'imap', 'INBOX', 3, 't2', 0, 3, 1),
   ('ada@example.test', 'imap', 'Archive', 4, 't3', 1, 4, NULL),
   ('bea@example.test', 'imap', 'INBOX', 1, 't9', 0, 9, NULL);
-INSERT INTO sync_state VALUES ('ada@example.test', 'INBOX'), ('ada@example.test', 'Junk');
+INSERT INTO sync_state VALUES ('ada@example.test', 'INBOX', 'synced'), ('ada@example.test', 'Junk', 'down-to:7'),
+  ('ada@example.test', 'Archive', 'never');
 INSERT INTO snoozes VALUES (1, 'INBOX'), (3, 'INBOX'), (9, 'INBOX');
 INSERT INTO muted VALUES ('ada@example.test', 't1'), ('ada@example.test', 'gone');
 INSERT INTO followups VALUES ('ada@example.test', 't3', 'due', 'reply'), ('ada@example.test', 't3', 'due', 'replylater'),

@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use mm_curation::cleanup_ports::{
@@ -255,6 +255,8 @@ struct World {
     lose_move: bool,
     /// UIDs a MOVE is answered OK for, which stay.
     stuck: BTreeSet<u32>,
+    /// UIDs a change waits to take elsewhere.
+    leaving: Vec<&'static str>,
     unreachable: Vec<&'static str>,
     held: Vec<&'static str>,
     audit_fails: bool,
@@ -276,6 +278,7 @@ impl World {
             lost: Vec::new(),
             lose_move: false,
             stuck: BTreeSet::new(),
+            leaving: Vec::new(),
             unreachable: Vec::new(),
             held: Vec::new(),
             audit_fails: false,
@@ -436,10 +439,10 @@ impl SweepTrail for Shared {
 }
 
 impl SweptRows for Shared {
-    fn forget_moved(&self, _: &str, _: &[(String, String)], _: &[String]) -> Result<(), Fault> {
-        unreachable!("expiry forgets what it moved as expired")
+    fn leaving(&self, _: &str) -> Result<HashSet<String>, Fault> {
+        Ok(self.0.leaving.iter().map(|uid| (*uid).to_owned()).collect())
     }
-    fn forget_expired(&self, account: &str, moved: &[(String, String)], stragglers: &[String]) -> Result<(), Fault> {
+    fn forget_moved(&self, account: &str, moved: &[(String, String)], stragglers: &[String]) -> Result<(), Fault> {
         self.0.tell(format!("forget {account} {moved:?} {stragglers:?}"));
         Ok(())
     }
@@ -512,6 +515,15 @@ fn what_wont_move_comes_back_as_a_straggler_and_isnt_forgotten_as_moved() {
         world.asked(&["forget"]),
         [r#"forget ada@example.test [("1", "<n1@example.test>"), ("2", "<n2@example.test>")] ["2"]"#]
     );
+}
+
+/// Someone archived it while its server was away, and the rule's round came before the archive's next try.
+#[test]
+fn what_waits_to_go_elsewhere_is_left_to_go_there() {
+    let (world, expiry) = expiry(World { leaving: vec!["2"], ..World::new() });
+    let out = expiry.account(&account(ADA), false).unwrap();
+    assert_eq!((&out["planned"], &out["moved"]), (&json!(1), &json!(1)));
+    assert_eq!(world.asked(&["move"]), ["move [1] Trash"]);
 }
 
 #[test]

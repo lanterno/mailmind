@@ -6,39 +6,28 @@
 
 mod queue_world;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mm_kernel::errors::{Failure, Kind, PANIC, READ_ONLY};
 use mm_kernel::events::Topic;
+use mm_kernel::seams::Moment;
 use mm_mailbox::command::{Accepted, Outcome};
 use mm_mailbox::command_ports::{self, Tx};
 use mm_mailbox::commands::MailCommands;
 use mm_mailbox::gates::Priority;
 use mm_mailbox::marks::By;
 use mm_mailbox::sync_ports::{GivenBack, MailboxEvent};
-use mm_mailbox::undo::Undone;
+use mm_mailbox::undo::{self, Undone};
 use mm_mailbox::workers::{Queue, Stop, run_forever};
-use queue_world::{ADA, BEA, Doing, FOLDERS, GONE, NOW, PROTON, Trouble, World, number};
+use queue_world::{ADA, BEA, Doing, GONE, NOW, PROTON, Trouble, World, holding, number};
 use serde_json::json;
 
 const A: &str = "<a@example.test>";
 const B: &str = "<b@example.test>";
 /// What a server may offer: a MOVE, and to say where a copy landed.
 const WAYS: [&[&str]; 4] = [&["MOVE", "UIDPLUS"], &["MOVE"], &["UIDPLUS"], &[]];
-
-/// Ada's mail read in: the Inbox holds a message of each Message-ID, "INBOX 1" the first.
-fn holding(offers: &[&'static str], inbox: &[&str]) -> World {
-    let w = World::new(offers);
-    w.server.holds(ADA, "INBOX", inbox);
-    for folder in &FOLDERS[1..] {
-        w.server.holds(ADA, folder, &[&format!("<kept-{folder}@example.test>")]);
-    }
-    w.sync(ADA, &FOLDERS);
-    w.server.heard();
-    w
-}
 
 /// Where the message of these words is, once, and its flags. One flagged \Deleted is on its way out, as a server that
 /// can't expunge one message alone leaves what is moved off a folder.
@@ -206,6 +195,42 @@ fn a_move_whose_original_stays_flagged_deleted_is_done_and_taken_back_whole() {
     assert_eq!((w.command(1).unwrap().state.as_str(), w.row(ADA, "INBOX 1").folder.as_str()), ("done", "Archive"));
 }
 
+/// Two mails under one Message-ID, on a server with no MOVE: a COPY of the first is lost before the server had it, and
+/// another client files the second where it was going. That one isn't taken for the copy asked, by the next try nor by
+/// the way back, so neither message is lost.
+#[test]
+fn a_copy_another_client_filed_is_not_taken_for_the_one_asked() {
+    for offers in [&["UIDPLUS"][..], &[]] {
+        for undo in [false, true] {
+            let w = holding(offers, &[A, A, B]);
+            w.server.meets(ADA, "COPY", Trouble::Lost);
+            assert_eq!(w.tries(&w.file("archive", "INBOX 1", "g")), Outcome::Queued);
+            another_client_moves(&w, "INBOX", 2, "Archive");
+            let first = if undo {
+                assert_eq!(reversed(&w.undone("g")), 1);
+                "INBOX"
+            } else {
+                w.passes();
+                "Archive"
+            };
+            assert_eq!(folder_of(&w, "INBOX 1"), first, "{offers:?}, undone: {undo}");
+            assert_eq!(folder_of(&w, "INBOX 2"), "Archive", "{offers:?}, undone: {undo}");
+        }
+    }
+}
+
+/// A folder a person may only read lets a COPY of its mail be made and nothing go: a move out of it is refused, and
+/// leaves no copy where it was going.
+#[test]
+fn a_move_out_of_a_folder_one_may_only_read_leaves_no_copy_behind() {
+    for offers in WAYS {
+        let w = holding(offers, &[A, B]);
+        w.server.lets_be_read_alone(ADA, "INBOX");
+        assert_eq!(w.tries(&w.file("archive", "INBOX 1", "g")), Outcome::Refused, "{offers:?}");
+        assert_eq!(folder_of(&w, "INBOX 1"), "INBOX", "{offers:?}");
+    }
+}
+
 // ── taken back ──
 
 #[test]
@@ -282,6 +307,52 @@ fn a_discard_of_one_copy_leaves_the_others_undo() {
     assert_eq!(reversed(&w.undone("g")), 1);
     w.passes();
     assert_eq!((folder_of(&w, "INBOX 1").as_str(), folder_of(&w, "INBOX 2").as_str()), ("INBOX", "INBOX"));
+}
+
+/// Read here, and trashed before Proton had heard that it was: its Undo leaves it read.
+#[test]
+fn a_message_read_just_before_it_was_trashed_comes_back_read() {
+    let w = World::new(&["MOVE", "UIDPLUS"]);
+    w.server.holds(PROTON, "INBOX", &[A, B]);
+    w.server.holds(PROTON, "Trash", &[]);
+    w.sync(PROTON, &["INBOX", "Trash"]);
+    let pk = w.row(PROTON, "INBOX 1").pk;
+    let read = w.marks(pk, "seen", true).unwrap();
+    let trashed = w.files("trash", pk, None, "g").unwrap();
+    assert_eq!((w.tries(&trashed), w.tries(&read)), (Outcome::Applied, Outcome::Applied));
+    assert_eq!(reversed(&w.undone("g")), 1);
+    assert_eq!(w.server.at(PROTON, "INBOX 1"), [("INBOX".to_owned(), 3, vec!["\\Seen".to_owned()])]);
+    assert!(w.row(PROTON, "INBOX 1").seen);
+}
+
+/// Two swept messages under one Message-ID both come back, and are said to: each is found by a UID of its own.
+#[test]
+fn an_undo_of_a_sweep_brings_back_two_messages_under_one_message_id() {
+    let w = holding(&["MOVE", "UIDPLUS"], &[B]);
+    w.server.arrives(ADA, "Trash", A, "swept one");
+    w.server.arrives(ADA, "Trash", A, "swept two");
+    let swept = json!({"kind": "sweep_back", "account": ADA, "src_folder": "INBOX", "dest_folder": "Trash",
+                       "message_id": A, "label": "Swept junk"});
+    let now = Moment::from_micros(NOW * 1_000_000);
+    command_ports::write(&*w.database, |tx| undo::push(tx, &[swept.clone(), swept.clone()], "sweep:1", now)).unwrap();
+    assert_eq!(reversed(&w.undone("sweep:1")), 2);
+    assert_eq!((folder_of(&w, "swept one").as_str(), folder_of(&w, "swept two").as_str()), ("INBOX", "INBOX"));
+
+    // One of two that has left the Trash by another client's doing isn't said to be back because the other is.
+    let w = holding(&["MOVE", "UIDPLUS"], &[B]);
+    w.server.arrives(ADA, "Trash", A, "swept one");
+    command_ports::write(&*w.database, |tx| undo::push(tx, &[swept.clone(), swept.clone()], "sweep:1", now)).unwrap();
+    let undone = w.undone("sweep:1").unwrap();
+    assert_eq!((undone.reversed, undone.failed), (1, 1));
+
+    // Nor is one filed on from there, on a server that leaves its original in the Trash, flagged \Deleted.
+    let w = holding(&[], &[B]);
+    w.server.arrives(ADA, "Trash", A, "swept one");
+    let (account, folder, uids) = (ADA.to_owned(), "Trash".to_owned(), vec![2]);
+    w.server.another_client(&Doing::Store { account, folder, uids, add: true, flags: vec!["\\Deleted".to_owned()] });
+    command_ports::write(&*w.database, |tx| undo::push(tx, &[swept], "sweep:1", now)).unwrap();
+    assert!(w.undone("sweep:1").is_err());
+    assert_eq!(w.server.at(ADA, "swept one").len(), 1, "in the Trash alone, on its way out");
 }
 
 /// Proton marks what lands in Trash read. An Undo takes that off, whether or not the trash's answer was heard, and
@@ -386,6 +457,31 @@ fn undone_behind(w: &World, filed: &Accepted, group: &str) -> (Outcome, Result<U
     came
 }
 
+/// Filed from the list it was in while the Undo that takes it out of there is at its server: it goes on from where the
+/// Undo leaves it, listed nowhere until it has, and is where it was to go if that is there.
+#[test]
+fn a_message_filed_as_its_undo_is_at_the_server_goes_on_from_there() {
+    for (kind, to, goes) in [("trash", None, "Trash"), ("move", Some("INBOX"), "INBOX")] {
+        let w = Arc::new(holding(&["MOVE", "UIDPLUS"], &[A, B]));
+        assert_eq!(w.tries(&w.file("archive", "INBOX 1", "g")), Outcome::Applied);
+        let (within, filed) = (Arc::downgrade(&w), Arc::new(Mutex::new(None)));
+        let filing = filed.clone();
+        w.server.between(Some(Arc::new(move || {
+            let Some(w) = within.upgrade() else { return };
+            let file = || w.files(kind, w.row(ADA, "INBOX 1").pk, to, "h").unwrap();
+            filing.lock().unwrap().get_or_insert_with(file);
+        })));
+        assert!(w.undone("g").is_ok());
+        w.server.between(None);
+        let filed = filed.lock().unwrap().take().unwrap();
+        let row = w.row(ADA, "INBOX 1");
+        assert_eq!((row.folder.as_str(), row.hidden), ("INBOX", Some(number(&filed))));
+        assert_eq!(w.tries(&filed), Outcome::Applied);
+        let row = w.row(ADA, "INBOX 1");
+        assert_eq!((folder_of(&w, "INBOX 1").as_str(), row.folder.as_str(), row.hidden), (goes, goes, None));
+    }
+}
+
 /// The Undo pressed while the try waits on a slow server has the gate as that try gives up.
 #[test]
 fn an_undo_pressed_while_the_try_waits_is_no_surer() {
@@ -396,6 +492,17 @@ fn an_undo_pressed_while_the_try_waits_is_no_surer() {
     w.server.finish();
     assert_eq!(reversed(&w.undone("g")), 1);
     assert_eq!(folder_of(&w, "INBOX 1"), "INBOX");
+}
+
+/// Left to the worker, a move its account has no folder for is given back, and leaves nothing in the tray to ask again.
+#[test]
+fn the_worker_leaves_nothing_to_retry_where_there_is_no_folder() {
+    let w = holding(&["MOVE", "UIDPLUS"], &[A, B]);
+    w.server.meets(ADA, "LOGIN", Trouble::Lost);
+    assert_eq!(w.tries(&w.file("junk", "INBOX 1", "g")), Outcome::Queued);
+    w.later(20);
+    w.passes();
+    assert_eq!((w.queue(), w.row(ADA, "INBOX 1").hidden), (vec![], None));
 }
 
 /// The try found that the account has no Junk, and gave the message back: the Undo behind it has nothing left to do,
@@ -440,6 +547,77 @@ fn a_change_whose_login_went_unanswered_leaves_the_gate_to_others_for_a_minute()
     w.commands.release(ADA).unwrap();
     w.passes();
     assert_eq!(folder_of(&w, "INBOX 1"), "Archive");
+}
+
+/// The process ends while its server says nothing to a change, and starts again: the change is left alone for as long
+/// as after a silence, so a COPY the server is at still isn't asked for twice, and an Undo is no surer than it was.
+#[test]
+fn a_silence_is_waited_out_though_the_process_starts_again() {
+    for (offers, verb) in [(&["UIDPLUS"][..], "COPY"), (&["MOVE", "UIDPLUS"][..], "MOVE")] {
+        let w = Arc::new(holding(offers, &[A, B]));
+        w.server.meets(ADA, verb, Trouble::StillAt);
+        // The database as each command left it, the last of them the one its server says nothing to.
+        let left: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let (within, kept) = (Arc::downgrade(&w), left.clone());
+        w.server.between(Some(Arc::new(move || {
+            if let Some(w) = within.upgrade() {
+                *kept.lock().unwrap() = w.left();
+            }
+        })));
+        assert_eq!(w.tries(&w.file("archive", "INBOX 1", "g")), Outcome::Queued);
+        w.server.between(None);
+        w.starts_again(&left.lock().unwrap());
+        w.passes();
+        assert!(w.undone("g").is_err(), "{verb}: its server may be at it still");
+        w.server.finish();
+        w.later(61);
+        w.passes();
+        assert_eq!(folder_of(&w, "INBOX 1"), "Archive", "{verb}: once");
+        assert_eq!(reversed(&w.undone("g")), 1);
+        assert_eq!(folder_of(&w, "INBOX 1"), "INBOX");
+    }
+}
+
+/// An Undo of several on an account whose server says nothing waits for it once, and the rest of what it takes back
+/// goes: what didn't go back is on the stack again.
+#[test]
+fn an_undo_of_many_waits_for_a_silent_server_once() {
+    let w = holding(&["MOVE", "UIDPLUS"], &[A, B, "<c@example.test>"]);
+    w.server.holds(BEA, "INBOX", &["<d@example.test>"]);
+    w.server.holds(BEA, "Archive", &[]);
+    w.sync(BEA, &["INBOX", "Archive"]);
+    for words in ["INBOX 1", "INBOX 2", "INBOX 3"] {
+        assert_eq!(w.tries(&w.file("archive", words, "g")), Outcome::Applied);
+    }
+    let beas = w.files("archive", w.row(BEA, "INBOX 1").pk, None, "g").unwrap();
+    assert_eq!(w.tries(&beas), Outcome::Applied);
+    for _ in 0..3 {
+        w.server.meets(ADA, "LOGIN", Trouble::StillAt);
+    }
+    w.server.heard();
+    let undone = w.undone("g").unwrap();
+    assert_eq!((undone.reversed, undone.failed), (1, 3), "Bea's");
+    let logins = w.server.heard().into_iter().filter(|heard| heard.starts_with("LOGIN") && heard.contains(ADA)).count();
+    assert_eq!(logins, 1);
+    w.server.meets_nothing(ADA);
+    assert_eq!(reversed(&w.undone("g")), 3);
+}
+
+/// A connection that drops costs the one it dropped on alone, as the next is asked on another; and one that never
+/// reached its server needs none.
+#[test]
+fn an_undo_of_many_goes_on_past_a_dropped_connection() {
+    let w = holding(&["MOVE", "UIDPLUS"], &[A, B, "<c@example.test>"]);
+    w.server.meets(ADA, "LOGIN", Trouble::Lost);
+    assert_eq!(w.tries(&w.file("archive", "INBOX 1", "g")), Outcome::Queued);
+    for words in ["INBOX 2", "INBOX 3"] {
+        assert_eq!(w.tries(&w.file("archive", words, "g")), Outcome::Applied);
+    }
+    w.server.meets(ADA, "MOVE", Trouble::Lost);
+    let undone = w.undone("g").unwrap();
+    assert_eq!((undone.reversed, undone.failed), (2, 1));
+    assert_eq!(reversed(&w.undone("g")), 1);
+    assert!(["INBOX 1", "INBOX 2", "INBOX 3"].iter().all(|words| folder_of(&w, words) == "INBOX"));
 }
 
 // ── marks ──

@@ -103,10 +103,28 @@ fn a_claim_is_had_once_and_a_put_back_is_due_when_it_says() {
     assert_eq!(due(&store, 99), [ids[1]]);
     assert_eq!(due(&store, 100), ids);
     assert_eq!(command_ports::read(&store, |tx| tx.next_due(0)).unwrap(), Some(100));
+}
 
-    command_ports::write(&store, |tx| tx.claim(ids[1]).map(|_| ())).unwrap();
-    command_ports::write(&store, |tx| tx.reset_running()).unwrap();
-    assert_eq!(due(&store, 100), ids);
+/// A process that ended in the middle of its tries, as the next one starts: the server of one that had begun may be at
+/// it still, and is left alone until it can't be.
+#[test]
+fn what_a_crash_left_running_is_due_at_once_but_what_had_begun() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = database(dir.path());
+    let params = json!({});
+    let ids = command_ports::write(&store, |tx| {
+        let ids = ["r1", "r2"].map(|r| tx.insert_command(&NewCommand { message_id: r, ..new(r, &params) }));
+        let ids: Vec<i64> = ids.into_iter().filter_map(Result::transpose).collect::<Result<_, _>>()?;
+        for id in &ids {
+            tx.claim(*id)?;
+        }
+        tx.set_begun(ids[1])?;
+        Ok(ids)
+    })
+    .unwrap();
+    assert_eq!(due(&store, 100), Vec::<i64>::new());
+    command_ports::write(&store, |tx| tx.reset_running(160)).unwrap();
+    assert_eq!((due(&store, 100), due(&store, 160)), (vec![ids[0]], ids));
 }
 
 #[test]
@@ -272,4 +290,38 @@ fn the_undo_stack_keeps_its_newest_and_finds_a_group() {
     assert_eq!(groups(), ["c", "b"]);
     command_ports::write(&store, |tx| tx.undo_expire(&at(2))).unwrap();
     assert_eq!(groups(), ["c"]);
+}
+
+/// Each message's folder, date and subject, all under one identity.
+fn shown_elsewhere(mail: &[(&str, i64, &str)]) -> Vec<String> {
+    let dir = tempfile::tempdir().unwrap();
+    let store = database(dir.path());
+    store
+        .write(|c| {
+            c.execute(
+                "INSERT INTO message_identity (key, account, identity) VALUES (1, 'ada@example.test', 'one')",
+                [],
+            )?;
+            for (n, (folder, ts, subject)) in mail.iter().enumerate() {
+                c.execute(
+                    "INSERT INTO messages (pk, account, kind, folder, uid, message_id, from_addr, subject, ts, \
+                     message_key) \
+                     VALUES (?1, 'ada@example.test', 'gmail', ?2, ?1, '<one>', 'pat@example.test', ?3, ?4, 1)",
+                    rusqlite::params![i64::try_from(n).unwrap() + 1, folder, subject, ts],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let rows = command_ports::read(&store, |tx| tx.shown_elsewhere(1)).unwrap();
+    rows.into_iter().map(|(_, folder)| folder).collect()
+}
+
+/// Two mails may have one Message-ID, a list's copy or a forged one beside one's own.
+#[test]
+fn a_message_is_shown_elsewhere_where_it_is_the_same_and_no_folder_holds_two() {
+    let same = |folder| (folder, 100, "Lunch");
+    assert_eq!(shown_elsewhere(&[same("INBOX"), same("Clients"), same("All")]), ["Clients", "All"]);
+    assert_eq!(shown_elsewhere(&[same("INBOX"), ("Clients", 100, "[list] Lunch"), ("All", 200, "Lunch")]).len(), 0);
+    assert_eq!(shown_elsewhere(&[same("INBOX"), same("Clients"), same("All"), same("All")]).len(), 0);
 }

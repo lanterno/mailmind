@@ -103,7 +103,7 @@ impl MailServer for Server {
     }
 
     fn search(&mut self, criteria: Search<'_>) -> Result<Vec<u32>, ServerError> {
-        let Search::MessageId(wanted) = criteria else { unreachable!("found by Message-ID") };
+        let Search::UndeletedMessageId(wanted) = criteria else { unreachable!("found live, by Message-ID") };
         let mail = self.mail.mail();
         let held = mail.folders.get(&self.selected).cloned().unwrap_or_default();
         Ok(held.into_iter().filter(|(_, mid)| mid == wanted).map(|(uid, _)| uid).collect())

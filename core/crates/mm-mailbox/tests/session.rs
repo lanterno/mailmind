@@ -232,7 +232,7 @@ fn a_read_only_session_still_searches_by_sender_and_says_when_mail_arrived() {
     let server = Recording { found: vec![3, 4], ..Recording::with(&[]) };
     let heard = Arc::clone(&server.asked);
     let mut session = ReadOnly(Box::new(server));
-    assert_eq!(session.search(Search::From("notify-example.test")).unwrap(), [3, 4]);
+    assert_eq!(session.search(Search::UndeletedFrom("notify-example.test")).unwrap(), [3, 4]);
     assert_eq!(session.arrivals(&[3, 4]).unwrap(), BTreeMap::from([(3, 1_767_268_803), (4, 1_767_268_804)]));
-    assert_eq!(*heard.lock().unwrap(), ["SEARCH From(\"notify-example.test\")", "INTERNALDATE [3, 4]"]);
+    assert_eq!(*heard.lock().unwrap(), ["SEARCH UndeletedFrom(\"notify-example.test\")", "INTERNALDATE [3, 4]"]);
 }

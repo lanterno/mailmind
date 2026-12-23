@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use mm_mailbox::command::{
-    self, Command, LANDING, Landing, Message, Outcome, RETURNING, ServerCopy, idempotency_key, takes_a_move,
+    self, At, Command, LANDING, Landing, Message, Outcome, RETURNING, ServerCopy, idempotency_key, takes_a_move,
 };
 use mm_mailbox::destination::{Destination, Provider, resolve};
 use serde_json::{Value, json};
@@ -57,20 +57,24 @@ fn of(uid: Value, epoch: Value) -> Command {
 #[test]
 fn a_uid_names_its_copy_only_while_its_folder_is_numbered_as_it_was() {
     let seven = of(json!(5), json!(7));
-    assert_eq!((seven.uid_in(Some(7)), seven.uid_in(Some(9))), (Some(5), None));
+    assert_eq!((seven.at().uid_now(Some(7)), seven.at().uid_now(Some(9))), (Some(5), None));
     // One either side doesn't say counts as the same.
-    assert_eq!((seven.uid_in(None), seven.uid_in(Some(0))), (Some(5), Some(5)));
-    assert_eq!(of(json!(5), json!(null)).uid_in(Some(9)), Some(5));
-    assert_eq!(of(json!(null), json!(7)).uid_in(Some(7)), None);
+    assert_eq!((seven.at().uid_now(None), seven.at().uid_now(Some(0))), (Some(5), Some(5)));
+    assert_eq!(of(json!(5), json!(null)).at().uid_now(Some(9)), Some(5));
+    assert_eq!(of(json!(null), json!(7)).at().uid_now(Some(7)), None);
 }
 
 #[test]
 fn a_change_is_of_one_copy_of_a_folder_that_may_hold_the_message_twice() {
+    let in_folder = |folder, uidvalidity, uid| At { folder, uidvalidity, uid };
     let five = of(json!(5), json!(7));
-    assert!(five.is_of("INBOX", Some(5)));
-    assert!(!five.is_of("INBOX", Some(6)) && !five.is_of("Archive", Some(5)));
-    // As far as either UID is known.
-    assert!(five.is_of("INBOX", None) && of(json!(null), json!(7)).is_of("INBOX", Some(6)));
+    assert!(five.at().may_be(in_folder("INBOX", Some(7), Some(5))));
+    assert!(!five.at().may_be(in_folder("INBOX", Some(7), Some(6))));
+    assert!(!five.at().may_be(in_folder("Archive", Some(7), Some(5))));
+    // Where either UID isn't known, or the folder was numbered afresh between the two, it may be.
+    assert!(five.at().may_be(in_folder("INBOX", Some(7), None)));
+    assert!(of(json!(null), json!(7)).at().may_be(in_folder("INBOX", Some(7), Some(6))));
+    assert!(five.at().may_be(in_folder("INBOX", Some(9), Some(6))));
 }
 
 #[test]
@@ -83,9 +87,7 @@ fn where_a_copy_landed_and_was_going_to_is_read_back_as_it_was_written() {
         ..row()
     };
     assert_eq!((held.landing(LANDING), held.landing(RETURNING)), (Some(there), Some(back)));
-    assert_eq!(held.landed(), Some(copy.clone()));
-    assert_eq!((copy.uid_in("Archive", Some(9)), copy.uid_in("Archive", Some(8))), (Some(41), None));
-    assert_eq!((copy.uid_in("Trash", Some(9)), row().landed(), row().landing(LANDING)), (None, None, None));
+    assert_eq!((held.landed(), row().landed(), row().landing(LANDING)), (Some(copy), None, None));
 }
 
 // -- accepting a move --
@@ -168,7 +170,7 @@ fn the_tray_shows_a_change_as_the_page_reads_it() {
 
 // -- where it goes --
 
-fn playing<'a>(folders: &'a [(&'a str, &'a str)]) -> impl FnOnce(&[&str]) -> Result<Option<String>, ()> + 'a {
+fn playing<'a>(folders: &'a [(&'a str, &'a str)]) -> impl Fn(&[&str]) -> Result<Option<String>, ()> + 'a {
     move |roles| Ok(roles.iter().find_map(|role| folders.iter().find(|(r, _)| r == role).map(|(_, f)| (*f).to_owned())))
 }
 
@@ -187,33 +189,49 @@ fn at(folder: &str) -> Destination {
 #[test]
 fn gmails_archive_goes_nowhere_and_asks_nothing() {
     let dropped = Destination { drop_inbox_label: true, ..Destination::default() };
-    assert_eq!(resolve("archive", None, &gmail(), Some("Trash"), asked), Ok(dropped.clone()));
-    assert_eq!(resolve("archive", Some("Receipts"), &gmail(), Some("Trash"), asked), Ok(dropped));
+    assert_eq!(resolve("archive", "INBOX", None, &gmail(), Some("Trash"), asked), Ok(dropped.clone()));
+    assert_eq!(resolve("archive", "INBOX", Some("Receipts"), &gmail(), Some("Trash"), asked), Ok(dropped));
+}
+
+/// Nothing of Spam's or the Trash's is in All Mail, so out of either a message is moved there. Under a label it is
+/// there already.
+#[test]
+fn gmails_archive_out_of_spam_or_the_trash_goes_to_all_mail() {
+    let folders = [("all", "[Gmail]/All Mail"), ("junk", "[Gmail]/Spam")];
+    let archive = |from: &str| resolve("archive", from, None, &gmail(), Some("[Gmail]/Trash"), playing(&folders));
+    for from in ["[Gmail]/Spam", "[Gmail]/Trash"] {
+        assert_eq!(archive(from), Ok(at("[Gmail]/All Mail")));
+    }
+    assert!(archive("Clients").is_ok_and(|to| to.drop_inbox_label && to.folder.is_none()));
 }
 
 #[test]
 fn elsewhere_an_archive_goes_to_the_archive_role_and_all_mail_only_without_one() {
     let plain = Provider::default();
     let both = [("archive", "Archive"), ("all", "All Mail")];
-    assert_eq!(resolve("archive", None, &plain, None, playing(&both)), Ok(at("Archive")));
-    assert_eq!(resolve("archive", None, &plain, None, playing(&[("all", "All Mail")])), Ok(at("All Mail")));
-    assert_eq!(resolve("archive", None, &plain, None, playing(&[])), Ok(Destination::default()));
+    assert_eq!(resolve("archive", "INBOX", None, &plain, None, playing(&both)), Ok(at("Archive")));
+    assert_eq!(resolve("archive", "INBOX", None, &plain, None, playing(&[("all", "All Mail")])), Ok(at("All Mail")));
+    assert_eq!(resolve("archive", "INBOX", None, &plain, None, playing(&[])), Ok(Destination::default()));
 }
 
 #[test]
 fn a_folder_the_command_names_is_where_it_goes() {
     for kind in ["trash", "archive", "junk", "move"] {
-        assert_eq!(resolve(kind, Some("Receipts"), &Provider::default(), Some("Trash"), asked), Ok(at("Receipts")));
+        assert_eq!(
+            resolve(kind, "INBOX", Some("Receipts"), &Provider::default(), Some("Trash"), asked),
+            Ok(at("Receipts"))
+        );
     }
-    assert_eq!(resolve("move", None, &Provider::default(), Some("Trash"), asked), Ok(Destination::default()));
+    assert_eq!(resolve("move", "INBOX", None, &Provider::default(), Some("Trash"), asked), Ok(Destination::default()));
 }
 
 #[test]
 fn trash_and_junk_go_where_the_account_and_its_provider_say() {
-    assert_eq!(resolve("trash", None, &gmail(), Some("[Gmail]/Trash"), asked), Ok(at("[Gmail]/Trash")));
-    assert_eq!(resolve("junk", None, &gmail(), None, playing(&[("junk", "Junk")])), Ok(at("Junk")));
-    assert_eq!(resolve("junk", None, &gmail(), None, playing(&[])), Ok(at("[Gmail]/Spam")));
-    assert_eq!(resolve("junk", None, &Provider::default(), None, playing(&[])), Ok(Destination::default()));
+    let outside = |folder: &str| Ok(Destination { drops_every_label: true, ..at(folder) });
+    assert_eq!(resolve("trash", "INBOX", None, &gmail(), Some("[Gmail]/Trash"), asked), outside("[Gmail]/Trash"));
+    assert_eq!(resolve("junk", "INBOX", None, &gmail(), None, playing(&[("junk", "Junk")])), outside("Junk"));
+    assert_eq!(resolve("junk", "INBOX", None, &gmail(), None, playing(&[])), outside("[Gmail]/Spam"));
+    assert_eq!(resolve("junk", "INBOX", None, &Provider::default(), None, playing(&[])), Ok(Destination::default()));
 }
 
 /// Bridge sets \Seen on what lands in Trash, whichever verb sent it.
@@ -221,7 +239,7 @@ fn trash_and_junk_go_where_the_account_and_its_provider_say() {
 fn a_trash_is_marked_read_only_where_the_server_marks_it() {
     let marks_read = |kind: &str, provider: &str, named: Option<&str>| {
         let find = |_: &[&str]| -> Result<Option<String>, ()> { Ok(Some("Elsewhere".to_owned())) };
-        resolve(kind, named, &Provider::of_kind(provider), Some("Trash"), find).unwrap_or_default().marks_read
+        resolve(kind, "INBOX", named, &Provider::of_kind(provider), Some("Trash"), find).unwrap_or_default().marks_read
     };
     assert!(marks_read("trash", "proton", None) && marks_read("move", "proton", Some("Trash")));
     for (kind, provider, named) in [

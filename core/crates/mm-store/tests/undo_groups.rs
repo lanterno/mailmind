@@ -12,7 +12,7 @@ use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_mailbox::command_ports;
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait};
 use mm_mailbox::sync_ports::{Events, MailboxEvent};
-use mm_mailbox::undo::{self, Reverser, Undo};
+use mm_mailbox::undo::{self, NotReversed, Reverser, Undo};
 use mm_store::{Database, DbKey, Store};
 use serde_json::{Value, json};
 
@@ -97,7 +97,8 @@ impl Gates for Watched {
 }
 
 /// Reverses `swept` entries together and `move` ones alone. One whose `mid` is `missing` doesn't go back; a run
-/// holding a `lost` one fails whole, one `refused` is a read-only process's refusal, and one that `panics` does.
+/// holding a `lost` one fails whole, one `refused` is a read-only process's refusal, one that `panics` does, and one
+/// `unheard` is on a server that says nothing.
 #[derive(Debug)]
 struct Swept(Arc<Asked>);
 
@@ -114,27 +115,28 @@ impl Reverser for Swept {
         matches!(kind, "swept" | "move")
     }
 
-    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
+    fn reverse(&self, entry: &Value) -> Result<bool, NotReversed> {
         self.0.note(format!("one {}", mid(entry)));
         assert_ne!(mid(entry), "panics", "whose words could quote mail");
-        if mid(entry) == "refused" {
-            return Err(READ_ONLY);
+        match mid(entry) {
+            "refused" => Err(READ_ONLY.into()),
+            "unheard" => Err(NotReversed::Silence(Fault::new("Timeout"))),
+            _ => Ok(went_back(entry)),
         }
-        Ok(went_back(entry))
     }
 
     fn together(&self, kind: &str) -> bool {
         kind == "swept"
     }
 
-    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, Fault> {
+    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, NotReversed> {
         let mids: Vec<&str> = entries.iter().map(mid).collect();
         self.0.note(format!("together {}", mids.join(" ")));
         if mids.contains(&"lost") {
-            return Err(Fault::new("ConnectionLost"));
+            return Err(Fault::new("ConnectionLost").into());
         }
         if mids.contains(&"refused") {
-            return Err(READ_ONLY);
+            return Err(READ_ONLY.into());
         }
         Ok(entries.iter().map(went_back).collect())
     }
@@ -209,6 +211,20 @@ fn a_run_that_fails_whole_is_on_the_stack_again_and_stops_no_other() {
     // Nothing of it going back says what stopped it, and all of it waits for another try.
     assert_eq!(undo.undo_group("ug-1"), Err(Failure::Fault(Fault::new("ConnectionLost"))));
     assert_eq!(mids(&undo.entries().unwrap()[0]), ["m1", "lost"]);
+}
+
+/// A server that says nothing is waited out once: the rest of its account's stay on the stack unasked.
+#[test]
+fn a_silent_server_is_asked_once_and_every_other_goes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let bea = "bea@example.test";
+    let children =
+        [child("swept", ADA, "m1"), child("move", bea, "m2"), child("move", ADA, "m3"), child("move", ADA, "unheard")];
+    let (undo, asked) = stack(dir.path(), &children);
+    let done = undo.undo_group("ug-1").unwrap();
+    assert_eq!((done.reversed, done.failed), (1, 3));
+    assert_eq!(asked.all(), ["gate ada@example.test", "one unheard", "gate bea@example.test", "one m2"]);
+    assert_eq!(mids(&undo.entries().unwrap()[0]), ["m1", "m3", "unheard"]);
 }
 
 #[test]
@@ -289,7 +305,7 @@ impl Reverser for Meanwhile {
         true
     }
 
-    fn reverse(&self, _entry: &Value) -> Result<bool, Fault> {
+    fn reverse(&self, _entry: &Value) -> Result<bool, NotReversed> {
         command_ports::write(&*self.0, |tx| undo::push(tx, &[child("move", ADA, "since")], "swept", Frozen.now()))?;
         Ok(false)
     }

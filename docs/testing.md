@@ -17,7 +17,10 @@ cd core
 cargo test -p mm-app                               # the contract every shell lists and changes mail through: a view's batches, a command as it crosses
 cargo test -p mm-server --test commands            # each command carried out: what it takes of a row, what it answers, and its Undo
 cargo test -p mm-server --test change_queue        # the change queue and Undo on a server in memory: a try cut short anywhere, a server gone silent, copies told apart, the tray
+cargo test -p mm-server --test change_queue_gmail --test change_queue_renumbered   # the same on Gmail, whose folders are labels, and in folders a server numbers afresh
 cargo test -p mm-server --test change_queue_walk   # a hundred seeded random walks over the same, and many at once; `WALKS=1000..3000` takes others, and `WALK=6031` tells one's whole way
+cargo test -p mm-server --test change_queue_gmail_walk   # the same walks on Gmail; every label ends listed as its server has it
+cargo test -p mm-server --test came_back           # mail that comes back to a folder under the UID it had, read in by a sync
 cargo test -p mm-mailbox --test workers            # the worker both durable queues are drained by: its lanes, what wakes it, a stop
 cargo test -p mm-curation --test classifier        # classifier behaviour
 cargo test -p mm-content --test sanitize           # HTML sanitizer: each output read back as a browser reads it, held to the allowlist

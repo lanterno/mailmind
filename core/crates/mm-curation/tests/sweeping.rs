@@ -1,7 +1,7 @@
 //! A sweep, held to what tests/api/test_http_settings.py's sweep shows: the moves checked and tried once more, then
 //! the sweep of an account on fakes behind Curation's ports, its plan read off the server or from the stored INBOX.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use mm_curation::cleanup_ports::{
@@ -258,6 +258,8 @@ struct World {
     said: Mutex<Vec<String>>,
     /// Each way back put on the stack, as it was put.
     pushed: Mutex<Vec<Value>>,
+    /// UIDs a change waits to take elsewhere.
+    leaving: Vec<&'static str>,
 }
 
 impl World {
@@ -369,12 +371,12 @@ impl SweepTrail for Shared {
 }
 
 impl SweptRows for Shared {
+    fn leaving(&self, _: &str) -> Result<HashSet<String>, Fault> {
+        Ok(self.0.leaving.iter().map(|uid| (*uid).to_owned()).collect())
+    }
     fn forget_moved(&self, account: &str, moved: &[(String, String)], stragglers: &[String]) -> Result<(), Fault> {
         self.0.note(format!("forget {account} {moved:?} {stragglers:?}"));
         Ok(())
-    }
-    fn forget_expired(&self, _: &str, _: &[(String, String)], _: &[String]) -> Result<(), Fault> {
-        unreachable!("a sweep forgets what it moved as moved")
     }
 }
 
@@ -547,6 +549,16 @@ fn a_sweep_reads_the_server_once_and_moves_what_it_says_now_whatever_was_stored(
     let inbox = world.0.inbox.lock().expect("lock").take().expect("closed");
     assert_eq!((inbox.moves, inbox.fetches), (vec![(vec![3], "Trash".to_owned())], 1));
     assert_eq!(*world.0.opened.lock().expect("lock"), 1);
+}
+
+/// Loom's issue was archived while its server was away, and has it still.
+#[test]
+fn a_sweep_leaves_what_waits_to_go_elsewhere() {
+    let world = Shared(Arc::new(World { leaving: vec!["2"], ..Arc::into_inner(world().0).expect("one") }));
+    let done = sweeps(&world, true).run(None, false).expect("swept");
+    assert_eq!((&done["results"][0]["planned"], &done["results"][0]["moved"]), (&json!(1), &json!(1)));
+    let inbox = world.0.inbox.lock().expect("lock").take().expect("closed");
+    assert_eq!(inbox.moves, [(vec![3], "Trash".to_owned())]);
 }
 
 #[test]
