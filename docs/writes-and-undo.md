@@ -68,13 +68,14 @@
   by another's doing, and it asks only where it went, as of one that lands now. A MOVE leaves nothing at the UID it
   took, so one still there is moved as if for the first time. A COPY leaves its original there too, so where it is going
   to land is written down before it is asked: the folder's UIDVALIDITY and the UID its next message takes (`Landing`, in
-  `params.landing`). Only a live copy that came there since is taken for its own, and then the original alone is left to
-  remove. Where that can't be told, as when another copy of the message was on its way there too (`forget_landings`), or
-  the connection was lost with the server still at the COPY, the message is copied again: twice there, rather than
-  nowhere. A send's `\Answered` (`SendEffects::mark_answered` in `compose_wiring`, the outbox's `Effects`) goes straight
-  to the server, since the outbox retries it. Once it is stored the lists hear `flags-changed` for the original's
-  folder, and the account's follow-ups are resolved at once (`FollowUps::resolve`), so Waiting lets the thread go with a
-  `followup` event rather than at the next minute's round.
+  `params.landing`). Only a live copy that came there since, and that has the message's INTERNALDATE and size, which a
+  COPY keeps, is taken for its own (`own_since`), and then the original alone is left to remove. Where that can't be
+  told, as when another copy of the message was on its way there too (`forget_landings`), or the connection was lost
+  with the server still at the COPY, the message is copied again: twice there, rather than nowhere. A send's `\Answered`
+  (`SendEffects::mark_answered` in `compose_wiring`, the outbox's `Effects`) goes straight to the server, since the
+  outbox retries it. Once it is stored the lists hear `flags-changed` for the original's folder, and the account's
+  follow-ups are resolved at once (`FollowUps::resolve`), so Waiting lets the thread go with a `followup` event rather
+  than at the next minute's round.
 - `MailCommands` runs its queue when IMAP returns, using the `applied` flag as an exactly-once gate. It and Compose's
   `Delivery` each are a durable queue over their table, drained by a worker (`mm_mailbox::workers::run_forever`, over a
   `Queue`): one claim wins a row, a failure backs off from 20 s doubling to 15 minutes, and the last allowed attempt
@@ -165,10 +166,11 @@
   read-only is kept on this Mac until it is saved again in a full run (below). A new write path refuses with
   `READ_ONLY` first.
 - A server NO or BAD means the message didn't move, but for a refused EXPUNGE, which leaves the original flagged
-  `\Deleted` until the folder's next one (`session::remove`). A session returns it as `ServerError::Refused`,
-  `ServerOps::apply` answers `Outcome::Refused`, and the message is listed again as it was, its star or read mark too:
-  what waits for the try (a cleanup, Tidy) counts it, and a person hears it as `given_back`. Never send a bulk
-  `EXPUNGE`: `MailServer::expunge(uids)` removes the UIDs named and no others, and
+  `\Deleted` until the folder's next one (`session::remove`). Out of a folder a person may only read, as its SELECT says
+  (`MailServer::lets_go`), no COPY is asked, which would be left where the message was going. A session returns a
+  refusal as `ServerError::Refused`, `ServerOps::apply` answers `Outcome::Refused`, and the message is listed again as
+  it was, its star or read mark too: what waits for the try (a cleanup, Tidy) counts it, and a person hears it as
+  `given_back`. Never send a bulk `EXPUNGE`: `MailServer::expunge(uids)` removes the UIDs named and no others, and
   `session::move_by_copy` flags the originals only after their COPY succeeded.
 - A folder a person makes, renames or deletes (`/api/folders/create`, `rename` and `delete`;
   `FolderChanges` in `mm-mailbox`) takes the same path, `MailCommands::change_folder`, as a job on the account's gate that a

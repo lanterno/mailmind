@@ -592,6 +592,10 @@ impl MailServer for Lent {
         self.kept.as_ref().map(|kept| kept.server.capabilities()).unwrap_or_default()
     }
 
+    fn lets_go(&self) -> bool {
+        self.kept.as_ref().is_some_and(|kept| kept.server.lets_go())
+    }
+
     fn select(&mut self, folder: &str, readonly: bool) -> Result<Selected, ServerError> {
         let answer = self.server()?.select(folder, readonly);
         // A SELECT that fails leaves no folder selected (RFC 3501, 6.3.1).

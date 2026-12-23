@@ -109,6 +109,11 @@ impl Selected {
     pub fn landing(&self) -> Option<Landing> {
         Some(Landing { uidvalidity: self.uidvalidity?, next: self.uidnext? })
     }
+
+    /// The copy at `uid` of the folder selected, `folder` by name.
+    pub fn copy(&self, folder: &str, uid: u32) -> ServerCopy {
+        ServerCopy { folder: folder.to_owned(), uidvalidity: self.uidvalidity, uid }
+    }
 }
 
 /// One message's header fields, as a header fetch got them.
@@ -198,6 +203,10 @@ pub trait MailServer: MailSession {
     /// The server's capabilities, upper-case, as it listed them once logged in.
     fn capabilities(&self) -> Vec<String>;
     fn select(&mut self, folder: &str, readonly: bool) -> Result<Selected, ServerError>;
+    /// Whether the folder selected lets a message go, as its SELECT said: one a person may only read doesn't.
+    fn lets_go(&self) -> bool {
+        true
+    }
     /// The UIDs a search found, in order.
     fn search(&mut self, criteria: Search<'_>) -> Result<Vec<u32>, ServerError>;
     fn flags(&mut self, uids: &[u32]) -> Result<BTreeMap<u32, Vec<String>>, ServerError>;
@@ -365,9 +374,15 @@ pub fn remove(server: &mut dyn MailServer, uids: &[u32]) -> Result<(), ServerErr
     uids.iter().try_for_each(|uid| let_be(server.expunge(&[*uid])))
 }
 
+/// What a move is refused as where the folder lets no message go: a COPY of it would only leave a copy behind.
+pub const KEEPS_ITS_MAIL: ServerError = ServerError::Refused("KeepsItsMail");
+
 /// MOVE on a server without it: COPY, checked, then the originals go (`remove`). A refused COPY fails before an
 /// original is touched.
 pub fn move_by_copy(server: &mut dyn MailServer, uids: &[u32], dest: &str) -> Result<Landed, ServerError> {
+    if !server.lets_go() {
+        return Err(KEEPS_ITS_MAIL);
+    }
     let landed = server.copy(uids, dest)?;
     remove(server, uids)?;
     Ok(landed)
@@ -445,6 +460,10 @@ impl MailServer for ReadOnly {
 
     fn select(&mut self, folder: &str, _readonly: bool) -> Result<Selected, ServerError> {
         self.0.select(folder, true)
+    }
+
+    fn lets_go(&self) -> bool {
+        false
     }
 
     fn search(&mut self, criteria: Search<'_>) -> Result<Vec<u32>, ServerError> {

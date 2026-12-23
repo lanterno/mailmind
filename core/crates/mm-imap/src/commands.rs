@@ -182,7 +182,7 @@ impl MailServer for Session {
 
     fn select(&mut self, name: &str, readonly: bool) -> Result<Selected, ServerError> {
         let verb = if readonly { "EXAMINE" } else { "SELECT" };
-        self.exists = 0;
+        (self.exists, self.lets_go) = (0, !readonly);
         let answer = self.connection.command(format!("{verb} {}", folder(name)?).as_bytes())?;
         // A folder the server says doesn't exist is told apart from any other refusal: another client deleted it.
         if answer.status != "OK" && answer.coded("NONEXISTENT") {
@@ -196,11 +196,19 @@ impl MailServer for Session {
                 Said::Code(Code::UidValidity(n)) => selected.uidvalidity = Some(n),
                 Said::Code(Code::UidNext(n)) => selected.uidnext = Some(n),
                 Said::Code(Code::HighestModSeq(n)) => selected.highest_modseq = Some(n),
+                Said::Code(Code::ReadOnly) => self.lets_go = false,
+                Said::Code(Code::PermanentFlags(flags)) => {
+                    self.lets_go &= flags.iter().any(|flag| flag.eq_ignore_ascii_case("\\Deleted"));
+                }
                 _ => {}
             }
         }
         self.exists = selected.exists;
         Ok(selected)
+    }
+
+    fn lets_go(&self) -> bool {
+        self.lets_go
     }
 
     fn search(&mut self, criteria: Search<'_>) -> Result<Vec<u32>, ServerError> {

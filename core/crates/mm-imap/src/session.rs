@@ -260,7 +260,7 @@ impl Server {
             return Err(login_failed(&answer.text));
         }
         self.connection.learn_capabilities(&answer.text)?;
-        Ok(Session { connection: self.connection, exists: 0 })
+        Ok(Session::on(self.connection))
     }
 
     /// The mechanism `authenticate` would send a token by: OAUTHBEARER where the server offers it, else XOAUTH2.
@@ -283,7 +283,7 @@ impl Server {
             return Err(sasl::refused(&answer.text));
         }
         self.connection.learn_capabilities(&answer.text)?;
-        Ok(Session { connection: self.connection, exists: 0 })
+        Ok(Session::on(self.connection))
     }
 }
 
@@ -320,9 +320,15 @@ pub struct Session {
     pub(crate) connection: Connection,
     /// How many messages the selected folder held when it was selected.
     pub(crate) exists: u32,
+    /// Whether it lets a message go, as its SELECT said.
+    pub(crate) lets_go: bool,
 }
 
 impl Session {
+    pub(crate) fn on(connection: Connection) -> Session {
+        Session { connection, exists: 0, lets_go: false }
+    }
+
     /// The server's capabilities, as it listed them once logged in.
     pub fn capabilities(&self) -> &[String] {
         &self.connection.capabilities

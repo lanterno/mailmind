@@ -30,6 +30,10 @@ pub(crate) enum Code {
     UidValidity(u32),
     UidNext(u32),
     HighestModSeq(u64),
+    /// The folder is open to be read alone, whatever was asked.
+    ReadOnly,
+    /// The flags a person may set there for good.
+    PermanentFlags(Vec<String>),
     AppendUid(u32),
     /// COPYUID: the UIDVALIDITY of the folder it went to, and each UID copied with its copy's UID there.
     CopyUid(u32, Vec<(u32, u32)>),
@@ -76,6 +80,10 @@ fn code(code: &ResponseCode<'_>) -> Option<Code> {
         ResponseCode::UidValidity(n) => Code::UidValidity(*n),
         ResponseCode::UidNext(n) => Code::UidNext(*n),
         ResponseCode::HighestModSeq(n) => Code::HighestModSeq(*n),
+        ResponseCode::ReadOnly => Code::ReadOnly,
+        ResponseCode::PermanentFlags(flags) => {
+            Code::PermanentFlags(flags.iter().map(|flag| flag.as_ref().to_owned()).collect())
+        }
         ResponseCode::AppendUid(_, uids) => match uids.first() {
             Some(UidSetMember::Uid(uid)) => Code::AppendUid(*uid),
             Some(UidSetMember::UidRange(range)) => Code::AppendUid(*range.start()),

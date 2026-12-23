@@ -7,20 +7,21 @@
 //! nothing is ever removed by it alone. What an earlier try got done, its answer lost, shows on the server. A MOVE
 //! leaves nothing at the UID it took, so a move asks what is there before it asks anything else. A COPY leaves its
 //! original there too, so where it is going to land is written down before it is asked (`Notes`), and only a copy that
-//! came there since is taken for its own. Where the server doesn't say where that is, the message is copied again:
-//! twice there, rather than nowhere.
+//! came there since, and is what a COPY of the message would be, is taken for its own. Where that can't be told, the
+//! message is copied again, and nothing removed: twice there, rather than nowhere.
 //!
 //! Each opens a session of its own and logs out after, or hangs up with no LOGOUT once the connection failed: a
 //! server that didn't answer the last command won't answer that one, and waiting to hear so is a second timeout.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::command::{Command, LANDING, Landing, Outcome, RETURNING, ServerAnswer, ServerCopy};
 use crate::command_ports::MoveAccount;
 use crate::destination::{self, Destination};
 use crate::session::{
-    MailServer, MailServers, Search, Selected, ServerError, find_role, find_trash, found_by_message_id, let_be,
-    move_to, offers_move, remove,
+    KEEPS_ITS_MAIL, MailServer, MailServers, Search, Selected, ServerError, find_role, find_trash, found_by_message_id,
+    let_be, move_to, offers_move, remove,
 };
 use crate::sync_plan::{COLUMNS, IMAP_NAMES};
 use mm_kernel::parsed::truthy;
@@ -95,22 +96,51 @@ fn found_live(s: &mut dyn MailServer, mid: &str) -> Result<Option<u32>, ServerEr
     Ok(if_said(s.search(Search::UndeletedMessageId(mid)))?.and_then(|found| found.into_iter().max()))
 }
 
-/// The copy of the message with Message-ID `mid` that came to `folder` from `landing` on, as the one a COPY asked then
-/// left there did. One flagged \Deleted is on its way out, a way back cut short having begun to remove it, and stands
-/// for no message.
+/// The copies of the message with Message-ID `mid` that came to `folder`, selected here, from `landing` on, as the one
+/// a COPY asked then left there did. One flagged \Deleted is on its way out, a way back cut short having begun to
+/// remove it, and stands for no message.
 fn came_since(
     s: &mut dyn MailServer,
     folder: &str,
     mid: &str,
     landing: Landing,
-) -> Result<Option<ServerCopy>, ServerError> {
-    let uidvalidity = if_said(s.select(folder, true))?.and_then(|selected| selected.uidvalidity);
-    if mid.is_empty() || uidvalidity != Some(landing.uidvalidity) {
-        return Ok(None);
+) -> Result<Vec<ServerCopy>, ServerError> {
+    let there = if_said(s.select(folder, true))?.unwrap_or_default();
+    if mid.is_empty() || there.uidvalidity != Some(landing.uidvalidity) {
+        return Ok(Vec::new());
     }
     let found = if_said(s.search(Search::UndeletedMessageId(mid)))?.unwrap_or_default();
-    let since = found.into_iter().filter(|uid| *uid >= landing.next).max();
-    Ok(since.map(|uid| ServerCopy { folder: folder.to_owned(), uidvalidity, uid }))
+    Ok(found.into_iter().filter(|uid| *uid >= landing.next).map(|uid| there.copy(folder, uid)).collect())
+}
+
+/// When a message arrived and how long it is: a COPY keeps both, and another mail under its Message-ID (a list's copy
+/// beside one's own) seldom has the two.
+type Stamp = (i64, u32);
+
+/// The stamp of each of `uids` in the selected folder, as far as the server says it.
+fn stamps(s: &mut dyn MailServer, uids: &[u32]) -> Result<BTreeMap<u32, Stamp>, ServerError> {
+    let arrived = if_said(s.arrivals(uids))?.unwrap_or_default();
+    let openings = s.openings(uids, 1)?;
+    Ok(arrived.into_iter().filter_map(|(uid, at)| Some((uid, (at, openings.get(&uid)?.size?)))).collect())
+}
+
+/// Of the copies that came to `folder`, selected here, from `landing` on (`came_since`), the one a COPY of the message
+/// at `uid` of the folder selected until now left. Another client may have filed another mail under its Message-ID
+/// there meanwhile, so None where that can't be told: where none has its stamp, or more than one does.
+fn own_since(
+    s: &mut dyn MailServer,
+    uid: u32,
+    folder: &str,
+    mid: &str,
+    landing: Landing,
+) -> Result<Option<ServerCopy>, ServerError> {
+    let Some(stamp) = stamps(s, &[uid])?.remove(&uid) else { return Ok(None) };
+    let mut came = came_since(s, folder, mid, landing)?;
+    if !came.is_empty() {
+        let theirs = stamps(s, &came.iter().map(|copy| copy.uid).collect::<Vec<_>>())?;
+        came.retain(|copy| theirs.get(&copy.uid) == Some(&stamp));
+    }
+    Ok(if came.len() == 1 { came.pop() } else { None })
 }
 
 /// Where the move `row` sends its message on `account`'s server, as a try finds it.
@@ -140,10 +170,11 @@ fn copy_in(
     mid: &str,
     landing: Option<Landing>,
 ) -> Result<Option<ServerCopy>, ServerError> {
-    let Some(Selected { uidvalidity, .. }) = if_said(s.select(folder, true))? else { return Ok(None) };
-    let since = landing.filter(|landing| uidvalidity == Some(landing.uidvalidity)).map_or(0, |landing| landing.next);
+    let Some(there) = if_said(s.select(folder, true))? else { return Ok(None) };
+    let noted = landing.filter(|landing| there.uidvalidity == Some(landing.uidvalidity));
+    let since = noted.map_or(0, |landing| landing.next);
     let newest = found_by_message_id(s, mid)?.filter(|uid| *uid >= since);
-    Ok(newest.map(|uid| ServerCopy { folder: folder.to_owned(), uidvalidity, uid }))
+    Ok(newest.map(|uid| there.copy(folder, uid)))
 }
 
 /// The UID a change acts on in the folder it was asked in, just selected: the one its command names or, where none was
@@ -189,8 +220,11 @@ fn move_over(
     {
         return landed.copy_of(uid, to).map_or_else(|| copy_in(s, to, mid, None), |copy| Ok(Some(copy)));
     }
+    if !s.lets_go() {
+        return Err(KEEPS_ITS_MAIL);
+    }
     let (came, landing) = match landing {
-        Some(landing) => (came_since(s, to, mid, landing)?, Some(landing)),
+        Some(landing) => (own_since(s, uid, to, mid, landing)?, Some(landing)),
         None => {
             // A folder it won't select takes no COPY either, and the COPY says so.
             let landing = if_said(s.select(to, true))?.and_then(|there| there.landing());
@@ -276,8 +310,8 @@ fn landed_in(s: &mut dyn MailServer, row: &Command, folder: &str) -> Result<Opti
 
 /// The newest copy of the message with Message-ID `mid` in `folder`, selected here, that isn't on its way out.
 fn newest_in(s: &mut dyn MailServer, folder: &str, mid: &str) -> Result<Option<ServerCopy>, ServerError> {
-    let uidvalidity = s.select(folder, false)?.uidvalidity;
-    Ok(found_live(s, mid)?.map(|uid| ServerCopy { folder: folder.to_owned(), uidvalidity, uid }))
+    let there = s.select(folder, false)?;
+    Ok(found_live(s, mid)?.map(|uid| there.copy(folder, uid)))
 }
 
 /// The move `row` taken back from `folder`, where it sent its message: that goes back to the folder it was in, as that
@@ -301,7 +335,7 @@ fn returned(
         Some(landed) => landed,
         None => {
             if let Some(landing) = earlier
-                && let Some(to) = came_since(s, src, mid, landing)?
+                && let Some(to) = came_since(s, src, mid, landing)?.pop()
             {
                 return Ok(Some(Back { to: Some(to), from: row.landed(), had_left: true }));
             }
@@ -317,23 +351,22 @@ fn returned(
     Ok(Some(Back { to, from: Some(from), had_left: true }))
 }
 
-/// The move `row` taken back where its message never left `uid` of the folder it was in, now selected. A COPY of it may
-/// have landed all the same: the \Deleted that followed comes off the original, and the copy goes, told from any other
-/// there by where it was going to land.
-fn stays(s: &mut dyn MailServer, row: &Command, account: &MoveAccount, uid: u32) -> Result<Back, ServerError> {
-    s.store_flags(&[uid], false, &["\\Deleted"])?;
+/// The move `row` taken back where its message never left the folder it was in, now selected: it is `here`. A COPY of
+/// it may have landed all the same: the \Deleted that followed comes off the original, and the copy goes, told from any
+/// other there by where it was going to land.
+fn stays(s: &mut dyn MailServer, row: &Command, account: &MoveAccount, here: ServerCopy) -> Result<Back, ServerError> {
+    s.store_flags(&[here.uid], false, &["\\Deleted"])?;
     let landing = row.landing(LANDING);
     let folder = if landing.is_some() { place_of(s, row, account)?.folder } else { None };
     let from = match (landing, folder) {
-        (Some(landing), Some(folder)) => came_since(s, &folder, row.message_id.trim(), landing)?,
+        (Some(landing), Some(folder)) => own_since(s, here.uid, &folder, row.message_id.trim(), landing)?,
         _ => None,
     };
     if let Some(copy) = &from {
         s.select(&copy.folder, false)?;
         remove(s, &[copy.uid])?;
     }
-    let to = Some(ServerCopy { folder: row.src_folder.clone(), uidvalidity: None, uid });
-    Ok(Back { to, from, had_left: false })
+    Ok(Back { to: Some(here), from, had_left: false })
 }
 
 /// Gmail's archive taken back: \Inbox goes back on the message in All Mail, where it stays too.
@@ -430,7 +463,10 @@ impl ServerOps {
                 && let Some(uid) = row.uid_in(was_in.uidvalidity)
                 && held_at(s, uid)?.is_some()
             {
-                return if silent { Err(ServerError::STILL_AT_IT) } else { stays(s, row, account, uid).map(Some) };
+                if silent {
+                    return Err(ServerError::STILL_AT_IT);
+                }
+                return stays(s, row, account, was_in.copy(src, uid)).map(Some);
             }
             let place = place_of(s, row, account)?;
             if place.drop_inbox_label {
