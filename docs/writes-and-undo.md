@@ -77,7 +77,8 @@
   the server with (`begun`, its answer lost) is put back there first (`commands/taking_back.rs`,
   `ServerOps::bring_back`): moved back if it moved, or its original's `\Deleted` taken off and the try's copy removed if
   only that far, and listed only where the server has it; a mark's old flags are stored again (`ServerOps::unmark`). A
-  server that can't be asked leaves the change waiting (Discard's 502).
+  server that can't be asked leaves the change waiting (Discard's 502). An Undo of several waits out a silent
+  server only once (`NotReversed::Silence`): the rest of its account's stay on the stack, and every other goes back.
 - `begun` says a try may have reached the server: it is set once a try's session is open, never as a change is accepted,
   and a first try that opened none leaves it unset. So an Undo that comes before a move's try asks no server. The change
   is read again then (`MailCommands::begin`), so a mark whose place was taken as the session opened is never sent. A

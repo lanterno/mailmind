@@ -18,7 +18,7 @@ use mm_mailbox::folders::Folders;
 use mm_mailbox::realtime::Realtime;
 use mm_mailbox::stats::LiveStats;
 use mm_mailbox::sync_ports::{AroundSync, Events, MailboxEvent};
-use mm_mailbox::undo::Reverser;
+use mm_mailbox::undo::{NotReversed, Reverser};
 use mm_store::curation::CurationStore;
 use serde_json::{Value, json};
 
@@ -76,11 +76,11 @@ impl mm_curation::ports::Filing for CurationFiling {
 }
 
 /// Whether a reversal went back, as Undo hears it: one a refusal stopped didn't, and a fault goes on up.
-fn went_back(done: Result<(), Failure>) -> Result<bool, Fault> {
+fn went_back(done: Result<(), Failure>) -> Result<bool, NotReversed> {
     match done {
         Ok(()) => Ok(true),
         Err(Failure::Problem(_)) => Ok(false),
-        Err(Failure::Fault(fault)) => Err(fault),
+        Err(Failure::Fault(fault)) => Err(fault.into()),
     }
 }
 
@@ -93,7 +93,7 @@ impl Reverser for SnoozeReverser {
         kind == "snooze"
     }
 
-    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
+    fn reverse(&self, entry: &Value) -> Result<bool, NotReversed> {
         went_back(self.0.reverse(entry))
     }
 }
@@ -107,7 +107,7 @@ impl Reverser for MuteReverser {
         kind == "mute"
     }
 
-    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
+    fn reverse(&self, entry: &Value) -> Result<bool, NotReversed> {
         went_back(self.0.reverse(entry))
     }
 }
@@ -122,7 +122,7 @@ impl Reverser for UnblockReverser {
         kind == "unblock"
     }
 
-    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
+    fn reverse(&self, entry: &Value) -> Result<bool, NotReversed> {
         let token = entry.get("token").and_then(Value::as_str).unwrap_or_default();
         Ok(self.0.reverse_block(token))
     }

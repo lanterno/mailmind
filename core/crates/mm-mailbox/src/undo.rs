@@ -5,6 +5,7 @@
 //! An entry is kept for a day, and the stack holds the newest fifty, a group counting as one. The functions here
 //! take their caller's block of work; `Undo`'s methods each take blocks of their own.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
@@ -58,13 +59,27 @@ impl Stopped {
     }
 }
 
+/// Why an entry wasn't reversed, this time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotReversed {
+    /// Its account's server said nothing in all the time an answer is given, and would say as little to the next.
+    Silence(Fault),
+    Fault(Fault),
+}
+
+impl From<Fault> for NotReversed {
+    fn from(fault: Fault) -> NotReversed {
+        NotReversed::Fault(fault)
+    }
+}
+
 /// What reverses entries of some kinds.
 pub trait Reverser: Send + Sync + fmt::Debug {
     /// Whether it reverses an entry of `kind`.
     fn reverses(&self, kind: &str) -> bool;
     /// Reverse `entry`, on its account's gate: whether it went back. An error is a reversal that may go better another
     /// time.
-    fn reverse(&self, entry: &Value) -> Result<bool, Fault>;
+    fn reverse(&self, entry: &Value) -> Result<bool, NotReversed>;
     /// Whether a group's entries of `kind` on one account go back together, at one turn of its gate
     /// (`reverse_together`), rather than one at a time: a sweep's hundreds ask the server once, not once each.
     fn together(&self, _kind: &str) -> bool {
@@ -72,7 +87,7 @@ pub trait Reverser: Send + Sync + fmt::Debug {
     }
     /// Reverse `entries`, all of one kind and one account, at one turn of its gate: whether each went back, in their
     /// order. An error is a reversal of them all that may go better another time.
-    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, Fault> {
+    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, NotReversed> {
         entries.iter().map(|entry| self.reverse(entry)).collect()
     }
 }
@@ -215,24 +230,36 @@ impl Undo {
     }
 
     /// `work` on `account`'s gate, as a person waits; with no account, at once, on no gate.
-    fn on_gate<T>(&self, account: Option<&str>, work: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
+    fn on_gate<T>(
+        &self,
+        account: Option<&str>,
+        work: impl FnOnce() -> Result<T, NotReversed>,
+    ) -> Result<T, NotReversed> {
         let Some(account) = account else { return work() };
         match on_gate(&*self.gates, account, Priority::Interactive, Wait::Ever, work) {
             Ok(done) => done,
-            Err(Refused::Busy) => Err(Fault::new("Busy")),
-            Err(Refused::Nested) => Err(Fault::new("NestedGate")),
+            Err(Refused::Busy) => Err(Fault::new("Busy").into()),
+            Err(Refused::Nested) => Err(Fault::new("NestedGate").into()),
         }
     }
 
     /// Members, newest first, each run of one kind and one account that goes back together (`together`) at one turn of
     /// its gate and the rest one at a time: whether each went back, in their order, and what stopped any. One run's or
-    /// member's trouble, a panic among them, never stops the rest.
+    /// member's trouble, a panic among them, never stops the rest, but for its account's server saying nothing: that is
+    /// waited out once, and no other member of the account's is tried.
     fn reverse_members(&self, newest_first: &[Value]) -> (Vec<bool>, Stopped) {
         let mut out = Vec::with_capacity(newest_first.len());
         let mut stopped = Stopped::default();
+        let mut silent: HashMap<&str, Fault> = HashMap::new();
         let mut at = 0;
         while let Some(first) = newest_first.get(at) {
             let (kind, gate) = (kind_of(first), gate_of(first));
+            if let Some(fault) = gate.and_then(|account| silent.get(account)) {
+                stopped.by(*fault, 1);
+                out.push(false);
+                at += 1;
+                continue;
+            }
             let reverser = self.reversers.iter().find(|r| r.reverses(kind));
             let together = reverser.is_some_and(|r| r.together(kind));
             let alike = |e: &&Value| kind_of(e) == kind && gate_of(e) == gate;
@@ -242,9 +269,13 @@ impl Undo {
                 Some(reverser) => Ok(vec![reverser.reverse(first)?]),
                 None => Ok(Vec::new()),
             };
-            match caught(|| self.on_gate(gate, reversal)).and_then(|went| went) {
+            match caught(|| self.on_gate(gate, reversal)).unwrap_or_else(|panic| Err(panic.into())) {
                 Ok(went) => out.extend((0..run).map(|k| went.get(k).copied().unwrap_or(false))),
-                Err(fault) => {
+                Err(why) => {
+                    let (NotReversed::Silence(fault) | NotReversed::Fault(fault)) = why;
+                    if let (NotReversed::Silence(_), Some(account)) = (why, gate) {
+                        silent.insert(account, fault);
+                    }
                     stopped.by(fault, run);
                     out.resize(at + run, false);
                 }

@@ -12,7 +12,7 @@ use crate::command::{MOVE_BACK, reversed_by};
 use crate::commands::{MailCommands, TryFailed};
 use crate::read_back::ReadsBack;
 use crate::session::ServerError;
-use crate::undo::Reverser;
+use crate::undo::{NotReversed, Reverser};
 
 /// What a sweep's way back is: a message it moved from the INBOX to Trash, which no command moved.
 const SWEEP_BACK: &str = "sweep_back";
@@ -27,13 +27,19 @@ fn text<'a>(entry: &'a Value, name: &str) -> &'a str {
     entry.get(name).and_then(Value::as_str).unwrap_or_default()
 }
 
+/// What its server said, or didn't, as Undo hears it.
+fn not_reversed(error: ServerError) -> NotReversed {
+    let fault = Fault::new(error.class());
+    if error == ServerError::SILENCE { NotReversed::Silence(fault) } else { NotReversed::Fault(fault) }
+}
+
 impl Reversals {
     pub fn new(commands: Arc<MailCommands>, reads_back: Arc<ReadsBack>) -> Reversals {
         Reversals { commands, reads_back }
     }
 
     /// The move a command made, taken back.
-    fn move_back(&self, entry: &Value) -> Result<bool, Fault> {
+    fn move_back(&self, entry: &Value) -> Result<bool, NotReversed> {
         let Some(id) = reversed_by(entry) else { return Ok(false) };
         match self.commands.take_back(id) {
             Ok(Some(back)) => {
@@ -42,14 +48,15 @@ impl Reversals {
             }
             // Where it is no one here knows, or its server wouldn't put it back.
             Ok(None) | Err(TryFailed::Server(ServerError::Refused(_))) => Ok(false),
-            Err(failed) => Err(Fault::new(failed.class())),
+            Err(TryFailed::Server(error)) => Err(not_reversed(error)),
+            Err(TryFailed::Fault(fault)) => Err(fault.into()),
         }
     }
 
     /// A sweep's ways back, one account's, at once: on one session each message found in the Trash it went to by its
     /// Message-ID moves back to where it was, then one more session reads them all in. One still where it was, which
     /// the sweep never moved, is back.
-    fn swept_back(&self, entries: &[Value]) -> Result<Vec<bool>, Fault> {
+    fn swept_back(&self, entries: &[Value]) -> Result<Vec<bool>, NotReversed> {
         self.commands.refuse_writes()?;
         // Where each went from and to: (its account, its Trash, where it was).
         let places: Vec<(&str, &str, &str)> = entries
@@ -71,8 +78,7 @@ impl Reversals {
                 .filter(|j| places[*j] == *place && !text(&entries[*j], "message_id").is_empty())
                 .collect();
             let mids: Vec<String> = at.iter().map(|j| text(&entries[*j], "message_id").to_owned()).collect();
-            let back =
-                self.commands.server().move_back_many(account, trash, to, &mids).map_err(|e| Fault::new(e.class()))?;
+            let back = self.commands.server().move_back_many(account, trash, to, &mids).map_err(not_reversed)?;
             let mut read = Vec::new();
             for ((j, mid), back) in at.iter().zip(mids).zip(back) {
                 went[*j] = back;
@@ -92,7 +98,7 @@ impl Reverser for Reversals {
         matches!(kind, MOVE_BACK | "gmail_archive" | SWEEP_BACK)
     }
 
-    fn reverse(&self, entry: &Value) -> Result<bool, Fault> {
+    fn reverse(&self, entry: &Value) -> Result<bool, NotReversed> {
         match entry.get("kind").and_then(Value::as_str) {
             Some(SWEEP_BACK) => Ok(self.swept_back(std::slice::from_ref(entry))? == [true]),
             _ => self.move_back(entry),
@@ -103,7 +109,7 @@ impl Reverser for Reversals {
         kind == SWEEP_BACK
     }
 
-    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, Fault> {
+    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, NotReversed> {
         if entries.iter().all(|e| e.get("kind").and_then(Value::as_str) == Some(SWEEP_BACK)) {
             self.swept_back(entries)
         } else {
