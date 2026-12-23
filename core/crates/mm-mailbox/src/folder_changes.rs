@@ -57,8 +57,16 @@ pub fn kept_folder(moved: usize) -> String {
 pub trait FolderStore: Send + Sync + fmt::Debug {
     /// A folder renamed on the server, and on a server with a separator (`delimiter`) the folders inside it, go by
     /// their new names here, in one transaction: their rows and their syncs' records keep what they were, and the next
-    /// sync finds out whether the server kept the UIDs.
-    fn rename_folder(&self, account: &str, old: &str, new: &str, delimiter: Option<&str>) -> Result<(), Fault>;
+    /// sync finds out whether the server kept the UIDs. What stood under a new name here was of a folder that is gone
+    /// from the server, and goes.
+    fn rename_folder(
+        &self,
+        account: &str,
+        old: &str,
+        new: &str,
+        delimiter: Option<&str>,
+        now: i64,
+    ) -> Result<(), Fault>;
     /// A folder deleted on the server: its rows and its sync's record go.
     fn forget_folder(&self, account: &str, folder: &str, now: i64) -> Result<(), Fault>;
 }
@@ -176,7 +184,8 @@ impl FolderChanges {
             Ok((to, delimiter))
         })?;
         if to != folder {
-            self.store.rename_folder(account, folder, &to, delimiter.as_deref())?;
+            let now = self.clock.now().whole_seconds();
+            self.store.rename_folder(account, folder, &to, delimiter.as_deref(), now)?;
         }
         drop(changing);
         self.folders.invalidate(Some(account))?;

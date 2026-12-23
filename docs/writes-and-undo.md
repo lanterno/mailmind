@@ -213,7 +213,9 @@
   own delete does, since a move to Gmail's Trash would take each message out of the Inbox and every other label. A
   delete that stops once mail has gone says so: the server keeping the folder is a 409 saying how many went
   (`trashed`), a lost connection says some may be in Trash already, and either way the folder's rows go so it is read
-  again. A rename's rows follow it in the database, and a deleted folder's go.
+  again. Everything here that names a folder follows its rename (`RENAMES` in `mm-store/src/mailbox_folders.rs`): its
+  mail, that mail's snoozes, and what the change queue and an Undo have still to ask of it or take back. A deleted
+  folder's rows go.
 - The queue's idempotency key carries its request's name: a day's Tidy, a program's filing, and a name of its own for
   every other. So only a request that says it is the same one again finds what it queued before
   (`command::idempotency_key`).
