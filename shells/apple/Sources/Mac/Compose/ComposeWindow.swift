@@ -237,7 +237,7 @@ struct ComposerForm: View {
             ComposeFieldRow("From") { fromChoice }
             ComposeFieldRow("To") {
                 HStack(alignment: .top, spacing: 6) {
-                    ChipField(composer: composer, field: .to, label: "To", routes: host.routes)
+                    ChipField(composer: composer, field: .to, label: "To", calls: host.calls)
                     if !composer.showCc {
                         Button("Cc / Bcc") {
                             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { composer.showCopies() }
@@ -253,9 +253,9 @@ struct ComposerForm: View {
             // Each recipient row stands over the rows after it, which its completion list hangs over.
             .zIndex(3)
             if composer.showCc {
-                ComposeFieldRow("Cc") { ChipField(composer: composer, field: .cc, label: "Cc", routes: host.routes) }
+                ComposeFieldRow("Cc") { ChipField(composer: composer, field: .cc, label: "Cc", calls: host.calls) }
                     .zIndex(2)
-                ComposeFieldRow("Bcc") { ChipField(composer: composer, field: .bcc, label: "Bcc", routes: host.routes) }
+                ComposeFieldRow("Bcc") { ChipField(composer: composer, field: .bcc, label: "Bcc", calls: host.calls) }
                     .zIndex(1)
             }
             ComposeFieldRow("Subject") {
@@ -700,7 +700,7 @@ struct ChipField: View {
     let composer: Composer
     let field: ComposeField
     let label: String
-    let routes: (any CoreCalls)?
+    let calls: (any CoreCalls)?
     @State private var completion = RecipientCompletion()
     @State private var lookup: Task<Void, Never>?
     @State private var editing = false
@@ -894,11 +894,11 @@ struct ChipField: View {
     private func lookUp(_ value: String) {
         lookup?.cancel()
         let typed = value.trimmingCharacters(in: .whitespaces)
-        guard !typed.isEmpty, let routes else { return close() }
+        guard !typed.isEmpty, let calls else { return close() }
         lookup = Task {
             try? await AppSeams.clock.sleep(for: .milliseconds(140))
             guard !Task.isCancelled,
-                  let read = try? await routes.get(API.Get.Contacts.self, ["q": typed]),
+                  let read = try? await calls.get(API.Get.Contacts.self, ["q": typed]),
                   !Task.isCancelled else { return }
             completion.show(read.items, for: composer.typed[field] ?? typed, holding: composer.recipients(field))
         }

@@ -3,11 +3,11 @@ import Foundation
 import Observation
 import UniformTypeIdentifiers
 
-/// What a composer needs of the app around it: the routes, who you are, the snippets and what else has to know when
+/// What a composer needs of the app around it: the core, who you are, the snippets and what else has to know when
 /// it saves, sends or closes. `Composing` is the app's; the tests give their own.
 @MainActor
 protocol ComposeHost: AnyObject {
-    var routes: (any CoreCalls)? { get }
+    var calls: (any CoreCalls)? { get }
     /// The accounts mail can go from.
     var senders: [String] { get }
     /// Your addresses, tags and all.
@@ -419,9 +419,9 @@ final class Composer: Identifiable {
     func discard() async {
         guard !closed else { return }
         if let saving { _ = await saving.value }   // a first save still in flight would leave its copy behind
-        if let draftId, let routes = host.routes {
+        if let draftId, let calls = host.calls {
             do {
-                _ = try await routes.post(API.Post.Draft.self, API.DraftBody(delete: true, draftId: draftId))
+                _ = try await calls.post(API.Post.Draft.self, API.DraftBody(delete: true, draftId: draftId))
             } catch let refusal as Problem where refusal.isReadOnly {
                 say(ReadOnlyWords.refused, for: 5)
                 return
@@ -600,12 +600,12 @@ final class Composer: Identifiable {
     }
 
     func showPreview() async {
-        guard !previewing, let routes = host.routes else { return }
+        guard !previewing, let calls = host.calls else { return }
         previewTurn += 1
         let turn = previewTurn
         previewing = true
         do {
-            let read = try await routes.post(API.Post.ComposePreview.self,
+            let read = try await calls.post(API.Post.ComposePreview.self,
                                              API.PreviewBody(pictures: Pictures.parts(attachments), text: body))
             guard !closed, turn == previewTurn, previewing else { return }
             preview = Preview(html: Pictures.inline(read.html, files: attachments), formatted: read.formatted)
@@ -649,12 +649,12 @@ final class Composer: Identifiable {
 
     /// One request for every queued address, never one per chip.
     private func flushKnown() async {
-        guard !closed, let routes = host.routes, !knownQueue.isEmpty else { return }
+        guard !closed, let calls = host.calls, !knownQueue.isEmpty else { return }
         let asked = Array(knownQueue.prefix(100))
         knownQueue.removeFirst(asked.count)
         let read: API.Known
         do {
-            read = try await routes.post(API.Post.ContactsKnown.self, API.KnownBody(addrs: asked.map { .string($0) }))
+            read = try await calls.post(API.Post.ContactsKnown.self, API.KnownBody(addrs: asked.map { .string($0) }))
         } catch {
             return   // pending or failed: no mark at all
         }
@@ -861,9 +861,9 @@ final class Composer: Identifiable {
             payload.draftId = draftId
             namesItself(&payload)
             let base = version != nil && (silent || !conflict) ? version : nil   // a save someone asked for overwrites
-            guard let routes = host.routes else { return false }
+            guard let calls = host.calls else { return false }
             do {
-                let answer = try await routes.post(API.Post.Draft.self, payload.draft(autosave: autosave, baseVersion: base))
+                let answer = try await calls.post(API.Post.Draft.self, payload.draft(autosave: autosave, baseVersion: base))
                 switch answer {
                 case .draftSaved(let saved):
                     draftId = saved.draftId
@@ -1122,12 +1122,12 @@ final class Composer: Identifiable {
     /// Draft the reply. `unless`: a quick reply's line, which wins once you've changed it. `quiet`: no one pressed for
     /// it, so it never asks at the daily limit.
     func draftReply(tone: API.DraftTone? = nil, instruction: String = "", unless: String? = nil, quiet: Bool = false) async {
-        guard busy == .none, let routes = host.routes else { return }
+        guard busy == .none, let calls = host.calls else { return }
         guard let origKey else { return say("Open a reply to draft one") }
         busy = .draft
         defer { busy = .none }
         do {
-            let drafted = try await routes.post(API.Post.AiDraftReply.self, API.DraftReplyBody(
+            let drafted = try await calls.post(API.Post.AiDraftReply.self, API.DraftReplyBody(
                 account: from, instruction: instruction, key: origKey, tone: tone ?? host.tone),
                 asking: quiet ? nil : host.asksOverLimit)
             guard !closed else { return }   // closed while drafting: not this composer's text
@@ -1152,7 +1152,7 @@ final class Composer: Identifiable {
 
     /// Rewrite the selection, or the whole message.
     func rewrite(_ op: API.RewriteOp, language: String = "English") async {
-        guard busy == .none, let routes = host.routes else { return }
+        guard busy == .none, let calls = host.calls else { return }
         let full = body, range = selection, units = full as NSString
         let hasSelection = range.length > 0 && NSMaxRange(range) <= units.length
         let text = hasSelection ? units.substring(with: range) : full
@@ -1162,7 +1162,7 @@ final class Composer: Identifiable {
         busy = .rewrite
         defer { busy = .none }
         do {
-            let rewritten = try await routes.post(API.Post.AiRewrite.self,
+            let rewritten = try await calls.post(API.Post.AiRewrite.self,
                                                   API.RewriteBody(lang: language, op: op, text: text),
                                                   asking: host.asksOverLimit)
             guard !closed else { return }

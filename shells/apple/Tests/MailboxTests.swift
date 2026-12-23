@@ -517,7 +517,7 @@ final class MailboxVerbsTests: XCTestCase {
         let names = rows.map { $0.whole ? MailCopy($0).whole($0.thread) : MailCopy($0).alone }
         let server = Fixture.server(rows: rows)
         let app = await opened(server), mailbox = app.mailbox, desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         func chooseAll() async {
             await until { app.list?.leaving.isEmpty == true && app.list?.row(at: 99) != nil }
             XCTAssertNil(app.list?.row(at: 399), "a conversation the window doesn't hold")
@@ -577,7 +577,7 @@ final class MailboxVerbsTests: XCTestCase {
         let server = Fixture.server(rows: rows, grouped: false)
         server.lists { _ in FakeCore.Listed(listed.value) }
         let app = await opened(server), mailbox = app.mailbox, desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         app.mailbox.tab = .unread
         await until { app.list?.row(at: 0) != nil }
         mailbox.chose((0..<100).compactMap { app.list?.row(at: $0) }, unheld: IndexSet(100..<300))
@@ -979,7 +979,7 @@ final class MailboxVerbsTests: XCTestCase {
                   API.NoisySenders(generated: "2026-11-15T09:00:00Z", ok: true, senders: []))
         let app = await opened(server)
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         desk.sheet = .curate
         await desk.curate.load()
         XCTAssertEqual(desk.curate.flood?.senders.count, 0, "no sender is flooding you, the cleanup done")
@@ -1499,7 +1499,7 @@ final class MailboxSummariesTests: XCTestCase {
         app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         await desk.brief.keepTallied()?.value
         app.openList()
         await until { app.mailbox.facts.counts?.everything == 2 }
@@ -1543,7 +1543,7 @@ final class MailboxSummariesTests: XCTestCase {
         app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         await desk.brief.keepTallied()?.value
         await until { desk.brief.needs.count == 3 }
         app.place = .allInboxes
@@ -1611,7 +1611,7 @@ final class MailboxFilingTalliesTests: XCTestCase {
         app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         await desk.brief.keepTallied()?.value
         app.openList()
         await until { app.list?.row(at: 0) != nil }

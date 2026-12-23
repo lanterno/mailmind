@@ -14,7 +14,7 @@ final class ComposerTests: XCTestCase {
 
     override func setUp() async throws {
         routes = FakeRoutes()
-        host = FakeHost(routes: routes)
+        host = FakeHost(calls: routes)
         routes.answer("/api/contacts/known", #"{"ok": true, "thin": false, "bad": [], "items": {}}"#)
         let fake = routes!
         routes.answer("/api/draft") { [unowned fake] _ in
@@ -698,7 +698,7 @@ final class ComposerTests: XCTestCase {
 /// What a composer needs of the app, as a test sets it, and what the composer told it.
 @MainActor
 final class FakeHost: ComposeHost {
-    var routes: (any CoreCalls)?
+    var calls: (any CoreCalls)?
     var senders = ["ada@example.test"]
     var mine: Set<String> = SendGuard.mineSet(["ada@example.test"])
     var tone = API.DraftTone.balanced
@@ -714,8 +714,8 @@ final class FakeHost: ComposeHost {
     private(set) var closedCount = 0
     private(set) var outboxTurns = 0
 
-    init(routes: (any CoreCalls)? = nil) {
-        self.routes = routes
+    init(calls: (any CoreCalls)? = nil) {
+        self.calls = calls
     }
 
     func signature(_ email: String) -> String { signatures[email] ?? "" }

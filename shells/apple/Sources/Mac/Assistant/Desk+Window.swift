@@ -136,11 +136,11 @@ final class Desk {
         doAsked()
     }
 
-    /// A test's window and routes, with no core: the desk reads the window it is given, speaks those routes, and hangs
+    /// A test's window, and what answers in a core's place: the desk reads the window it is given, asks that, and hangs
     /// its hooks on the window's mailbox, as `attach` does once a core is open.
-    func use(_ app: MailApp, routes: any CoreCalls) {
+    func use(_ app: MailApp, calls: any CoreCalls) {
         self.app = app
-        connect(routes)
+        connect(calls)
         join(app.mailbox)
         doAsked()
     }
@@ -155,9 +155,9 @@ final class Desk {
         for act in asked { act(self) }
     }
 
-    /// Reach the core's routes, and read what was asked for before they were there.
-    func connect(_ routes: any CoreCalls) {
-        link.routes = routes
+    /// Reach the core, and read what was asked for before it was there.
+    func connect(_ calls: any CoreCalls) {
+        link.calls = calls
         // The rail asks for the brief's tallies as it first shows, which can be before the window's core is open.
         brief.reread()
     }

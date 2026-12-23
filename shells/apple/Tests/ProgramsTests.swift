@@ -52,12 +52,12 @@ final class ProgramsTests: XCTestCase {
     func testTurningItOnOrMovingItShowsWhatTheCoreSaysThenAndARefusalChangesNothing() async {
         let routes = DeskRoutes(), programs = LetInPrograms()
         routes.answer("GET", API.Get.Programs.path, Self.state(on: false, open: false))
-        await programs.read(routes: routes)
+        await programs.read(calls: routes)
         XCTAssertEqual(programs.state?.on, false)
         XCTAssertFalse(programs.waiting)
 
         routes.answer("POST", API.Post.ProgramsDoor.path, Self.state(open: false))
-        let on = await programs.door(on: true, routes: routes)
+        let on = await programs.door(on: true, calls: routes)
         XCTAssertNil(on)
         XCTAssertTrue(programs.waiting, "on, with its port another program's")
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsDoor.path).last?.body, .object(["on": .bool(true)]),
@@ -66,7 +66,7 @@ final class ProgramsTests: XCTestCase {
         let refusing = DeskRoutes()
         refusing.refuse("POST", API.Post.ProgramsDoor.path, status: 409, type: "conflict",
                         detail: "Another program is using port 9001. Choose another port.")
-        let moved = await programs.door(port: 9001, routes: refusing)
+        let moved = await programs.door(port: 9001, calls: refusing)
         XCTAssertEqual(moved, "Another program is using port 9001. Choose another port.")
         XCTAssertEqual(programs.state, Self.state(open: false), "as it was")
         XCTAssertFalse(programs.working)
@@ -75,10 +75,10 @@ final class ProgramsTests: XCTestCase {
     func testOnlyAListNeverReadIsSaidToBeUnread() async {
         let routes = DeskRoutes(), programs = LetInPrograms()
         routes.refuse("GET", API.Get.Programs.path, status: 500, detail: "request failed")
-        await programs.read(routes: routes)
+        await programs.read(calls: routes)
         XCTAssertTrue(programs.unread)
         let held = LetInPrograms(state: Self.state())
-        await held.read(routes: routes)
+        await held.read(calls: routes)
         XCTAssertFalse(held.unread, "what was read last still shows")
         XCTAssertEqual(held.state, Self.state())
     }
@@ -97,7 +97,7 @@ final class ProgramsTests: XCTestCase {
         draft.drafts = true
         draft.moves = true
         XCTAssertTrue(draft.ready)
-        let added = await programs.add(draft, among: ["ada@example.test", "home@example.test"], routes: routes)
+        let added = await programs.add(draft, among: ["ada@example.test", "home@example.test"], calls: routes)
         let token = try added.get()
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAdd.path).map(\.body), [.object([
             "name": .string("watcher"), "trash": .bool(true), "drafts": .bool(true), "marks": .bool(false),
@@ -122,7 +122,7 @@ final class ProgramsTests: XCTestCase {
         var draft = ProgramDraft(accounts: ["ada@example.test"])
         XCTAssertEqual(draft.accounts, ["ada@example.test"], "an only account is chosen")
         draft.name = "watcher"
-        let added = await programs.add(draft, among: ["ada@example.test"], routes: routes)
+        let added = await programs.add(draft, among: ["ada@example.test"], calls: routes)
         XCTAssertEqual(added, .failure(.init(words: "There is a program of that name already.")))
         XCTAssertEqual(programs.state?.programs, [])
     }
@@ -130,7 +130,7 @@ final class ProgramsTests: XCTestCase {
     func testRemovingOneNamesItAlone() async {
         let routes = DeskRoutes(), programs = LetInPrograms(state: Self.state(programs: [Self.watcher]))
         routes.answer("POST", API.Post.ProgramsRevoke.path, Self.state())
-        let refused = await programs.revoke("watcher", routes: routes)
+        let refused = await programs.revoke("watcher", calls: routes)
         XCTAssertNil(refused)
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsRevoke.path).map(\.body), [.object(["name": .string("watcher")])])
         XCTAssertEqual(programs.state?.programs, [])
@@ -141,7 +141,7 @@ final class ProgramsTests: XCTestCase {
         var writer = Self.watcher
         writer.drafts = true
         routes.answer("POST", API.Post.ProgramsAllow.path, Self.state(programs: [writer]))
-        let refused = await programs.allow("watcher", drafts: true, routes: routes)
+        let refused = await programs.allow("watcher", drafts: true, calls: routes)
         XCTAssertNil(refused)
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAllow.path).map(\.body),
                        [.object(["name": .string("watcher"), "drafts": .bool(true)])])
@@ -153,7 +153,7 @@ final class ProgramsTests: XCTestCase {
         var marker = Self.watcher
         marker.marks = true
         routes.answer("POST", API.Post.ProgramsAllow.path, Self.state(programs: [marker]))
-        let refused = await programs.allow("watcher", marks: true, routes: routes)
+        let refused = await programs.allow("watcher", marks: true, calls: routes)
         XCTAssertNil(refused)
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAllow.path).map(\.body),
                        [.object(["name": .string("watcher"), "marks": .bool(true)])], "drafts isn't named, so it stays")
@@ -165,7 +165,7 @@ final class ProgramsTests: XCTestCase {
         var mover = Self.watcher
         mover.moves = true
         routes.answer("POST", API.Post.ProgramsAllow.path, Self.state(programs: [mover]))
-        let refused = await programs.allow("watcher", moves: true, routes: routes)
+        let refused = await programs.allow("watcher", moves: true, calls: routes)
         XCTAssertNil(refused)
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsAllow.path).map(\.body),
                        [.object(["name": .string("watcher"), "moves": .bool(true)])])
@@ -175,11 +175,11 @@ final class ProgramsTests: XCTestCase {
     func testUndoingAChangeNamesItAloneAndARefusalShowsHowItStandsNow() async {
         let routes = DeskRoutes(), programs = LetInPrograms(state: Self.state())
         routes.answer("GET", API.Get.ProgramsChanges.path, API.ProgramChanges(changes: [Self.change(2), Self.change(1)]))
-        await programs.readChanges(routes: routes)
+        await programs.readChanges(calls: routes)
         XCTAssertEqual(programs.changes.map(\.id), [2, 1])
         let gone = Self.change(2, standing: "gone", subject: nil, undoable: false)
         routes.answer("POST", API.Post.ProgramsChangesUndo.path, API.ProgramChanges(changes: [gone, Self.change(1)]))
-        let refused = await programs.undo(Self.change(2), routes: routes)
+        let refused = await programs.undo(Self.change(2), calls: routes)
         XCTAssertNil(refused)
         XCTAssertEqual(routes.sent("POST", API.Post.ProgramsChangesUndo.path).map(\.body), [.object(["id": .number(2)])])
         XCTAssertEqual(programs.changes, [gone, Self.change(1)])
@@ -188,7 +188,7 @@ final class ProgramsTests: XCTestCase {
         later.refuse("POST", API.Post.ProgramsChangesUndo.path, status: 409, type: "conflict",
                      detail: "You have changed this draft since.")
         later.answer("GET", API.Get.ProgramsChanges.path, API.ProgramChanges(changes: [gone, changed]))
-        let said = await programs.undo(Self.change(1), routes: later)
+        let said = await programs.undo(Self.change(1), calls: later)
         XCTAssertEqual(said, "You have changed this draft since.")
         XCTAssertEqual(programs.changes, [gone, changed])
         XCTAssertFalse(programs.working)
@@ -256,18 +256,18 @@ final class ProgramsTests: XCTestCase {
             variables: ["MAILMIND_NOSYNC": "1", "MAILMIND_DB_KEY": String(repeating: "1a", count: 32)],
             standIn: folder.appending(path: "keychain.json").path(percentEncoded: false)))
         let programs = LetInPrograms()
-        await programs.read(routes: core)
+        await programs.read(calls: core)
         XCTAssertEqual(programs.state, Self.state(on: false, open: false))
-        await programs.readChanges(routes: core)
+        await programs.readChanges(calls: core)
         XCTAssertEqual(programs.changes, [])
-        let allowed = await programs.allow("watcher", drafts: true, routes: core)
+        let allowed = await programs.allow("watcher", drafts: true, calls: core)
         XCTAssertEqual(allowed, "There is no program of that name.")
-        let undone = await programs.undo(Self.change(1), routes: core)
+        let undone = await programs.undo(Self.change(1), calls: core)
         XCTAssertEqual(undone, "This MailMind only reads mail, so it can’t undo this.", "it was opened to sync nothing")
         var draft = ProgramDraft()
         draft.name = "watcher"
         draft.accounts = ["ada@example.test"]
-        let added = await programs.add(draft, among: ["ada@example.test"], routes: core)
+        let added = await programs.add(draft, among: ["ada@example.test"], calls: core)
         XCTAssertEqual(added, .failure(.init(words: "ada@example.test isn’t an account MailMind reads.")))
         await core.close()
     }

@@ -29,12 +29,12 @@ final class AskModel {
     /// Ask `question` of every account's mail, or `account`'s.
     func ask(_ question: String, account: String = "all") async {
         let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let routes = link.routes, !question.isEmpty else { return }
+        guard let calls = link.calls, !question.isEmpty else { return }
         seq += 1
         let mine = seq
         asking = .reading(question: question)
         do {
-            let answer = try await routes.post(API.Post.AiAsk.self, API.AskBody(account: account, question: question),
+            let answer = try await calls.post(API.Post.AiAsk.self, API.AskBody(account: account, question: question),
                                                asking: link.asksOverLimit)
             guard mine == seq else { return }
             asking = .answered(question: question, answer)

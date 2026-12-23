@@ -176,7 +176,7 @@ final class OverLimitTests: XCTestCase {
     // MARK: The composer and the mailbox
 
     func testARewriteAtTheLimitAsksAndOnYesIsRewritten() async {
-        let fake = FakeRoutes(), host = FakeHost(routes: fake), person = Person(saying: true)
+        let fake = FakeRoutes(), host = FakeHost(calls: fake), person = Person(saying: true)
         host.asksOverLimit = person.ask
         fake.answer("/api/ai/rewrite") { [unowned fake] _ in
             if fake.calls(to: "/api/ai/rewrite").count == 1 { throw FakeRoutes.overLimit }
@@ -194,7 +194,7 @@ final class OverLimitTests: XCTestCase {
     }
 
     func testADraftAtTheLimitOnNoSaysItCouldntDraft() async {
-        let fake = FakeRoutes(), host = FakeHost(routes: fake), person = Person(saying: false)
+        let fake = FakeRoutes(), host = FakeHost(calls: fake), person = Person(saying: false)
         host.asksOverLimit = person.ask
         fake.answer("/api/ai/draft-reply") { _ in throw FakeRoutes.overLimit }
         let reply = Composer(Self.replySeed, host: host)
@@ -208,7 +208,7 @@ final class OverLimitTests: XCTestCase {
     }
 
     func testAQuickReplysDraftNeverAsks() async {
-        let fake = FakeRoutes(), host = FakeHost(routes: fake), person = Person(saying: true)
+        let fake = FakeRoutes(), host = FakeHost(calls: fake), person = Person(saying: true)
         host.asksOverLimit = person.ask
         fake.answer("/api/ai/draft-reply") { _ in throw FakeRoutes.overLimit }
         let reply = Composer(Self.replySeed, host: host)

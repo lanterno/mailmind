@@ -122,7 +122,7 @@ final class MeadowDeskPictures: XCTestCase {
     /// message's card shows too; the brief then says only the answer, with Undo, drawn in each light.
     func testTodayAndNextWithAnInviteAnswered() async throws {
         let desk = try await desk()
-        let routes = try XCTUnwrap(desk.link.routes as? DeskRoutes)
+        let routes = try XCTUnwrap(desk.link.calls as? DeskRoutes)
         routes.answer("POST", "/api/invite/rsvp", API.RsvpQueued(
             decision: .accept, ok: true, organizer: "Grace Hopper", outboxId: 7, queued: true, summary: "Studio sync",
             undoSeconds: 30))
@@ -178,7 +178,7 @@ final class MeadowDeskPictures: XCTestCase {
         let desk = try await desk()
         app.place = .desk(.screener(account: DeskPictures.work))
         // The gate reads the visitor's latest letter by a search of its own.
-        desk.link.routes = DeskPictures.routes(found: [DeskPictures.letter])
+        desk.link.calls = DeskPictures.routes(found: [DeskPictures.letter])
         await desk.screener(for: DeskPictures.work).load()
         for light in MeadowLight.allCases {
             for (name, size) in Self.sizes {
@@ -239,7 +239,7 @@ final class MeadowDeskPictures: XCTestCase {
     /// The desk on scripted routes, the brief and the tasks read.
     private func desk(_ routes: DeskRoutes = DeskPictures.routes()) async throws -> Desk {
         let desk = Desk()
-        desk.link.routes = routes
+        desk.link.calls = routes
         desk.brief.paperTrailQuery = { "category:receipt" }
         await desk.tasks.load()
         await desk.brief.load()

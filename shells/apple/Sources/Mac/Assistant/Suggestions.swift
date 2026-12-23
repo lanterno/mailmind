@@ -35,13 +35,13 @@ final class SuggestionCards {
 
     /// Ask once however many times it's asked, and show what was found in the reader.
     func find(in copy: MailCopy) async {
-        guard let routes = link.routes, !asking.contains(copy) else { return }
+        guard let calls = link.calls, !asking.contains(copy) else { return }
         asking.insert(copy)
         defer { asking.remove(copy) }
         shown = Shown(copy: copy, card: .reading)
         do {
             let named = API.NamesAMessage(folder: copy.folder, key: copy.key, uid: copy.uid)
-            let found = try await routes.post(API.Post.AiExtract.self, named, asking: link.asksOverLimit)
+            let found = try await calls.post(API.Post.AiExtract.self, named, asking: link.asksOverLimit)
             shown = Shown(copy: copy, card: .found(found))
         } catch {
             let why = DeskRefusal.isAIOff(error)
@@ -56,15 +56,15 @@ final class SuggestionCards {
     /// The calendar file for an event someone confirmed, each field as they left it. A refusal is thrown with the
     /// server's words for what is missing or won't do.
     func event(from copy: MailCopy, title: String, start: String, end: String, place: String) async throws -> API.EventFile {
-        guard let routes = link.routes else { throw CancellationError() }
-        return try await routes.post(API.Post.CalendarEvent.self, API.EventBody(
+        guard let calls = link.calls else { throw CancellationError() }
+        return try await calls.post(API.Post.CalendarEvent.self, API.EventBody(
             end: end, folder: copy.folder, key: copy.key, place: place, start: start, title: title, uid: copy.uid))
     }
 
     /// Add a task someone confirmed to their list.
     func addTask(from copy: MailCopy, title: String, due: String) async throws {
-        guard let routes = link.routes else { throw CancellationError() }
-        _ = try await routes.post(API.Post.Tasks.self, API.TaskBody(
+        guard let calls = link.calls else { throw CancellationError() }
+        _ = try await calls.post(API.Post.Tasks.self, API.TaskBody(
             due: due, folder: copy.folder, key: copy.key, title: title, uid: copy.uid))
     }
 }

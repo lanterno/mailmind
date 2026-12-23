@@ -17,8 +17,8 @@ enum MarksOpened {
     /// Say `copy` was opened, which marks it read, where `profile` lets it: whether the core took it, so what shows it
     /// can say so. Nobody asked for the mark, so nothing is said where it isn't made, by the core or here.
     @discardableResult
-    static func mark(_ copy: MailCopy, routes: any CoreCalls, profile: String?) async -> Bool {
+    static func mark(_ copy: MailCopy, calls: any CoreCalls, profile: String?) async -> Bool {
         guard marks(profile) else { return false }
-        return (try? await routes.run(.opened(rows: [copy.alone]))) != nil
+        return (try? await calls.run(.opened(rows: [copy.alone]))) != nil
     }
 }

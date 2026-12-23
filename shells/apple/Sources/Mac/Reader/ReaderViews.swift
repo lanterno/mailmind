@@ -91,7 +91,7 @@ struct MessageContent: View {
         let senders = imageSenders, core = core
         Task {
             do {
-                try await senders.set(address, allow: allow, routes: core)
+                try await senders.set(address, allow: allow, calls: core)
                 imagesProblem = nil
                 height = nil
             } catch {

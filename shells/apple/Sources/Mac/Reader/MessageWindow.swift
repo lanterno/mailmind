@@ -37,7 +37,7 @@ struct MessageWindow: View {
                 .task(id: copy) {
                     reader.core = core
                     reader.open(copy)
-                    let made = MessageWindowVerbs(copy: copy, mailbox: app.mailbox, reader: reader, routes: core)
+                    let made = MessageWindowVerbs(copy: copy, mailbox: app.mailbox, reader: reader, calls: core)
                     verbs = made
                     await made.reread()
                 }
@@ -85,12 +85,12 @@ final class MessageWindowVerbs {
     /// closes, and Undo opens it again (`Mailbox.sentAway`).
     private(set) var left = false
 
-    init(copy: MailCopy, mailbox: Mailbox, reader: ReaderModel, routes: (any CoreCalls)?) {
+    init(copy: MailCopy, mailbox: Mailbox, reader: ReaderModel, calls: (any CoreCalls)?) {
         self.copy = copy
         self.mailbox = mailbox
         self.reader = reader
         let notices = DeskNotices()
-        attention = AttentionModel(link: CoreLink(routes), notices: notices)
+        attention = AttentionModel(link: CoreLink(calls), notices: notices)
         // On Edit ▸ Undo too, as the mail window's are: z and the toast's Undo take it back once between them.
         notices.relay = { [weak mailbox] text, undo, refused in
             mailbox?.say(text, undo: undo, refused: refused)

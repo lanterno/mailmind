@@ -132,17 +132,17 @@ final class SinceLooked {
     /// The line on what came in, read if one was written, else written (`/api/briefing/since`). Only with someone at
     /// the app, with the AI on, and never over the day's limit: then the plain count stands.
     func writeHeadline() async {
-        guard let asked = pending, asked.count > 0, aiOn, !writing, isActive(), let routes = link.routes else { return }
+        guard let asked = pending, asked.count > 0, aiOn, !writing, isActive(), let calls = link.calls else { return }
         writing = true
         defer { writing = false }
         let since = Int(asked.since.timeIntervalSince1970)
         var line = ""
         do {
-            switch try await routes.get(API.Get.BriefingSince.self, ["since": String(since), "account": asked.account]) {
+            switch try await calls.get(API.Get.BriefingSince.self, ["since": String(since), "account": asked.account]) {
             case .delta(let delta): line = delta.empty ? "" : delta.headline
             case .deltaEmpty: break
             case .deltaMissing:
-                if case .delta(let delta) = try await routes.post(API.Post.BriefingSince.self,
+                if case .delta(let delta) = try await calls.post(API.Post.BriefingSince.self,
                                                                   API.DeltaBody(account: asked.account, since: .int(since))) {
                     line = delta.empty ? "" : delta.headline
                 }

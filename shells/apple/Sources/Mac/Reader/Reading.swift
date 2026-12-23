@@ -81,16 +81,16 @@ final class ConversationModel {
     /// read was too early for.
     @ObservationIgnored private var asking = false
     @ObservationIgnored private var wanted = false
-    @ObservationIgnored private let routes: any CoreCalls
+    @ObservationIgnored private let calls: any CoreCalls
     /// The profile the digest says MailMind runs with, asked as a member opens: nil until it has said.
     @ObservationIgnored private let profile: @MainActor () -> String?
     /// A member was marked read as it opened: the window's list and counts say so.
     @ObservationIgnored private let marked: @MainActor (MailCopy) -> Void
 
-    init(routes: any CoreCalls, account: String, id: String, key: Int? = nil,
+    init(calls: any CoreCalls, account: String, id: String, key: Int? = nil,
          profile: @escaping @MainActor () -> String?, marked: @escaping @MainActor (MailCopy) -> Void = { _ in })
     {
-        self.routes = routes
+        self.calls = calls
         self.account = account
         self.id = id
         self.key = key
@@ -120,7 +120,7 @@ final class ConversationModel {
     /// One read of it. What a person is reading stays where a read again fails, or finds none of it left on the server.
     private func read() async {
         do {
-            var thread = try await routes.get(API.Get.Thread.self,
+            var thread = try await calls.get(API.Get.Thread.self,
                                               ["account": account, "thread_id": id, "key": key.map { String($0) }])
             if case .open(let was) = stage, !was.items.isEmpty {
                 if thread.items.isEmpty { return }
@@ -168,7 +168,7 @@ final class ConversationModel {
 
     /// A member's body, as `/api/message/body` opens it.
     func body(_ member: API.ThreadMessage) async throws -> API.MessageBodyAnswer {
-        try await routes.get(API.Get.MessageBody.self,
+        try await calls.get(API.Get.MessageBody.self,
                              ["key": String(member.key), "folder": member.folder, "uid": String(member.uid)])
     }
 
@@ -176,7 +176,7 @@ final class ConversationModel {
     func markRead(_ member: API.ThreadMessage) async {
         guard !member.seen else { return }
         let copy = MailCopy(member, account: account)
-        if await MarksOpened.mark(copy, routes: routes, profile: profile()) { marked(copy) }
+        if await MarksOpened.mark(copy, calls: calls, profile: profile()) { marked(copy) }
     }
 
     /// The conversation's messages, oldest first, each once.

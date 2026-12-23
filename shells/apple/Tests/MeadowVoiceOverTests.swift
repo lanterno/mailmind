@@ -112,7 +112,7 @@ final class MeadowVoiceOverTests: XCTestCase {
         routes.answer("POST", "/api/rules", API.RuleChanged(ok: true, reclassified: 3, rules: blocked,
                                                             token: "offers@spindle.example.test"))
         let desk = Desk()
-        desk.use(app, routes: routes)
+        desk.use(app, calls: routes)
         let sheet = CurateSheet(model: desk.curate, nameOf: { $0 }, open: { _ in }, part: .rules, mailbox: app.mailbox)
         let host = NSHostingView(rootView: sheet.meadowLight(.day))
         host.sizingOptions = []

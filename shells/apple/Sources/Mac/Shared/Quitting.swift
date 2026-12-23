@@ -101,9 +101,9 @@ enum Quitting {
         let writing = Array(composing.composers.values)
         // A read-only run sends nothing, now or later; what is being written is still kept on this Mac as a draft.
         let readOnly = composing.digest?.profile == "read-only"
-        guard let routes = composing.routes, !(readOnly && writing.isEmpty) else { return .terminateNow }
+        guard let calls = composing.calls, !(readOnly && writing.isEmpty) else { return .terminateNow }
         Task {
-            let quit = await settle(routes, writing: writing, readOnly: readOnly, ask: ask,
+            let quit = await settle(calls, writing: writing, readOnly: readOnly, ask: ask,
                                     say: { composing.say($0, for: 30) })
             app.reply(toApplicationShouldTerminate: quit)
         }
@@ -115,7 +115,7 @@ enum Quitting {
     /// but in a read-only run,
     /// after asking about what waits for later (no means stay, its Undo windows as they were), what is in its Undo
     /// window is sent now and waited for, up to `wait`; what still hadn't gone is asked about too.
-    static func settle(_ routes: any CoreCalls, writing: [Composer] = [], readOnly: Bool = false,
+    static func settle(_ calls: any CoreCalls, writing: [Composer] = [], readOnly: Bool = false,
                        ask: (Question) async -> Bool, say: (String) -> Void, wait: Duration = Quitting.wait,
                        saveWait: Duration = Quitting.saveWait, poll: Duration = .milliseconds(400)) async -> Bool
     {
@@ -125,19 +125,19 @@ enum Quitting {
         case .waiting: if !(await ask(.stillSaving)) { return false }
         }
         guard !readOnly else { return true }
-        guard let listed = try? await routes.get(API.Get.Outbox.self, ["limit": "50"]) else { return true }
+        guard let listed = try? await calls.get(API.Get.Outbox.self, ["limit": "50"]) else { return true }
         let plan = plan(listed.items)
         if plan.later > 0, !(await ask(.later(count: plan.later))) { return false }
         guard !plan.now.isEmpty || !plan.going.isEmpty else { return true }
         say(String(localized: "Sending before MailMind quits…"))
         for id in plan.now {
-            _ = try? await routes.post(API.Post.OutboxSendnow.self, API.NamesASend(id: id))
+            _ = try? await calls.post(API.Post.OutboxSendnow.self, API.NamesASend(id: id))
         }
         let watched = Set(plan.now + plan.going)
         let until = AppSeams.clock.instant + wait
         while AppSeams.clock.instant < until {
             try? await AppSeams.clock.sleep(for: poll)
-            guard let again = try? await routes.get(API.Get.Outbox.self, ["limit": "50"]) else { break }
+            guard let again = try? await calls.get(API.Get.Outbox.self, ["limit": "50"]) else { break }
             let waiting = again.items.contains { watched.contains($0.id) && ($0.state == "queued" || $0.state == "sending") }
             if !waiting { return true }
         }

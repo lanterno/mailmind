@@ -162,7 +162,7 @@ final class SavedReplyTests: XCTestCase {
         }
         let later = copy.key + 1
         try answer([copy.key])
-        let conversation = ConversationModel(routes: routes, account: copy.account, id: "t1", profile: { nil })
+        let conversation = ConversationModel(calls: routes, account: copy.account, id: "t1", profile: { nil })
         await conversation.load()
         XCTAssertEqual(composing.answering(in: conversation)?.copy, copy)
         conversation.boxAnswered = copy.key      // the reader shows its box for it
@@ -178,7 +178,7 @@ final class SavedReplyTests: XCTestCase {
         XCTAssertFalse(composing.writes(to: copy))
         XCTAssertEqual(composing.answering(in: conversation)?.copy, copy, "its words are kept: r goes on with them")
 
-        let anew = ConversationModel(routes: routes, account: copy.account, id: "t1", profile: { nil })
+        let anew = ConversationModel(calls: routes, account: copy.account, id: "t1", profile: { nil })
         await anew.load()
         XCTAssertEqual(composing.answering(in: anew)?.member.key, later)
     }

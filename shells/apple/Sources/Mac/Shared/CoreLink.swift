@@ -4,12 +4,12 @@ import Foundation
 /// limit. The models are made with the window, before the core is open, and each asks this for it when a person acts.
 @MainActor
 final class CoreLink {
-    var routes: (any CoreCalls)?
+    var calls: (any CoreCalls)?
     /// The window's alert in the app, a test's own answer in a test. With none, a call at the limit only says so.
     var asksOverLimit: AskOverLimit?
 
-    init(_ routes: (any CoreCalls)? = nil, asking: AskOverLimit? = nil) {
-        self.routes = routes
+    init(_ calls: (any CoreCalls)? = nil, asking: AskOverLimit? = nil) {
+        self.calls = calls
         asksOverLimit = asking
     }
 }

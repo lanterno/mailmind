@@ -174,28 +174,28 @@ final class CurateModel {
     // MARK: Reading
 
     func load() async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         do {
-            flood = try await routes.get(API.Get.CleanupSenders.self, [:])
+            flood = try await calls.get(API.Get.CleanupSenders.self, [:])
             floodFailed = false
         } catch {
             floodFailed = flood == nil
         }
-        await readRules(routes)
-        stats = try? await routes.get(API.Get.Stats.self, [:])
-        audit = (try? await routes.get(API.Get.Audit.self, ["limit": "60"]).events) ?? audit
+        await readRules(calls)
+        stats = try? await calls.get(API.Get.Stats.self, [:])
+        audit = (try? await calls.get(API.Get.Audit.self, ["limit": "60"]).events) ?? audit
     }
 
-    private func readRules(_ routes: any CoreCalls) async {
-        if let read = try? await routes.get(API.Get.Rules.self, [:]) { rules = read.rules }
+    private func readRules(_ calls: any CoreCalls) async {
+        if let read = try? await calls.get(API.Get.Rules.self, [:]) { rules = read.rules }
     }
 
     // MARK: One sender
 
     func previewCleanup(_ sender: String) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         do {
-            let preview = try await routes.get(API.Get.CleanupSender.self, ["addr": sender])
+            let preview = try await calls.get(API.Get.CleanupSender.self, ["addr": sender])
             let method = preview.unsub.method
             waysOut[preview.fromAddr.lowercased()] = method
             let chosen = unsubscribeChoices[preview.fromAddr.lowercased()]
@@ -243,13 +243,13 @@ final class CurateModel {
     }
 
     private func runCleanup(_ asked: Cleaning) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         cleaning = nil
         let sender = asked.preview.fromAddr
         notices.say(String(localized: "Cleaning up \(sender)…"))
         let done: API.CleanedUp
         do {
-            done = try await routes.post(API.Post.CleanupExecute.self, API.CleanupBody(
+            done = try await calls.post(API.Post.CleanupExecute.self, API.CleanupBody(
                 blockScope: asked.scope, confirmToken: asked.preview.confirmToken, doUnsubscribe: asked.unsubscribe,
                 fromAddr: sender))
         } catch {
@@ -283,11 +283,11 @@ final class CurateModel {
     // MARK: Several senders
 
     func previewBatch() async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         let senders = (flood?.senders ?? []).map(\.fromAddr).filter { marked.contains($0) }
         guard !senders.isEmpty else { return }
         do {
-            batching = Batching(preview: try await routes.post(API.Post.CleanupBatchPreview.self,
+            batching = Batching(preview: try await calls.post(API.Post.CleanupBatchPreview.self,
                                                                API.BatchSendersBody(senders: senders)))
         } catch {
             notices.say(DeskRefusal.words(error, else: String(localized: "Couldn’t load those senders")), refused: true)
@@ -299,9 +299,9 @@ final class CurateModel {
     /// Why each is worth cleaning up: an extra the preview stands without, so it makes no fuss at the limit or with
     /// AI off.
     private func explainBatch(_ senders: [String]) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         batching?.reasoning = true
-        let reasons = try? await routes.post(API.Post.CleanupRationale.self, API.RationaleBody(senders: senders))
+        let reasons = try? await calls.post(API.Post.CleanupRationale.self, API.RationaleBody(senders: senders))
         batching?.reasoning = false
         batching?.reasons = reasons?.rationales ?? [:]
     }
@@ -313,13 +313,13 @@ final class CurateModel {
             batching = asked
             return
         }
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         let senders = asked.preview.senders.map(\.fromAddr)
         batching = nil
         marked.removeAll()
         notices.say(String(localized: "Cleaning up \(countNoun(senders.count, "sender", "senders"))…"))
         do {
-            let done = try await routes.post(API.Post.CleanupBatch.self, API.BatchCleanupBody(senders: senders))
+            let done = try await calls.post(API.Post.CleanupBatch.self, API.BatchCleanupBody(senders: senders))
             let failed = done.sweepFailed > 0 ? String(localized: " · \(done.sweepFailed) failed") : ""
             offer(String(localized: "Blocked \(done.blocked.count) · swept \(done.swept)") + failed,
                   undo: Undoable(String(localized: "Clean Up"), done.undoGroup))
@@ -336,12 +336,12 @@ final class CurateModel {
     /// Another account's plan waiting for Confirm goes as this one starts, so only one plan is ever on screen: its
     /// Confirm would do nothing while this one runs.
     func armSweep(_ account: String) async {
-        guard let routes = link.routes, sweepBusy == nil else { return }
+        guard let calls = link.calls, sweepBusy == nil else { return }
         sweepArmed = nil
         sweepBusy = SweepBusy(account: account, step: .planning)
         defer { sweepBusy = nil }
         do {
-            let planned = try await routes.post(API.Post.Sweep.self, API.SweepBody(account: account, dryRun: true))
+            let planned = try await calls.post(API.Post.Sweep.self, API.SweepBody(account: account, dryRun: true))
             guard let result = planned.results.first else { return notices.say(String(localized: "Nothing to sweep")) }
             if let error = result.error {
                 notices.say(Self.sweepStopped(error), refused: true)
@@ -363,12 +363,12 @@ final class CurateModel {
     }
 
     func sweep() async {
-        guard let routes = link.routes, let armed = sweepArmed, sweepBusy == nil else { return }
+        guard let calls = link.calls, let armed = sweepArmed, sweepBusy == nil else { return }
         sweepArmed = nil
         sweepBusy = SweepBusy(account: armed.account, step: .sweeping)
         notices.say(String(localized: "Sweeping \(armed.planned)…"))
         do {
-            let swept = try await routes.post(API.Post.Sweep.self, API.SweepBody(account: armed.account, dryRun: false))
+            let swept = try await calls.post(API.Post.Sweep.self, API.SweepBody(account: armed.account, dryRun: false))
             if let result = swept.results.first {
                 let unverified = (result.stragglers ?? []).count
                 let words = result.error.map {
@@ -471,9 +471,9 @@ final class CurateModel {
     @discardableResult
     func rule(_ token: String, _ verdict: API.RuleChange) async -> Bool {
         let token = token.trimmingCharacters(in: .whitespaces)
-        guard let routes = link.routes, !token.isEmpty else { return false }
+        guard let calls = link.calls, !token.isEmpty else { return false }
         do {
-            let changed = try await routes.post(API.Post.Rules.self, API.RuleBody(token: token, verdict: verdict))
+            let changed = try await calls.post(API.Post.Rules.self, API.RuleBody(token: token, verdict: verdict))
             rules = changed.rules
             switch verdict {
             case .keep: notices.say(String(localized: "Keeping \(token)"))
@@ -482,7 +482,7 @@ final class CurateModel {
             // A shelf life has its own sheet, which says what it kept (`keepShelfLife`).
             case .expire: break
             }
-            stats = try? await routes.get(API.Get.Stats.self, [:])
+            stats = try? await calls.get(API.Get.Stats.self, [:])
             // A rule changed how stored mail reads.
             if changed.reclassified > 0 { self.changed() }
             return true
@@ -512,16 +512,16 @@ final class CurateModel {
     /// What the next round would take under the shelf life the sheet holds, read off each Inbox now: nothing is kept.
     /// A refusal says, in the server's words, what is no sender or no shelf life; it is thrown for the sheet to show.
     func previewShelfLife(_ form: ShelfForm) async throws -> API.ExpiryPreview? {
-        guard let routes = link.routes else { return nil }
+        guard let calls = link.calls else { return nil }
         guard let hours = form.hours else { throw ShelfLifeProblem.notHours }
-        return try await routes.get(API.Get.RulesExpiry.self, [
+        return try await calls.get(API.Get.RulesExpiry.self, [
             "token": form.token.trimmingCharacters(in: .whitespaces), "hours": String(hours)])
     }
 
     /// Keep the shelf life a preview was of: the sender and the hours the server read and showed.
     func keepShelfLife(_ shown: API.ExpiryPreview) async throws {
-        guard let routes = link.routes else { return }
-        let changed = try await routes.post(API.Post.Rules.self, API.RuleBody(
+        guard let calls = link.calls else { return }
+        let changed = try await calls.post(API.Post.Rules.self, API.RuleBody(
             hours: shown.hours, token: shown.token, verdict: .expire))
         rules = changed.rules
         notices.say(String(localized: "Mail from \(shown.token) leaves your Inbox after \(Self.lifeWords(shown.hours))"))
@@ -530,9 +530,9 @@ final class CurateModel {
 
     /// No hours is no shelf life: the rule goes, and the mail stays where it is.
     func clearShelfLife(_ token: String) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         do {
-            let changed = try await routes.post(API.Post.Rules.self, API.RuleBody(hours: 0, token: token, verdict: .expire))
+            let changed = try await calls.post(API.Post.Rules.self, API.RuleBody(hours: 0, token: token, verdict: .expire))
             rules = changed.rules
             notices.say(String(localized: "Cleared the shelf life for \(token)"))
         } catch {
@@ -590,20 +590,20 @@ final class CurateModel {
     /// Save the filter the sheet holds. A refusal says, in the server's words, what a filter can't look at; it is
     /// thrown for the sheet to show.
     func save(_ form: FilterForm) async throws {
-        guard let routes = link.routes else { return }
-        _ = try await routes.post(API.Post.Filters.self, API.FilterChange(
+        guard let calls = link.calls else { return }
+        _ = try await calls.post(API.Post.Filters.self, API.FilterChange(
             id: form.id, q: form.query, read: form.read, star: form.star, verb: form.id == nil ? .create : .update))
         notices.say(form.id == nil ? String(localized: "Filter created") : String(localized: "Filter saved"))
         filterForm = nil
-        await readRules(routes)
+        await readRules(calls)
     }
 
     func removeFilter(_ filter: API.MailFilter) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         do {
-            _ = try await routes.post(API.Post.Filters.self, API.FilterChange(id: filter.id, verb: .delete))
+            _ = try await calls.post(API.Post.Filters.self, API.FilterChange(id: filter.id, verb: .delete))
             notices.say(String(localized: "Filter removed"))
-            await readRules(routes)
+            await readRules(calls)
         } catch {
             notices.say(String(localized: "Couldn’t remove the filter"), refused: true)
         }

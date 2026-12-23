@@ -46,7 +46,7 @@ final class SummarizingTests: XCTestCase {
         app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         await desk.brief.keepTallied()?.value
         app.place = .allInboxes
         app.openList()
@@ -209,7 +209,7 @@ final class BriefAfterSummariesTests: XCTestCase {
         app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         await desk.brief.load()
         XCTAssertEqual(desk.brief.brief?.narrative, "")
         return (server, desk)

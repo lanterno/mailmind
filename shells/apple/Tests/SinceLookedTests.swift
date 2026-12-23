@@ -98,7 +98,7 @@ final class SinceLookedTests: XCTestCase {
         app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         let mail = CoreEvent(id: "1", name: "new-mail", data: #"{"account": "ada@example.test", "folder": "INBOX"}"#)
         app.place = .desk(.brief)
         XCTAssertEqual(app.listed, .allInboxes)

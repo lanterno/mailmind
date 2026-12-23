@@ -107,7 +107,7 @@ final class ReaderTests: XCTestCase {
         let thread = API.Thread(account: Fixture.work, count: 1, items: [member], ok: true, replyKey: 21, threadId: "t1")
         let routes = FakeRoutes()
         routes.answer(API.Get.Thread.path, String(decoding: try JSONEncoder().encode(thread), as: UTF8.self))
-        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", profile: { nil })
+        let conversation = ConversationModel(calls: routes, account: Fixture.work, id: "t1", profile: { nil })
         await conversation.load()
         XCTAssertEqual(routes.calls(to: API.Get.Thread.path).map(\.query), [["account": Fixture.work, "thread_id": "t1"]])
         XCTAssertEqual(conversation.stage, .open(thread))
@@ -133,7 +133,7 @@ final class ReaderTests: XCTestCase {
     func testAConversationReadAgainKeepsTheMessageReadOpenAndPutsWhatCameUnderIt() async throws {
         let routes = FakeRoutes()
         try Self.answer(routes, Self.thread([Self.member(21), Self.member(22)]))
-        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", profile: { nil })
+        let conversation = ConversationModel(calls: routes, account: Fixture.work, id: "t1", profile: { nil })
         await conversation.load()
         XCTAssertEqual(conversation.reading?.key, 22, "it opens on its latest")
         try Self.answer(routes, Self.thread([Self.member(21), Self.member(22), Self.member(23, seen: false)]))
@@ -148,7 +148,7 @@ final class ReaderTests: XCTestCase {
     func testTheMessagesReadStayWhenTheServerHasThemNoMore() async throws {
         let routes = FakeRoutes()
         try Self.answer(routes, Self.thread([20, 21, 22, 23].map { Self.member($0) }))
-        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", profile: { nil })
+        let conversation = ConversationModel(calls: routes, account: Fixture.work, id: "t1", profile: { nil })
         await conversation.load()
         conversation.opened(Self.member(20))
         try Self.answer(routes, Self.thread([Self.member(22), Self.member(24, seen: false)]))
@@ -157,7 +157,7 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(conversation.reading?.key, 23)
 
         try Self.answer(routes, Self.thread([Self.member(31), Self.member(32, draft: true)]))
-        let written = ConversationModel(routes: routes, account: Fixture.work, id: "t3", profile: { nil })
+        let written = ConversationModel(calls: routes, account: Fixture.work, id: "t3", profile: { nil })
         await written.load()
         XCTAssertEqual(written.reading?.key, 32)
         try Self.answer(routes, Self.thread([Self.member(31)]))
@@ -173,7 +173,7 @@ final class ReaderTests: XCTestCase {
         let routes = FakeRoutes()
         let whole = Self.thread([Self.member(21), Self.member(22)])
         try Self.answer(routes, whole)
-        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", profile: { nil })
+        let conversation = ConversationModel(calls: routes, account: Fixture.work, id: "t1", profile: { nil })
         await conversation.load()
         try Self.answer(routes, Self.thread([]))
         await conversation.load()
@@ -187,7 +187,7 @@ final class ReaderTests: XCTestCase {
     func testAConversationJoinedToAnotherGoesOnUnderItsId() async throws {
         let routes = FakeRoutes()
         try Self.answer(routes, Self.thread([Self.member(21), Self.member(22)]))
-        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", key: 22, profile: { nil })
+        let conversation = ConversationModel(calls: routes, account: Fixture.work, id: "t1", key: 22, profile: { nil })
         XCTAssertFalse(conversation.goesOn(as: "t1", of: Fixture.work, holding: 22), "nothing of it has come")
         await conversation.load()
         XCTAssertTrue(conversation.goesOn(as: "t1", of: Fixture.work, holding: 22))
@@ -206,7 +206,7 @@ final class ReaderTests: XCTestCase {
     func testAConversationWhoseRowSaysItsNewIdFirstGoesOnUnderIt() async throws {
         let routes = FakeRoutes()
         try Self.answer(routes, Self.thread([Self.member(21), Self.member(22)]))
-        let conversation = ConversationModel(routes: routes, account: Fixture.work, id: "t1", key: 22, profile: { nil })
+        let conversation = ConversationModel(calls: routes, account: Fixture.work, id: "t1", key: 22, profile: { nil })
         await conversation.load()
         try Self.answer(routes, Self.thread([Self.member(21), Self.member(22), Self.member(23)], id: "t9"))
         XCTAssertTrue(conversation.goesOn(as: "t9", of: Fixture.work, holding: 22))

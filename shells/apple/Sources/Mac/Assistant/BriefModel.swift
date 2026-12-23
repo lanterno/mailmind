@@ -132,7 +132,7 @@ final class BriefModel {
     /// Open the brief: everything it shows, and with none written today and AI on, today's written, unless it was
     /// only arrived at (`glance`).
     func load() async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         let writes = !glancing
         glancing = false
         deliberate = writes
@@ -141,7 +141,7 @@ final class BriefModel {
         let first = !opened
         opened = true
         await reread()?.value
-        if first || brief == nil, !writing { await readBrief(routes, writes: writes) }
+        if first || brief == nil, !writing { await readBrief(calls, writes: writes) }
     }
 
     /// The brief is about to show without being opened (the arrow keys onto its row): the load it makes writes none.
@@ -166,8 +166,8 @@ final class BriefModel {
         return Task { [weak self] in
             await reading?.value
             guard let self, wasOn == false, self.aiOn == true, self.opened, self.deliberate, self.brief == nil,
-                  !self.writing, let routes = self.link.routes else { return }
-            await self.readBrief(routes, writes: true)
+                  !self.writing, let calls = self.link.calls else { return }
+            await self.readBrief(calls, writes: true)
         }
     }
 
@@ -204,34 +204,34 @@ final class BriefModel {
     /// one with nothing to say while the AI was reading mail that waited for its summary: once it has read it, the
     /// brief is read again, as the page's is, or "Nothing to brief yet." would stay until the brief was opened again.
     func refresh() async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         let wasSummarizing = summarizing
-        await readDigest(routes)
+        await readDigest(calls)
         if wasSummarizing, !summarizing, let shown = brief, shown.narrative.isEmpty, !writing {
-            await readBrief(routes, writes: deliberate)
+            await readBrief(calls, writes: deliberate)
         }
-        await readSide(routes)
-        tidyRun = try? await routes.get(API.Get.Tidy.self, [:])
-        await readStacks(routes)
+        await readSide(calls)
+        tidyRun = try? await calls.get(API.Get.Tidy.self, [:])
+        await readStacks(calls)
     }
 
     /// Read only the digest, which the tallies come from: what needs you and what can wait.
     func readTallies() async {
-        guard let routes = link.routes else { return }
-        await readDigest(routes)
+        guard let calls = link.calls else { return }
+        await readDigest(calls)
     }
 
-    private func readDigest(_ routes: any CoreCalls) async {
-        if let read = try? await routes.get(API.Get.Digest.self, [:]) {
+    private func readDigest(_ calls: any CoreCalls) async {
+        if let read = try? await calls.get(API.Get.Digest.self, [:]) {
             digest = read
             filing.removeAll()
-            if !read.ai.isOn { preferences = (try? await routes.get(API.Get.Preferences.self, [:]))?.preferences }
+            if !read.ai.isOn { preferences = (try? await calls.get(API.Get.Preferences.self, [:]))?.preferences }
         }
     }
 
-    private func readBrief(_ routes: any CoreCalls, writes: Bool) async {
+    private func readBrief(_ calls: any CoreCalls, writes: Bool) async {
         do {
-            switch try await routes.get(API.Get.Briefing.self, [:]) {
+            switch try await calls.get(API.Get.Briefing.self, [:]) {
             case .brief(let stored):
                 brief = stored
                 missing = false
@@ -247,30 +247,30 @@ final class BriefModel {
     }
 
     /// Today and next, and who you're waiting on. Either may be missing: the brief stands without it.
-    func readSide(_ routes: any CoreCalls) async {
-        upcoming = (try? await routes.get(API.Get.Upcoming.self, [:]).items) ?? []
-        waiting = (try? await routes.get(API.Get.WaitingOnOthers.self, [:]).items) ?? []
-        await readReceipts(routes)
+    func readSide(_ calls: any CoreCalls) async {
+        upcoming = (try? await calls.get(API.Get.Upcoming.self, [:]).items) ?? []
+        waiting = (try? await calls.get(API.Get.WaitingOnOthers.self, [:]).items) ?? []
+        await readReceipts(calls)
     }
 
     /// The paper trail's newest, over every account, a local search that spends nothing; none where the window has no
     /// paper trail.
-    private func readReceipts(_ routes: any CoreCalls) async {
+    private func readReceipts(_ calls: any CoreCalls) async {
         guard let q = paperTrailQuery(), !q.isEmpty else {
             receipts = []
             return
         }
         let trail = MailList.search(q: q, account: nil, thread: nil, lane: true)
-        if let read = try? await Lists.read(routes, trail, first: Lists.pageSize) { receipts = read.rows }
+        if let read = try? await Lists.read(calls, trail, first: Lists.pageSize) { receipts = read.rows }
     }
 
-    private func readStacks(_ routes: any CoreCalls) async {
+    private func readStacks(_ calls: any CoreCalls) async {
         let whose = stacksAccount()
         if let whose {
-            let one = try? await routes.get(API.Get.Folders.self, ["account": whose])
+            let one = try? await calls.get(API.Get.Folders.self, ["account": whose])
             (waitingCount, replyLaterCount) = (one?.waiting, one?.replylater)
         } else {
-            let every = try? await routes.get(API.Get.FoldersAcross.self)
+            let every = try? await calls.get(API.Get.FoldersAcross.self)
             (waitingCount, replyLaterCount) = (every?.waiting, every?.replylater)
         }
         counted = whose ?? ""
@@ -283,16 +283,16 @@ final class BriefModel {
     }
 
     private func write(again: Bool, asking: AskOverLimit?) async {
-        guard let routes = link.routes, !writing else { return }
+        guard let calls = link.calls, !writing else { return }
         writing = true
         trouble = nil
         defer { writing = false }
         do {
             brief = again
-                ? try await routes.post(API.Post.BriefingRefresh.self, API.NoBody(), asking: asking)
-                : try await routes.post(API.Post.Briefing.self, API.NoBody(), asking: asking)
+                ? try await calls.post(API.Post.BriefingRefresh.self, API.NoBody(), asking: asking)
+                : try await calls.post(API.Post.Briefing.self, API.NoBody(), asking: asking)
             missing = false
-            if again { await readSide(routes) }
+            if again { await readSide(calls) }
         } catch {
             trouble = Self.trouble(error)
         }
@@ -315,12 +315,12 @@ final class BriefModel {
     /// File one card's message to Archive or Trash, and say where it went: a card has no list behind it to see the
     /// row leave.
     func file(_ item: API.DigestItem, _ verb: FilingVerb) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         let copy = MailCopy(item)
         filing.insert(copy)
         let left = leaving([copy])
         do {
-            let filed = try await routes.run(.file(verb: verb, rows: [copy.alone]))
+            let filed = try await calls.run(.file(verb: verb, rows: [copy.alone]))
             notices.say(Self.filedWords(verb), undo: Undoable(Words.filing(verb).undo, filed.undoGroup))
             left(.took(undoGroup: filed.undoGroup))
         } catch {
@@ -343,13 +343,13 @@ final class BriefModel {
 
     /// File every message the AI rates as safe to file to Archive, as one undoable action.
     func fileTidy() async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         let rows = tidy
         guard !rows.isEmpty else { return }
         let copies = rows.map { MailCopy($0) }
         filing.formUnion(copies)
         do {
-            let filed = try await routes.run(.file(verb: .archive, rows: copies.map(\.alone)))
+            let filed = try await calls.run(.file(verb: .archive, rows: copies.map(\.alone)))
             let words = Words.filing(.archive)
             notices.say(Words.rows(words.done, copies.count, filed), undo: Undoable(words.undo, filed.undoGroup))
         } catch {
@@ -361,11 +361,11 @@ final class BriefModel {
 
     /// Take back everything Tidy filed in its latest run.
     func undoTidy() async {
-        guard let routes = link.routes, let run = Undoable(String(localized: "Tidy"), tidyRun?.group) else { return }
-        let answer = await routes.takeBack(run, again: String(localized: "press Undo to try again"))
+        guard let calls = link.calls, let run = Undoable(String(localized: "Tidy"), tidyRun?.group) else { return }
+        let answer = await calls.takeBack(run, again: String(localized: "press Undo to try again"))
         // The run itself says what is left of it, which is nothing once it has all gone back.
         if answer.stays || answer.refused { notices.say(answer.words, refused: true) }
-        tidyRun = try? await routes.get(API.Get.Tidy.self, [:])
+        tidyRun = try? await calls.get(API.Get.Tidy.self, [:])
         changed()
     }
 

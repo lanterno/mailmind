@@ -32,7 +32,7 @@ final class CurateUndoTests: XCTestCase {
                   API.NoisySenders(generated: "2026-11-15T09:00:00Z", ok: true, senders: []))
         let app = await opened(server)
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         let window = UndoManager(), sheet = UndoManager()
         window.groupsByEvent = false
         sheet.groupsByEvent = false
@@ -94,7 +94,7 @@ final class CurateUndoTests: XCTestCase {
                   API.NoisySenders(generated: "2026-11-15T09:00:00Z", ok: true, senders: []))
         let app = await opened(server)
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
 
         await desk.curate.previewCleanup("news@shop.example.test")
         await desk.curate.pressCleanup()

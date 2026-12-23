@@ -36,10 +36,10 @@ final class InviteReplies {
     }
 
     func reply(to invite: MailCopy, _ decision: API.RsvpDecision) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         said[invite] = .sending
         do {
-            let queued = try await routes.post(API.Post.InviteRsvp.self, API.RsvpBody(
+            let queued = try await calls.post(API.Post.InviteRsvp.self, API.RsvpBody(
                 decision: decision, folder: invite.folder, key: invite.key, uid: invite.uid))
             said[invite] = .queued(queued,
                                    goes: AppSeams.clock.now.addingTimeInterval(TimeInterval(queued.undoSeconds)))
@@ -58,10 +58,10 @@ final class InviteReplies {
 
     /// Take a queued answer back before it goes.
     func undo(_ invite: MailCopy) async {
-        guard let routes = link.routes, case .queued(let queued, _)? = said[invite] else { return }
+        guard let calls = link.calls, case .queued(let queued, _)? = said[invite] else { return }
         going[invite]?.cancel()
         do {
-            _ = try await routes.post(API.Post.OutboxCancel.self, API.NamesASend(id: queued.outboxId))
+            _ = try await calls.post(API.Post.OutboxCancel.self, API.NamesASend(id: queued.outboxId))
             said[invite] = .taken(queued.decision)
             notices.say(String(localized: "RSVP not sent"))
         } catch {
@@ -214,9 +214,9 @@ struct InviteCard: View {
     }
 
     private func addToCalendar(_ part: String) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         do {
-            let file = try await routes.document(API.Get.MessageAttachment.self, [
+            let file = try await calls.document(API.Get.MessageAttachment.self, [
                 "key": String(copy.key), "folder": copy.folder, "uid": String(copy.uid), "part_id": part,
             ])
             try CalendarFile.open(file.data, named: "invite.ics")

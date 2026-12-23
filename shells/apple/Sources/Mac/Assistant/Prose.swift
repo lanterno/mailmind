@@ -85,14 +85,14 @@ final class ProseSearch {
     /// "Translated from" `typed` beside it.
     func translate(_ typed: String, aiOn: Bool) async -> String? {
         let prose = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard aiOn, Prose.readsAsProse(prose), let routes = link.routes, !keptLiteral.contains(prose),
+        guard aiOn, Prose.readsAsProse(prose), let calls = link.calls, !keptLiteral.contains(prose),
               translating != prose else { return nil }
         if let last, last.prose == prose { return last.filter }
         seq += 1
         let mine = seq
         translating = prose
         var filter = ""
-        switch try? await routes.post(API.Post.AiDoPlan.self, API.PlanBody(cmd: prose)) {
+        switch try? await calls.post(API.Post.AiDoPlan.self, API.PlanBody(cmd: prose)) {
         case .planPreview(let plan)?: filter = plan.filter
         case .planIsASearch(let search)?: filter = search.filter
         case nil: break

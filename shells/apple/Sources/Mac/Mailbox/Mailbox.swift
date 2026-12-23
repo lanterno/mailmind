@@ -808,7 +808,7 @@ final class Mailbox {
     /// opening mark it, if it is unread, and shown read at once (`markedRead`).
     func markOpenedRead(_ copy: MailCopy, profile: String?) async {
         guard let calls, await opensUnread(copy) else { return }
-        guard app?.selection.copy == copy, await MarksOpened.mark(copy, routes: calls, profile: profile) else { return }
+        guard app?.selection.copy == copy, await MarksOpened.mark(copy, calls: calls, profile: profile) else { return }
         markedRead(copy)
     }
 

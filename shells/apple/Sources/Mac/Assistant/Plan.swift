@@ -66,13 +66,13 @@ final class PlanModel {
     /// Plan `command`, and show what it would do.
     func plan(_ command: String) async {
         let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let routes = link.routes, !command.isEmpty else { return }
+        guard let calls = link.calls, !command.isEmpty else { return }
         seq += 1
         let mine = seq
         doing = .planning(command: command)
         let answer: API.AiDoPlanAnswer
         do {
-            answer = try await routes.post(API.Post.AiDoPlan.self, API.PlanBody(cmd: command),
+            answer = try await calls.post(API.Post.AiDoPlan.self, API.PlanBody(cmd: command),
                                            asking: link.asksOverLimit)
         } catch {
             guard mine == seq else { return }
@@ -147,12 +147,12 @@ final class PlanModel {
     }
 
     func confirm(_ preview: API.PlanPreview) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         stop()
         let verb = preview.verb
         notices.say("\(Self.label(verb)) \(preview.capped ? preview.cap : preview.count)…")
         do {
-            let done = try await routes.post(API.Post.AiDoConfirm.self, API.ConfirmBody(plan: preview.plan))
+            let done = try await calls.post(API.Post.AiDoConfirm.self, API.ConfirmBody(plan: preview.plan))
             var said = ["\(Self.done(verb)) \(done.count)"]
             if done.gone > 0 { said.append(String(localized: "\(done.gone) had moved")) }
             notices.say(said.joined(separator: ", "), undo: Undoable(Self.label(verb), done.undoGroup))

@@ -98,7 +98,7 @@ final class MessageWindowTests: XCTestCase {
         let app = MailApp()
         app.mailbox.standIn = Fixture.server()
         let copy = MailCopy(key: 3, folder: "INBOX", uid: 3, account: Fixture.ada)
-        let window = MessageWindowVerbs(copy: copy, mailbox: app.mailbox, reader: ReaderModel(), routes: nil)
+        let window = MessageWindowVerbs(copy: copy, mailbox: app.mailbox, reader: ReaderModel(), calls: nil)
         XCTAssertFalse(MessageMenuVerbs(window: window, mailbox: app.mailbox).typing)
         window.typing = true
         XCTAssertTrue(MessageMenuVerbs(window: window, mailbox: app.mailbox).typing, "Delete waits")

@@ -130,8 +130,8 @@ final class AttentionModel {
     /// the chooser opens since Later today moves on; none where it didn't answer, and the chooser says only the
     /// presets' names.
     func wakes() async -> [API.SnoozePreset: Int] {
-        guard let routes = link.routes,
-              let answer = try? await routes.get(API.Get.SnoozePresets.self, [:]) else { return [:] }
+        guard let calls = link.calls,
+              let answer = try? await calls.get(API.Get.SnoozePresets.self, [:]) else { return [:] }
         return Dictionary(answer.presets.map { ($0.preset, $0.until) }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -182,13 +182,13 @@ final class AttentionModel {
     private func act(_ copies: [MailCopy], leaves: Bool = false, aside: PutAside? = nil, undo: String = "",
                      _ command: ([RowName]) -> Command, said: (CommandDone, Int) -> String,
                      fail: (String) -> String) async {
-        guard let routes = link.routes, !copies.isEmpty, !acting else { return }
+        guard let calls = link.calls, !copies.isEmpty, !acting else { return }
         acting = true
         defer { acting = false }
         let (copies, names) = await about(copies)
         let settle = leaves ? leaving(copies, aside) : nil
         do {
-            let done = try await routes.run(command(names))
+            let done = try await calls.run(command(names))
             notices.say(said(done, copies.count) + Words.gone(done), undo: Undoable(undo, done.undoGroup))
             settle?(.took(undoGroup: done.undoGroup))
         } catch {

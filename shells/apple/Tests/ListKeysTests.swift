@@ -33,7 +33,7 @@ final class ListKeysTests: XCTestCase {
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         let desk = Desk()
-        desk.use(app, routes: routes)
+        desk.use(app, calls: routes)
         self.desk = desk
         app.openList()
         let list = try XCTUnwrap(app.list)
@@ -799,10 +799,10 @@ final class ListKeysTests: XCTestCase {
     func testTheConversationOpenIsReadAgainAsMailChanges() async throws {
         let (app, _) = try await table()
         let conversations = FakeRoutes()
-        let conversation = ConversationModel(routes: conversations, account: Fixture.work, id: "t2", profile: { nil })
+        let conversation = ConversationModel(calls: conversations, account: Fixture.work, id: "t2", profile: { nil })
         app.mailbox.shows(conversation)
         let other = FakeRoutes()
-        let beside = ConversationModel(routes: other, account: Fixture.work, id: "t2", profile: { nil })
+        let beside = ConversationModel(calls: other, account: Fixture.work, id: "t2", profile: { nil })
         app.mailbox.shows(beside)       // a second mail window's
         app.heard(CoreEvent(id: "1", name: "new-mail", data: #"{"account": "work@example.test", "folder": "INBOX"}"#))
         await until { conversations.calls(to: API.Get.Thread.path).count == 1 }
@@ -935,7 +935,7 @@ final class ListKeysTests: XCTestCase {
         let list = try XCTUnwrap(app.list)
         controller.table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
         let own = try XCTUnwrap(app.selection.copy)
-        let window = MessageWindowVerbs(copy: own, mailbox: app.mailbox, reader: ReaderModel(), routes: nil)
+        let window = MessageWindowVerbs(copy: own, mailbox: app.mailbox, reader: ReaderModel(), calls: nil)
         app.mailbox.opened(window: window)
         listed.take(2)
         listed.put(Fixture.row(9, unread: true, count: 4, thread: "t2", from: "Lin Mori"))

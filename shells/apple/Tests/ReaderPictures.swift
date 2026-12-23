@@ -224,14 +224,14 @@ final class ReaderPictures: XCTestCase {
             }
             return FakeCore.ok(body)
         }
-        let thread = ConversationModel(routes: routes, account: Fixture.work, id: "t1", profile: { nil })
+        let thread = ConversationModel(calls: routes, account: Fixture.work, id: "t1", profile: { nil })
         await thread.load()
 
         let desk = Desk()
         let deskRoutes = DeskRoutes()
         deskRoutes.answer("GET", API.Get.Digest.path, DeskFixture.digest())
         deskRoutes.answer("POST", API.Post.AiSummarize.path, Mail.summary)
-        desk.link.routes = deskRoutes
+        desk.link.calls = deskRoutes
         await desk.summaries.summarize(MailCopy(Mail.renRow))
         return World(app: app, desk: desk, core: core, routes: routes, thread: thread,
                      mine: SendGuard.mineSet([Fixture.ada, Fixture.work]))

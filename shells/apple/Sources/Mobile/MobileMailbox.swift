@@ -163,7 +163,7 @@ final class MobileMailbox {
         }
         guard row?.unread == true, let digest = try? await calls.get(API.Get.Digest.self), !Task.isCancelled
         else { return }
-        await MarksOpened.mark(copy, routes: calls, profile: digest.profile)
+        await MarksOpened.mark(copy, calls: calls, profile: digest.profile)
         list?.refresh()
     }
 

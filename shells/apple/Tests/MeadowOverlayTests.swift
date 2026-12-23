@@ -190,7 +190,7 @@ final class MeadowOverlayTests: XCTestCase {
         let mailbox = Mailbox()
         let desk = Desk()
         let routes = DeskRoutes()
-        desk.link.routes = routes
+        desk.link.calls = routes
         routes.answer("POST", "/api/ai/do-plan", API.AiDoPlanAnswer.planPreview(DeskFixture.preview(.trash)))
         await desk.plan.plan(Self.deleting)
         desk.plan.press {}
@@ -223,7 +223,7 @@ final class MeadowOverlayTests: XCTestCase {
         _ = NSApplication.shared
         let mailbox = Mailbox()
         let desk = Desk()
-        desk.link.routes = DeskRoutes()
+        desk.link.calls = DeskRoutes()
         let host = NSHostingView(rootView: Color.clear.frame(width: 1000, height: 700)
             .modifier(WindowOverlays(mailbox: mailbox))
             .environment(desk)

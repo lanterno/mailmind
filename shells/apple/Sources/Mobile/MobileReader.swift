@@ -414,7 +414,7 @@ private struct MobileFormattedMail: View {
         Task {
             defer { remembering = false }
             do {
-                try await senders.set(address, allow: allow, routes: core)
+                try await senders.set(address, allow: allow, calls: core)
                 imagesProblem = nil
             } catch {
                 imagesProblem = DeskRefusal.words(error, else: String(localized: "Couldn’t keep that for this sender"))

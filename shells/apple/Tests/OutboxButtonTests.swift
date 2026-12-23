@@ -130,7 +130,7 @@ final class OutboxButtonTests: XCTestCase {
             await gate.passes()
             return held
         }
-        let tray = OutboxTray(routes: routes) { _ in }
+        let tray = OutboxTray(calls: routes) { _ in }
         let first = Task { await tray.load() }
         await until { routes.calls(to: API.Get.Outbox.path).count == 1 }
         routes.answer(API.Get.Outbox.path, Self.empty)

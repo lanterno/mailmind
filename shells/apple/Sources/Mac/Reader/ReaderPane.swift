@@ -135,7 +135,7 @@ struct ReaderPane: View {
             // The one open, which goes on under another id where arriving mail joined it to another.
             let open = app.selection.copy?.key
             if let conversation, conversation.goesOn(as: thread.id, of: thread.account, holding: open) { return }
-            let model = ConversationModel(routes: core, account: thread.account, id: thread.id,
+            let model = ConversationModel(calls: core, account: thread.account, id: thread.id,
                                           key: app.selection.copy?.key,
                                           profile: { Composing.shared.digest?.profile },
                                           marked: { [weak app] in app?.mailbox.markedRead($0) })

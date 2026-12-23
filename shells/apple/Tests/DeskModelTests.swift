@@ -417,7 +417,7 @@ final class DeskModelTests: XCTestCase {
         app.mailbox.standIn = server
         await app.mailbox.refresh()
         let desks = [Desk(), Desk()]
-        for desk in desks { desk.use(app, routes: server) }
+        for desk in desks { desk.use(app, calls: server) }
         for (asked, desk) in desks.enumerated() {
             app.mailbox.dismissToast()
             await desk.attention.mute([DeskFixture.ada])
@@ -433,7 +433,7 @@ final class DeskModelTests: XCTestCase {
         app.mailbox.standIn = Fixture.server()
         await app.mailbox.refresh()
         let desk = Desk()
-        desk.use(app, routes: routes)
+        desk.use(app, calls: routes)
 
         app.place = .folder(account: Fixture.ada, folder: "INBOX")
         app.place = .desk(.brief)
@@ -637,7 +637,7 @@ final class DeskModelTests: XCTestCase {
     func testMailSentAwayFromAnyWindowLeavesTheBriefAtOnce() async {
         scriptTheBrief(briefing: .brief(DeskFixture.brief))
         let app = MailApp(), desk = Desk()
-        desk.use(app, routes: routes)
+        desk.use(app, calls: routes)
         await desk.brief.keepTallied()?.value
         await until { desk.brief.digest != nil }
         let first = desk.brief.needs[0]
@@ -1545,7 +1545,7 @@ final class DeskModelTests: XCTestCase {
     func testTheStackIsTheListTheWindowShows() {
         let app = MailApp(), desk = Desk()
         XCTAssertNil(desk.stack, "no window yet")
-        desk.use(app, routes: routes)
+        desk.use(app, calls: routes)
         for stack in VirtualFolder.allCases {
             for account in [nil, Fixture.ada] {
                 app.place = .virtual(stack, account: account)

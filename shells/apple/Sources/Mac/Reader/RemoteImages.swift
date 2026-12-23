@@ -95,8 +95,8 @@ final class ImageSenders {
 
     /// Have the server keep `address` (or let it go), and hold its answer for the messages already open and the list
     /// Settings shows.
-    func set(_ address: String, allow: Bool, routes: any CoreCalls) async throws {
-        let answer = try await routes.post(API.Post.SenderImages.self,
+    func set(_ address: String, allow: Bool, calls: any CoreCalls) async throws {
+        let answer = try await calls.post(API.Post.SenderImages.self,
                                            API.SenderImagesBody(address: address, allow: allow))
         said[answer.address] = answer.allow
         if let key = Self.key(address) { said[key] = answer.allow }
@@ -108,7 +108,7 @@ final class ImageSenders {
     }
 
     /// Read the senders the server keeps, as Settings opens.
-    func read(routes: any CoreCalls) async throws {
-        kept = try await routes.get(API.Get.SenderImages.self, [:]).senders
+    func read(calls: any CoreCalls) async throws {
+        kept = try await calls.get(API.Get.SenderImages.self, [:]).senders
     }
 }

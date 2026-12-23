@@ -64,7 +64,7 @@ final class Composing: ComposeHost {
     @ObservationIgnored private var openingAhead: Int?
     /// The last mailto: link that came before the window could write.
     @ObservationIgnored private var waitingMail: Mailto?
-    /// The top bar's outbox, made with the routes and read at once, then again whenever the outbox or the changes
+    /// The top bar's outbox, made with the core and read at once, then again whenever the outbox or the changes
     /// waiting change: its button shows from launch whenever something waits.
     private(set) var outbox: OutboxTray?
     /// The sends waiting for the time a person chose (Send later), whose drafts Drafts and the reader say so of
@@ -157,20 +157,20 @@ final class Composing: ComposeHost {
         }
     }
 
-    /// Routes of a test's own, and who the digest says you are, with no event stream.
-    func use(_ routes: any CoreCalls, digest: API.Digest?, preferences: API.Preferences? = nil,
+    /// A core of a test's own, and who the digest says you are, with no event stream.
+    func use(_ calls: any CoreCalls, digest: API.Digest?, preferences: API.Preferences? = nil,
              asking: AskOverLimit? = nil)
     {
-        core = routes
+        core = calls
         asksOverLimit = asking
         self.digest = digest
         self.preferences = preferences
-        readOutbox(routes)
+        readOutbox(calls)
     }
 
-    /// The outbox's tray over `routes`, read now.
-    private func readOutbox(_ routes: any CoreCalls) {
-        let tray = OutboxTray(routes: routes, say: { [weak self] in self?.say($0) },
+    /// The outbox's tray over `calls`, read now.
+    private func readOutbox(_ calls: any CoreCalls) {
+        let tray = OutboxTray(calls: calls, say: { [weak self] in self?.say($0) },
                               sendsChanged: { [weak self] in Task { await self?.readScheduled() } })
         outbox = tray
         Task { await tray.load() }
@@ -227,7 +227,7 @@ final class Composing: ComposeHost {
 
     // MARK: ComposeHost
 
-    var routes: (any CoreCalls)? { core }
+    var calls: (any CoreCalls)? { core }
 
     var senders: [String] {
         guard let digest else { return [] }

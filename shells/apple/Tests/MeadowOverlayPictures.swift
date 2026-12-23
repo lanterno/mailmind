@@ -34,7 +34,7 @@ final class MeadowOverlayPictures: XCTestCase {
         app.mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
         routes = DeskRoutes()
         desk = Desk()
-        desk.link.routes = routes
+        desk.link.calls = routes
         status = Self.status()
     }
 
@@ -171,7 +171,7 @@ final class MeadowOverlayPictures: XCTestCase {
              "drafts": [], "unpushed_drafts": []}
             """#)
         outbox.answer("/api/pending", #"{"ok": true, "items": [], "waiting": 0, "stuck": 0}"#)
-        let tray = OutboxTray(routes: outbox) { _ in }
+        let tray = OutboxTray(calls: outbox) { _ in }
         await tray.load()
         app.mailbox.say("Archived", undo: Undoable(name: "Archive", group: "command:1"))
         let toasts = VStack(spacing: 8) {

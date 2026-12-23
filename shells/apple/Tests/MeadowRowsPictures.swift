@@ -175,7 +175,7 @@ final class MeadowRowsPictures: XCTestCase {
         let desk = Desk()
         let routes = DeskRoutes()
         routes.answer("GET", API.Get.Digest.path, DeskFixture.digest())
-        desk.link.routes = routes
+        desk.link.calls = routes
         await desk.brief.refresh()
         return (app, desk)
     }

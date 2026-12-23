@@ -49,7 +49,7 @@ final class MarksTests: XCTestCase {
     /// read; and one message clicked after, at once, without waiting for them.
     func testAVerbIsAboutWhatWasChosenAsItWasAsked() async throws {
         let world = try await world(), mailbox = world.mailbox, desk = Desk()
-        desk.use(world.app, routes: world.server)
+        desk.use(world.app, calls: world.server)
         world.gate.shut()
         world.markAll()
         let muting = Task { await desk.attention.mute(mailbox.marked) }
@@ -172,7 +172,7 @@ final class MarksTests: XCTestCase {
     /// A drag of the marks, or a row's menu on them, begun before the last has been read takes every one.
     func testADragAndARowsMenuTakeTheMarksStillBeingRead() async throws {
         let world = try await world(), mailbox = world.mailbox, desk = Desk(), controller = table(world)
-        desk.use(world.app, routes: world.server)
+        desk.use(world.app, calls: world.server)
         world.gate.shut()
         controller.table.selectAll(nil)
         let menu = RowMenu.rows(for: mailbox, clicked: rows[3])

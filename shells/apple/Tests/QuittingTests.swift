@@ -109,7 +109,7 @@ final class QuittingTests: XCTestCase {
 
     /// A composer with nothing in it, or with `text` typed into it since its last save.
     private func writing(_ text: String?, _ routes: FakeRoutes) -> Composer {
-        let host = host ?? FakeHost(routes: routes)
+        let host = host ?? FakeHost(calls: routes)
         self.host = host
         var seed = ComposeSeed()
         if text != nil {

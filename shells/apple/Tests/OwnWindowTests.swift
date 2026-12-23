@@ -63,7 +63,7 @@ final class OwnWindowTests: XCTestCase {
     private func verbs(_ mailbox: Mailbox, _ server: FakeCore) -> MessageWindowVerbs {
         let reader = ReaderModel()
         reader.hold(Self.copy, Self.opened)
-        return MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server)
+        return MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, calls: server)
     }
 
     /// The window over `copy`, as `MessageWindow` makes it, its reader holding the message opened.
@@ -107,7 +107,7 @@ final class OwnWindowTests: XCTestCase {
 
         let desk = Desk()
         self.desk = desk
-        desk.use(try XCTUnwrap(app), routes: DeskRoutes())
+        desk.use(try XCTUnwrap(app), calls: DeskRoutes())
         let card = shown()
         XCTAssertTrue(card.contains(DeskFixture.invite.summary), "the invite's card: \(card)")
         XCTAssertTrue(card.contains("Accept") && card.contains("Decline"), "with its RSVP: \(card)")
@@ -316,7 +316,7 @@ final class OwnWindowTests: XCTestCase {
         let mailbox = await mailbox(server)
         let reader = ReaderModel()
         let find = ReaderFind()
-        let verbs = MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, routes: server)
+        let verbs = MessageWindowVerbs(copy: Self.copy, mailbox: mailbox, reader: reader, calls: server)
         let content = MessageWindowContent(core: core, copy: Self.copy, reader: reader, find: find, verbs: verbs)
         let host = NSHostingView(rootView: MessageWindow.inDesk(of: mailbox, content).meadowLight(.day))
         host.frame = CGRect(x: 0, y: 0, width: 820, height: 700)

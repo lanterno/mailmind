@@ -136,7 +136,7 @@ struct ImageSendersSection: View {
         .task {
             guard let core = status.core else { return }
             do {
-                try await senders.read(routes: core)
+                try await senders.read(calls: core)
                 unread = false
             } catch {
                 unread = senders.kept == nil
@@ -166,7 +166,7 @@ struct ImageSendersSection: View {
         let senders = senders
         Task {
             do {
-                try await senders.set(address, allow: false, routes: core)
+                try await senders.set(address, allow: false, calls: core)
                 status.say(String(localized: "Images from \(address) wait to be asked for again"))
             } catch {
                 status.say(Self.couldnt(error), refused: true)

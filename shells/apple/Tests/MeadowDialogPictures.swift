@@ -77,7 +77,7 @@ final class MeadowDialogPictures: XCTestCase {
              "items": {"bo@example.test": {"known": true, "self": false},
                        "dee@example.test": {"known": false, "self": false}}}
             """#)
-        let host = FakeHost(routes: routes)
+        let host = FakeHost(calls: routes)
         host.senders = ["hana@example.test", "home@example.test"]
         hosts.append(host)
         return host
@@ -227,7 +227,7 @@ final class MeadowDialogPictures: XCTestCase {
             }
         }
         try draw("settings-programs-add", CGSize(width: 440, height: 680)) { _ in
-            ProgramForm(programs: LetInPrograms(), accounts: ["ada@example.test", "home@example.test"], routes: nil) {}
+            ProgramForm(programs: LetInPrograms(), accounts: ["ada@example.test", "home@example.test"], calls: nil) {}
         }
     }
 

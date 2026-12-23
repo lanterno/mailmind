@@ -66,8 +66,8 @@ final class ScreenerModel {
     var waiting: Int { queue?.total ?? 0 }
 
     func load() async {
-        guard let routes = link.routes else { return }
-        if let read = try? await routes.get(API.Get.Screener.self, ["account": account]) {
+        guard let calls = link.calls else { return }
+        if let read = try? await calls.get(API.Get.Screener.self, ["account": account]) {
             queue = read
             decided.removeAll()
         }
@@ -91,9 +91,9 @@ final class ScreenerModel {
     /// Read a sender's latest message for their card: a local search, which spends nothing. Once read it stands,
     /// unless read `again`.
     func readLetter(_ sender: String, again: Bool = false) async {
-        guard let routes = link.routes, again || letters[sender] == nil else { return }
+        guard let calls = link.calls, again || letters[sender] == nil else { return }
         let theirs = MailList.search(q: "from:" + Self.quoted(sender), account: account, thread: nil, lane: false)
-        if let read = try? await Lists.read(routes, theirs, first: 1) {
+        if let read = try? await Lists.read(calls, theirs, first: 1) {
             letters[sender] = .some(read.rows.first)
         } else if letters[sender] == nil {
             // Not read: none, the first time; read again, the one shown stands.
@@ -114,13 +114,13 @@ final class ScreenerModel {
 
     /// Ask the AI which senders it is sure of, on a press: again later for those who came since.
     func suggest() async {
-        guard let routes = link.routes, !suggesting else { return }
+        guard let calls = link.calls, !suggesting else { return }
         suggesting = true
         defer { suggesting = false }
         // The server asks about the senders waiting in the queue's order, as many as its answer says.
         let waiting = (queue?.items ?? []).map(\.fromAddr)
         do {
-            let answer = try await routes.post(API.Post.ScreenerSuggest.self, API.ScreenerSuggestBody(account: account),
+            let answer = try await calls.post(API.Post.ScreenerSuggest.self, API.ScreenerSuggestBody(account: account),
                                                asking: link.asksOverLimit)
             suggestions = Dictionary(answer.suggestions.map { ($0.fromAddr, $0) }, uniquingKeysWith: { first, _ in first })
             asked = Set(waiting.prefix(answer.asked)).union(answer.suggestions.map(\.fromAddr))
@@ -134,12 +134,12 @@ final class ScreenerModel {
 
     /// Let a sender in, or screen them out: said as the buttons say it.
     func decide(_ sender: String, _ verdict: API.Verdict) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         let item = rows.first { $0.fromAddr == sender }
         decided.insert(sender)
         if chosen == sender { chosen = nil }
         do {
-            _ = try await routes.post(API.Post.Rules.self,
+            _ = try await calls.post(API.Post.Rules.self,
                                       API.RuleBody(token: sender, verdict: verdict == .keep ? .keep : .block))
             let who = Self.calling(item, sender)
             notices.say(verdict == .keep ? String(localized: "Let in \(who)") : String(localized: "Screened out \(who)"))

@@ -33,13 +33,13 @@ final class SummaryCards {
 
     /// Ask the AI for `copy`'s summary; `force` writes it again even where one is stored.
     func summarize(_ copy: MailCopy, force: Bool = false) async {
-        guard let routes = link.routes, !asking.contains(copy) else { return }
+        guard let calls = link.calls, !asking.contains(copy) else { return }
         asking.insert(copy)
         defer { asking.remove(copy) }
         show(copy, .writing)
         let body = API.SummarizeBody(folder: copy.folder, force: force ? true : nil, key: copy.key, uid: copy.uid)
         do {
-            show(copy, .written(try await routes.post(API.Post.AiSummarize.self, body, asking: link.asksOverLimit)))
+            show(copy, .written(try await calls.post(API.Post.AiSummarize.self, body, asking: link.asksOverLimit)))
         } catch {
             show(copy, .failed(DeskRefusal.isOverLimit(error)
                 ? String(localized: "today’s AI limit is reached")

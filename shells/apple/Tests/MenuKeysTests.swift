@@ -148,7 +148,7 @@ final class MenuKeysTests: XCTestCase {
         mailbox.paletteOpen = false
 
         // A message's own window, still open, acts on its message as before; once closed, it acts on nothing.
-        let verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: ReaderModel(), routes: nil)
+        let verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: ReaderModel(), calls: nil)
         let own = { self.bar(mailbox: nil, window: verbs, writing: writing, door: doors) }
         XCTAssertTrue(try enabled("Reply", in: own()))
         XCTAssertTrue(try enabled("Archive", in: own()))
@@ -183,7 +183,7 @@ final class MenuKeysTests: XCTestCase {
         await mailbox.refresh()
         // The window's desk, which hangs its hooks on the mailbox as the window opens.
         let desk = Desk()
-        desk.use(app, routes: DeskRoutes())
+        desk.use(app, calls: DeskRoutes())
         let k: CGKeyCode = 40, f: CGKeyCode = 3, b: CGKeyCode = 11
         for handed in [nil, mailbox] as [Mailbox?] {
             desk.sheet = nil
@@ -249,7 +249,7 @@ final class MenuKeysTests: XCTestCase {
         let copy = MailCopy(try XCTUnwrap(list.row(at: 0)))
         mailbox.open(copy)
         let writing = MailWriting(replyTo: copy, draft: nil, current: nil)
-        let verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: ReaderModel(), routes: nil)
+        let verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: ReaderModel(), calls: nil)
         let main = { self.bar(mailbox: mailbox, window: nil, writing: writing) }
         let own = { self.bar(mailbox: nil, window: verbs, writing: writing) }
 
@@ -347,7 +347,7 @@ final class MenuKeysTests: XCTestCase {
 
         let center = NotificationCenter()
         let tracker = KeyWindow(center: center)
-        var verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: reader, routes: server)
+        var verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: reader, calls: server)
         // As the window reads it as it opens: unread, and starred.
         await verbs.reread()
         let (window, host) = tagged(.message(verbs), tracker)
@@ -358,7 +358,7 @@ final class MenuKeysTests: XCTestCase {
         let menus = { self.bar(mailbox: mailbox, window: nil, writing: stale, keyWindow: tracker) }
         // A fresh window over the same message, once a verb has sent the last one's away.
         func again() async {
-            verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: reader, routes: server)
+            verbs = MessageWindowVerbs(copy: copy, mailbox: mailbox, reader: reader, calls: server)
             host.rootView = Self.content(.message(verbs), tracker)
             host.layoutSubtreeIfNeeded()
             await until { tracker.message === verbs }
@@ -483,7 +483,7 @@ final class MenuKeysTests: XCTestCase {
             XCTAssertEqual(door.reopened, index + 1)
             // The window opened again makes its desk, which opens the panel as it joins.
             let desk = Desk()
-            desk.use(app, routes: DeskRoutes())
+            desk.use(app, calls: DeskRoutes())
             XCTAssertEqual(desk.sheet?.id, sheet, title)
             XCTAssertTrue(Desk.asked.isEmpty, "once")
         }
@@ -491,7 +491,7 @@ final class MenuKeysTests: XCTestCase {
         XCTAssertEqual(fired(ask, in: closed), ["Ask Your Mail…"], "and through its key")
         XCTAssertEqual(door.reopened, panels.count + 1)
         let desk = Desk()
-        desk.use(app, routes: DeskRoutes())
+        desk.use(app, calls: DeskRoutes())
         XCTAssertEqual(desk.sheet?.id, "ask")
     }
 

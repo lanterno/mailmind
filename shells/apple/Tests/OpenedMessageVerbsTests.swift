@@ -88,7 +88,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         await app.mailbox.refresh()
         app.mailbox.tab = .all
         let desk = Desk()
-        desk.use(app, routes: server)
+        desk.use(app, calls: server)
         return World(server: server, app: app, desk: desk)
     }
 
@@ -136,7 +136,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
     func window(on copy: MailCopy, head: API.MessageOpened, in world: World) async -> MessageWindowVerbs {
         let reader = ReaderModel()
         reader.hold(copy, head)
-        let window = MessageWindowVerbs(copy: copy, mailbox: world.mailbox, reader: reader, routes: world.server)
+        let window = MessageWindowVerbs(copy: copy, mailbox: world.mailbox, reader: reader, calls: world.server)
         await window.reread()
         return window
     }
@@ -1739,7 +1739,7 @@ final class OpenedMessageVerbsTests: XCTestCase {
         let row = try XCTUnwrap(other.app.list?.row(at: 1))
         other.mailbox.chose([row])
         let lists = server.listReads
-        let conversation = ConversationModel(routes: server, account: Fixture.work, id: "t2",
+        let conversation = ConversationModel(calls: server, account: Fixture.work, id: "t2",
                                              profile: { "full" }, marked: { other.mailbox.markedRead($0) })
         await conversation.markRead(API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX",
                                                       hasAttach: false, isJunk: false, key: 2, seen: false,

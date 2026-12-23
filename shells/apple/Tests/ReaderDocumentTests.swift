@@ -72,14 +72,14 @@ final class ReaderDocumentTests: XCTestCase {
         let senders = ImageSenders()
         XCTAssertNil(senders.kept, "nothing until the server is asked")
         routes.answer("GET", API.Get.SenderImages.path, json: #"{"senders": ["news@example.test", "shop@example.test"]}"#)
-        try await senders.read(routes: routes)
+        try await senders.read(calls: routes)
         XCTAssertEqual(senders.kept, ["news@example.test", "shop@example.test"])
 
         routes.answer("POST", API.Post.SenderImages.path,
                       json: #"{"ok": true, "address": "shop@example.test", "allow": false}"#)
         routes.answer("POST", API.Post.SenderImages.path,
                       json: #"{"ok": true, "address": "deals@example.test", "allow": true}"#)
-        try await senders.set("shop@example.test", allow: false, routes: routes)
+        try await senders.set("shop@example.test", allow: false, calls: routes)
         XCTAssertEqual(routes.sent("POST", API.Post.SenderImages.path).map(\.body),
                        [.object(["address": .string("shop@example.test"), "allow": .bool(false)])])
         XCTAssertEqual(senders.kept, ["news@example.test"])
@@ -87,7 +87,7 @@ final class ReaderDocumentTests: XCTestCase {
         mail.fromAddr = "shop@example.test"
         mail.imagesAllowed = true
         XCTAssertFalse(senders.always(mail), "a message already open follows")
-        try await senders.set("deals@example.test", allow: true, routes: routes)
+        try await senders.set("deals@example.test", allow: true, calls: routes)
         XCTAssertEqual(senders.kept, ["news@example.test", "deals@example.test"])
 
         XCTAssertNil(ImageSendersSection.help(kept: nil, unread: false), "nothing said before the server has")
@@ -118,7 +118,7 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertFalse(senders.always(mail))
 
         routes.answer(API.Post.SenderImages.path, #"{"ok": true, "address": "shop@example.test", "allow": true}"#)
-        try await senders.set("shop@example.test", allow: true, routes: routes)
+        try await senders.set("shop@example.test", allow: true, calls: routes)
         XCTAssertEqual(routes.calls(to: API.Post.SenderImages.path).map(\.body),
                        [.object(["address": .string("shop@example.test"), "allow": .bool(true)])])
         XCTAssertTrue(senders.always(mail))
@@ -128,7 +128,7 @@ final class ReaderDocumentTests: XCTestCase {
 
         routes.answer(API.Post.SenderImages.path) { _ in throw FakeRoutes.problem(409, "MailMind is read only.") }
         do {
-            try await senders.set("shop@example.test", allow: false, routes: routes)
+            try await senders.set("shop@example.test", allow: false, calls: routes)
             XCTFail("a refusal is thrown")
         } catch {
             XCTAssertEqual(said(error), "MailMind is read only.")
@@ -136,7 +136,7 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertTrue(senders.always(mail), "a refusal changes nothing")
 
         routes.answer(API.Post.SenderImages.path, #"{"ok": true, "address": "shop@example.test", "allow": false}"#)
-        try await senders.set("shop@example.test", allow: false, routes: routes)
+        try await senders.set("shop@example.test", allow: false, calls: routes)
         mail.imagesAllowed = true
         XCTAssertFalse(senders.always(mail), "Stop holds over the older answer the open message carries")
 
@@ -167,7 +167,7 @@ final class ReaderDocumentTests: XCTestCase {
         XCTAssertEqual(images(), .shown, "this message's, for as long as MailMind runs")
         XCTAssertTrue(images().load)
         routes.answer(API.Post.SenderImages.path, #"{"ok": true, "address": "shop@example.test", "allow": true}"#)
-        try await senders.set("shop@example.test", allow: true, routes: routes)
+        try await senders.set("shop@example.test", allow: true, calls: routes)
         XCTAssertEqual(images(), .always)
         XCTAssertTrue(images().load)
         XCTAssertEqual(images().sandbox, "Sandboxed · this sender’s images always show")

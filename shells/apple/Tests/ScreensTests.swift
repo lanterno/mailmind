@@ -67,7 +67,7 @@ final class ScreensTests: XCTestCase {
              "items": {"bo@example.test": {"known": true, "self": false},
                        "dee@example.test": {"known": false, "self": false}}}
             """#)
-        let host = FakeHost(routes: routes)
+        let host = FakeHost(calls: routes)
         host.senders = ["ada@example.test", "ada@guild.example.test"]
         host.signatures = ["ada@example.test": "Ada"]
         host.snippets = [API.Snippet(text: "Best, Ada", trigger: "sig")]
@@ -172,7 +172,7 @@ final class ScreensTests: XCTestCase {
              "drafts": [], "unpushed_drafts": []}
             """#)
         routes.answer("/api/pending", #"{"ok": true, "items": [], "waiting": 0, "stuck": 0}"#)
-        let tray = OutboxTray(routes: routes) { _ in }
+        let tray = OutboxTray(calls: routes) { _ in }
         await tray.load()
         XCTAssertEqual(tray.items.count, 2, "the outbox read")
         XCTAssertEqual(tray.failed, 1)

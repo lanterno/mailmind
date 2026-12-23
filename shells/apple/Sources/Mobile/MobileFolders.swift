@@ -470,7 +470,7 @@ private struct MobileOutbox: View {
     init(core: Core) {
         let notices = DeskNotices()
         _notices = State(initialValue: notices)
-        _tray = State(initialValue: OutboxTray(routes: core, say: { notices.say($0) }))
+        _tray = State(initialValue: OutboxTray(calls: core, say: { notices.say($0) }))
     }
 
     var body: some View {

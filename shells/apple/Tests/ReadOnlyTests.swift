@@ -131,9 +131,9 @@ final class ReadOnlyTests: XCTestCase {
         for (profile, marks) in [(nil, false), ("read-only", false), ("full", true)] as [(String?, Bool)] {
             XCTAssertEqual(MarksOpened.marks(profile), marks, "\(profile ?? "not known yet")")
             let core = FakeCore()
-            let conversation = ConversationModel(routes: core, account: Fixture.ada, id: "t1", profile: { profile })
+            let conversation = ConversationModel(calls: core, account: Fixture.ada, id: "t1", profile: { profile })
             await conversation.markRead(member)
-            await MarksOpened.mark(copy, routes: core, profile: profile)
+            await MarksOpened.mark(copy, calls: core, profile: profile)
             let read = Command.opened(rows: [copy.alone])
             XCTAssertEqual(core.commands, marks ? [read, read] : [], "\(profile ?? "not known yet")")
         }
@@ -141,7 +141,7 @@ final class ReadOnlyTests: XCTestCase {
 
     func testAMemberAlreadyReadIsntMarkedAgain() async {
         let core = FakeCore()
-        let conversation = ConversationModel(routes: core, account: Fixture.ada, id: "t1", profile: { "full" })
+        let conversation = ConversationModel(calls: core, account: Fixture.ada, id: "t1", profile: { "full" })
         await conversation.markRead(API.ThreadMessage(answered: false, draft: false, flagged: false, folder: "INBOX",
                                                       hasAttach: false,
                                                       isJunk: false, key: 21, seen: true, sentTo: [], sentToMore: 0,
@@ -160,7 +160,7 @@ final class ReadOnlyTests: XCTestCase {
             routes.answer(path) { _ in throw problem }
         }
         var said: [String] = []
-        let tray = OutboxTray(routes: routes) { said.append($0) }
+        let tray = OutboxTray(calls: routes) { said.append($0) }
         return (tray, routes, { said })
     }
 
@@ -387,7 +387,7 @@ final class ReadOnlyTests: XCTestCase {
             if body["delete"] == .bool(true) { throw ReadOnlyTests.problem }   // its copy may be on the server
             return #"{"ok": true, "draft_id": 41, "version": 2, "message_id": "<d@example.test>", "pushed": false}"#
         }
-        let host = FakeHost(routes: routes)
+        let host = FakeHost(calls: routes)
         var seed = ComposeSeed()
         seed.to = ["bo@example.test"]
         seed.subject = "Plans"

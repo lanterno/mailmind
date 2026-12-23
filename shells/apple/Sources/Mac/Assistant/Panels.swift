@@ -17,7 +17,7 @@ final class TasksModel {
     var open: Int { tasks.filter { !$0.done }.count }
 
     func load() async {
-        guard let routes = link.routes, let read = try? await routes.get(API.Get.Tasks.self, [:]) else { return }
+        guard let calls = link.calls, let read = try? await calls.get(API.Get.Tasks.self, [:]) else { return }
         tasks = read.items
     }
 
@@ -30,9 +30,9 @@ final class TasksModel {
     }
 
     private func change(_ call: (any CoreCalls) async throws -> API.TaskGone) async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         do {
-            _ = try await call(routes)
+            _ = try await call(calls)
         } catch {
             notices.say(DeskRefusal.words(error, else: String(localized: "Couldn’t change that task.")), refused: true)
         }
@@ -72,14 +72,14 @@ final class ReviewModel {
 
     /// Open it: the stored review, or a new one written.
     func open() async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         if review != nil { return }
         stage = .reading
         do {
-            switch try await routes.get(API.Get.Review.self, [:]) {
+            switch try await calls.get(API.Get.Review.self, [:]) {
             case .review(let stored): stage = .written(stored)
             case .reviewMissing:   // none yet: you opened it, so write it, asking at the limit
-                stage = .written(try await routes.post(API.Post.Review.self, API.NoBody(), asking: link.asksOverLimit))
+                stage = .written(try await calls.post(API.Post.Review.self, API.NoBody(), asking: link.asksOverLimit))
             }
         } catch {
             stage = Self.stage(error)
@@ -89,18 +89,18 @@ final class ReviewModel {
     /// Read the review written again, once mail has changed, as the server reads it: it leaves out what has been filed
     /// or deleted since, from its lists and its counts. Only a review on hand, and never written again: no AI runs.
     func reread() async {
-        guard let routes = link.routes, review != nil,
-              case .review(let stored)? = try? await routes.get(API.Get.Review.self, [:]),
+        guard let calls = link.calls, review != nil,
+              case .review(let stored)? = try? await calls.get(API.Get.Review.self, [:]),
               review != nil else { return }
         stage = .written(stored)
     }
 
     /// Write it again (runs the AI).
     func again() async {
-        guard let routes = link.routes else { return }
+        guard let calls = link.calls else { return }
         stage = .reading
         do {
-            stage = .written(try await routes.post(API.Post.ReviewRefresh.self, API.NoBody(),
+            stage = .written(try await calls.post(API.Post.ReviewRefresh.self, API.NoBody(),
                                                    asking: link.asksOverLimit))
         } catch {
             stage = Self.stage(error)

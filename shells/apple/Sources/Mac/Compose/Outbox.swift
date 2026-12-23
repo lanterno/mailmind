@@ -11,7 +11,7 @@ final class OutboxTray {
     private(set) var held: [API.PendingChange] = []
     private(set) var waiting = 0
     private(set) var stuck = 0
-    @ObservationIgnored private let routes: any CoreCalls
+    @ObservationIgnored private let calls: any CoreCalls
     @ObservationIgnored private let say: (String) -> Void
     /// A send the tray cancelled, sent now or retried: what else shows what waits for later (a draft's row in
     /// Drafts, the reader's line over it) reads it again.
@@ -19,8 +19,8 @@ final class OutboxTray {
     /// How many reads were begun: only the newest one's answers are shown, whichever comes back last.
     @ObservationIgnored private var reads = 0
 
-    init(routes: any CoreCalls, say: @escaping (String) -> Void, sendsChanged: @escaping () -> Void = {}) {
-        self.routes = routes
+    init(calls: any CoreCalls, say: @escaping (String) -> Void, sendsChanged: @escaping () -> Void = {}) {
+        self.calls = calls
         self.say = say
         self.sendsChanged = sendsChanged
     }
@@ -32,8 +32,8 @@ final class OutboxTray {
     func load() async {
         reads += 1
         let read = reads
-        let outbox = try? await routes.get(API.Get.Outbox.self, ["limit": "50"])
-        let pending = try? await routes.get(API.Get.Pending.self, [:])
+        let outbox = try? await calls.get(API.Get.Outbox.self, ["limit": "50"])
+        let pending = try? await calls.get(API.Get.Pending.self, [:])
         guard read == reads else { return }
         if let outbox {
             items = outbox.items
@@ -153,7 +153,7 @@ final class OutboxTray {
 
     private func settle(_ command: Command, said: String, failed: String) async {
         do {
-            _ = try await routes.run(command)
+            _ = try await calls.run(command)
             say(said)
         } catch {
             say(ReadOnlyWords.said(error, else: Self.refused(error, failed)))
@@ -172,7 +172,7 @@ final class OutboxTray {
 
     func discardDraft(_ id: Int) async {
         do {
-            _ = try await routes.post(API.Post.Draft.self, API.DraftBody(delete: true, draftId: id))
+            _ = try await calls.post(API.Post.Draft.self, API.DraftBody(delete: true, draftId: id))
             say("Draft discarded")
         } catch {
             say(ReadOnlyWords.said(error, else: "Couldn’t discard it"))
@@ -182,7 +182,7 @@ final class OutboxTray {
 
     func sendNow(_ id: Int) async {
         do {
-            _ = try await routes.post(API.Post.OutboxSendnow.self, API.NamesASend(id: id))
+            _ = try await calls.post(API.Post.OutboxSendnow.self, API.NamesASend(id: id))
             say("Sending now…")
         } catch {
             say(ReadOnlyWords.said(error, else: "Couldn’t send now"))
@@ -193,7 +193,7 @@ final class OutboxTray {
     func cancel(_ id: Int) async {
         let item = items.first { $0.id == id }
         do {
-            _ = try await routes.post(API.Post.OutboxCancel.self, API.NamesASend(id: id))
+            _ = try await calls.post(API.Post.OutboxCancel.self, API.NamesASend(id: id))
             say(Self.cancelled(item))
             sendsChanged()   // the draft no longer says it is scheduled, now rather than at the outbox's next change
         } catch {
@@ -204,7 +204,7 @@ final class OutboxTray {
 
     func retry(_ id: Int) async {
         do {
-            let retried = try await routes.post(API.Post.OutboxRetry.self, API.NamesASend(id: id))
+            let retried = try await calls.post(API.Post.OutboxRetry.self, API.NamesASend(id: id))
             say(retried.gone == true ? "It had gone out, so it wasn’t sent again" : "Retrying…")
         } catch {
             say(ReadOnlyWords.said(error, else: "Retry failed"))
