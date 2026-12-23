@@ -11,7 +11,7 @@ use mm_kernel::MessageCopy;
 use mm_kernel::errors::Fault;
 use serde_json::Value;
 
-use crate::command::{Command, Message};
+use crate::command::{Command, Message, ServerCopy};
 use crate::destination::Provider;
 
 /// An account, as a change to its mail needs it.
@@ -78,9 +78,9 @@ pub trait Tx {
     fn names_of(&self, pks: &[i64]) -> Result<BTreeMap<i64, MessageCopy>, Fault>;
     /// A message's row goes, and its identity once no copy is left, as of `now` (seconds).
     fn delete_message(&self, pk: i64, now: i64) -> Result<(), Fault>;
-    /// A message's row follows it to the copy at `uid` in `folder`, listed again there, its body and what was said of
-    /// it kept: false, and nothing changed, when another row holds that place already.
-    fn relocate(&self, pk: i64, folder: &str, uid: u32) -> Result<bool, Fault>;
+    /// A message's row follows it to `copy`, its body and what was said of it kept, and is listed there unless another
+    /// change than `landed` hides it: false, and nothing changed, when another row holds that place already.
+    fn relocate(&self, pk: i64, copy: &ServerCopy, landed: i64) -> Result<bool, Fault>;
     fn set_local_flags(&self, pk: i64, flags: &[(String, bool)]) -> Result<(), Fault>;
     fn mark_pending_removal(&self, pk: i64, command: i64) -> Result<(), Fault>;
     /// The command `command` won't happen: its message is listed again. How many rows came back.
@@ -94,7 +94,7 @@ pub trait Tx {
     fn insert_command(&self, new: &NewCommand<'_>) -> Result<Option<i64>, Fault>;
     fn command(&self, id: i64) -> Result<Option<Command>, Fault>;
     /// The changes of every copy of a message that its server doesn't hold yet, given up on or not, in the order they
-    /// were asked: which copy each is of, it says (`Command::is_of`). With no Message-ID, those of every message
+    /// were asked: which copy each is of, it says (`Command::at`). With no Message-ID, those of every message
     /// without.
     fn open_changes_of(&self, account: &str, message_id: &str) -> Result<Vec<Command>, Fault>;
     /// A try at it may have reached its server from now on.
@@ -176,6 +176,15 @@ pub trait Tx {
     fn queued_for_folder(&self, account: &str, folder: &str) -> Result<Vec<Command>, Fault>;
     /// Delete `folder`'s rows, whatever they wait for, and its sync state: how many rows went.
     fn forget_folder(&self, account: &str, folder: &str, now: i64) -> Result<usize, Fault>;
+}
+
+/// The change `id` takes the place of `older`, whose server may hold it already, or be at it still.
+pub fn take_the_place_of(tx: &dyn Tx, id: i64, older: &Command) -> Result<(), Fault> {
+    if older.begun && older.state != "error" {
+        tx.set_begun(id)?;
+        tx.set_silent(id, older.silent_until)?;
+    }
+    Ok(())
 }
 
 /// The store, a block of work at a time.

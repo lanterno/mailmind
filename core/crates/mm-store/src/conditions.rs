@@ -73,6 +73,10 @@ pub(crate) fn thread_count(t: &str) -> String {
     )
 }
 
+/// A sync has read some of the folder of this `sync_state` row. One stands before that too: a move there leaves how its
+/// mail is numbered, and a sync that fails what went wrong.
+pub(crate) const READ_HERE: &str = "scan_state<>'never'";
+
 #[cfg(test)]
 mod tests {
     use mm_kernel::verdict::Asks;

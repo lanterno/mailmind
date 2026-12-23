@@ -18,6 +18,10 @@ impl StoredBodies for Database {
         self.read(|c| Ok(rows_of(c, "SELECT * FROM messages WHERE pk=?", [pk])?.into_iter().next()))
     }
 
+    fn numbering(&self, account: &str, folder: &str) -> Result<Option<u32>, Fault> {
+        self.read(|c| crate::mailbox_folders::numbering(c, account, folder))
+    }
+
     fn raw(&self, pk: i64) -> Result<Option<Vec<u8>>, Fault> {
         self.read(|c| {
             c.prepare_cached("SELECT raw FROM bodies WHERE message_pk=?")?

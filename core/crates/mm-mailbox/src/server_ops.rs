@@ -21,7 +21,7 @@ use crate::command_ports::MoveAccount;
 use crate::destination::{self, Destination};
 use crate::session::{
     KEEPS_ITS_MAIL, MailServer, MailServers, Search, Selected, ServerError, find_role, find_trash, found_by_message_id,
-    let_be, move_to, offers_move, remove,
+    let_be, move_to, offers_move, remove, uid_now,
 };
 use crate::sync_plan::{COLUMNS, IMAP_NAMES};
 use mm_kernel::parsed::truthy;
@@ -177,13 +177,9 @@ fn copy_in(
     Ok(newest.map(|uid| there.copy(folder, uid)))
 }
 
-/// The UID a change acts on in the folder it was asked in, just selected: the one its command names or, where none was
-/// known or the folder is numbered afresh since, the newest copy's with its Message-ID.
+/// The UID a change acts on in the folder it was asked in, just selected.
 fn uid_of(s: &mut dyn MailServer, row: &Command, selected: &Selected) -> Result<Option<u32>, ServerError> {
-    match row.uid_in(selected.uidvalidity) {
-        Some(uid) => Ok(Some(uid)),
-        None => found_by_message_id(s, row.message_id.trim()),
-    }
+    uid_now(s, selected, row.at(), &row.message_id)
 }
 
 /// These flags, each by its column, on the message at `uid` of the selected folder.
@@ -281,10 +277,13 @@ fn file(
     let copy = if place.drop_inbox_label {
         s.store_labels(&[uid], false, &["\\Inbox"])?;
         now_in(s)?
+    } else if folder.as_ref() == Some(&row.src_folder) {
+        // An Undo took it, as this was asked, where it was to go.
+        Some(was_in.copy(&row.src_folder, uid))
     } else {
         let Some(to) = &folder else { return Ok(ServerAnswer::wont(Outcome::NoFolder)) };
         // Noted of the message at its UID, and saying nothing of one found by its Message-ID.
-        let landing = landing.filter(|_| row.uid_in(was_in.uidvalidity).is_some());
+        let landing = landing.filter(|_| row.at().uid_now(was_in.uidvalidity).is_some());
         let moving = Moving { from: &row.src_folder, uid, mid, landing };
         move_over(s, moving, to, &|landing| note(LANDING, landing))?
     };
@@ -302,8 +301,8 @@ fn file(
 /// its way out. None where the server said nothing, or it has left since.
 fn landed_in(s: &mut dyn MailServer, row: &Command, folder: &str) -> Result<Option<ServerCopy>, ServerError> {
     let selected = s.select(folder, false)?;
-    let known = row.landed().filter(|copy| copy.uid_in(folder, selected.uidvalidity).is_some());
-    let Some(copy) = known else { return Ok(None) };
+    let known = |copy: &ServerCopy| copy.folder == folder && copy.at().uid_now(selected.uidvalidity).is_some();
+    let Some(copy) = row.landed().filter(known) else { return Ok(None) };
     let live = held_at(s, copy.uid)?.is_some_and(|flags| !flags.carry("\\Deleted", false));
     Ok(live.then_some(copy))
 }
@@ -459,8 +458,8 @@ impl ServerOps {
             let was_in = s.select(src, false)?;
             // Once it has landed the copy is the message, marks made since and all, though its original may lie here
             // flagged \Deleted still.
-            if !row.applied
-                && let Some(uid) = row.uid_in(was_in.uidvalidity)
+            let here = if row.applied { None } else { uid_of(s, row, &was_in)? };
+            if let Some(uid) = here
                 && held_at(s, uid)?.is_some()
             {
                 if silent {

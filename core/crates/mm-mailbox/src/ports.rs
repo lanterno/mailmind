@@ -297,6 +297,8 @@ pub trait StoredBodies: Send + Sync + fmt::Debug {
     fn copy_pk(&self, key: i64, folder: &str, uid: Option<i64>) -> Result<Option<i64>, Fault>;
     /// The message's row, every column.
     fn message(&self, pk: i64) -> Result<Option<Row>, Fault>;
+    /// The UIDVALIDITY that `folder`'s rows are numbered under, where it is known.
+    fn numbering(&self, account: &str, folder: &str) -> Result<Option<u32>, Fault>;
     /// Its raw RFC822 bytes, where they are stored.
     fn raw(&self, pk: i64) -> Result<Option<Vec<u8>>, Fault>;
     /// What is kept of one of its parts: its filename and content type.

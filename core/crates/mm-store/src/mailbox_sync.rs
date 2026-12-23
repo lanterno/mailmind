@@ -174,7 +174,8 @@ fn set_flags(c: &Connection, pk: i64, flags: &[i64; 5]) -> rusqlite::Result<()> 
 
 /// A flag change still on its way to the server for the copy stored at `pk` shows on its row, as it did when it was
 /// asked: what the server said of the flags is from before it lands. A copy Undo read back is stored again by the
-/// folder's next sync, as its UID is above the watermark.
+/// folder's next sync, as its UID is above the watermark, and every copy is where the server numbered the folder
+/// afresh.
 fn show_waiting_flags(c: &Connection, pk: i64, account: &str, folder: &str, m: &Incoming) -> rusqlite::Result<()> {
     let message_id = m.fields.message_id.trim();
     if message_id.is_empty() {
@@ -183,8 +184,9 @@ fn show_waiting_flags(c: &Connection, pk: i64, account: &str, folder: &str, m: &
     let waiting: Vec<Option<String>> = c
         .prepare_cached(
             "SELECT params FROM mail_commands WHERE account=?1 AND src_folder=?2 AND message_id=?3 AND kind='flag' \
-             AND applied=0 AND state IN ('queued', 'running') AND COALESCE(json_extract(params, '$.uid'), ?4)=?4 \
-             ORDER BY id",
+             AND applied=0 AND state IN ('queued', 'running') AND (COALESCE(json_extract(params, '$.uid'), ?4)=?4 \
+             OR json_extract(params, '$.epoch') \
+             <> (SELECT uidvalidity FROM sync_state WHERE account=?1 AND folder=?2)) ORDER BY id",
         )?
         .query_map(params![account, folder, message_id, m.uid], |r| r.get(0))?
         .collect::<Result<_, _>>()?;

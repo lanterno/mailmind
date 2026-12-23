@@ -15,7 +15,7 @@ use std::fmt;
 
 use mm_kernel::errors::Fault;
 
-use crate::command::{Landing, ServerCopy};
+use crate::command::{At, Landing, ServerCopy};
 use crate::ports::{MailSession, SessionError};
 use crate::roles::{self, Folder};
 
@@ -113,6 +113,26 @@ impl Selected {
     /// The copy at `uid` of the folder selected, `folder` by name.
     pub fn copy(&self, folder: &str, uid: u32) -> ServerCopy {
         ServerCopy { folder: folder.to_owned(), uidvalidity: self.uidvalidity, uid }
+    }
+}
+
+/// Whether a folder numbers its mail otherwise under the UIDVALIDITY `now` than it did under `then`, as far as either
+/// is known (0 is none): a UID from then may be another message's now.
+pub fn renumbered(then: Option<u32>, now: Option<u32>) -> bool {
+    matches!((then, now), (Some(then), Some(now)) if then != 0 && now != 0 && then != now)
+}
+
+/// The UID in the folder just `selected` of the message known to be `at` a UID there: that one or, where none was known
+/// or the folder is numbered afresh since, the newest copy's with its Message-ID.
+pub fn uid_now(
+    server: &mut dyn MailServer,
+    selected: &Selected,
+    at: At<'_>,
+    message_id: &str,
+) -> Result<Option<u32>, ServerError> {
+    match at.uid_now(selected.uidvalidity) {
+        Some(uid) => Ok(Some(uid)),
+        None => found_by_message_id(server, message_id.trim()),
     }
 }
 

@@ -8,7 +8,7 @@ use mm_kernel::log::{self, Field};
 use serde_json::json;
 
 use super::{MailCommands, TAG, TryFailed, given_back};
-use crate::command::{self, Accepted, Command, Landing, Outcome, ServerAnswer, ServerCopy};
+use crate::command::{self, Accepted, At, Command, Landing, Outcome, ServerAnswer, ServerCopy};
 use crate::command_ports::{self, Tx};
 use crate::gates::{Priority, Refused, Wait, on_gate_yielding};
 use crate::session::ServerError;
@@ -125,7 +125,7 @@ impl MailCommands {
         }
         let open = tx.open_changes_of(&row.account, &row.message_id)?;
         let going = |other: &Command| !other.is_mark() && other.begun && other.state != "error";
-        Ok(open.iter().any(|other| going(other) && other.is_of(&row.src_folder, row.uid())))
+        Ok(open.iter().any(|other| going(other) && other.at().may_be(row.at())))
     }
 
     /// Whether its server may be at the change still, having said nothing to the last try: a copy still being made,
@@ -144,7 +144,7 @@ impl MailCommands {
             command_ports::write(&*self.store, |tx| {
                 tx.set_silent(row.id, until)?;
                 let since = if row.is_mark() { tx.open_changes_of(&row.account, &row.message_id)? } else { Vec::new() };
-                let newer = since.iter().filter(|mark| mark.is_mark() && mark.is_of(&row.src_folder, row.uid()));
+                let newer = since.iter().filter(|mark| mark.is_mark() && mark.at().may_be(row.at()));
                 newer.into_iter().try_for_each(|mark| tx.set_silent(mark.id, until))
             })?;
         }
@@ -182,8 +182,14 @@ impl MailCommands {
     pub(super) fn settle(&self, row: &Command, answer: &ServerAnswer) -> Result<Outcome, Fault> {
         let at = self.now_iso();
         let settled = command_ports::write(&*self.store, |tx| {
-            // A newer mark may have taken this one's place while it was at the server, or some of its flags.
-            let Some(row) = tx.command(row.id)? else { return Ok(false) };
+            // A newer change may have taken this one's place while it was at the server, or some of a mark's flags. A
+            // move goes on from where this one left the message.
+            let Some(row) = tx.command(row.id)? else {
+                if !row.is_mark() {
+                    self.move_rows(tx, row, answer)?;
+                }
+                return Ok(false);
+            };
             tx.mark_applied(row.id)?;
             let mut left = json!({});
             if answer.unseen {
@@ -209,52 +215,53 @@ impl MailCommands {
     }
 
     /// The local rows of the move `row`, as its server has the message now: the rows it hid, or where there are none
-    /// its row in the folder it was in, follow it, and its marks still to come go with it. Where the server doesn't say
-    /// where it is, they have nothing more to go on.
+    /// its row in the folder it was in, follow it, and what is still to come of it goes with it. Where the server
+    /// doesn't say where it is, they have nothing more to go on.
     fn move_rows(&self, tx: &dyn Tx, row: &Command, answer: &ServerAnswer) -> Result<(), Fault> {
         let mut rows = tx.pending_removal_pks(row.id)?;
         if rows.is_empty() {
             rows.extend(Self::row_in_folder(tx, row)?.map(|message| message.pk));
         }
         if let Some(copy) = &answer.copy {
-            Self::aim_marks(tx, row, (&row.src_folder, row.uid()), copy)?;
+            Self::aim(tx, row, row.at(), copy)?;
         }
-        self.follow(tx, rows, answer.copy.as_ref()).map(drop)
+        self.follow(tx, row, rows, answer.copy.as_ref()).map(drop)
     }
 
-    /// The `rows` that stood for a message follow it to `copy`: the first is listed and searchable there at once. The
-    /// rest go, as another row holds that place then, and all go where the server didn't say where it is. Whether one
-    /// followed.
-    pub(super) fn follow(&self, tx: &dyn Tx, rows: Vec<i64>, copy: Option<&ServerCopy>) -> Result<bool, Fault> {
+    /// The `rows` that stood for the message of the move `row` follow it to `copy`: the first is listed and searchable
+    /// there at once, unless a change asked since is to take it on from there. The rest go, as another row holds that
+    /// place then, and all go where the server didn't say where it is. Whether one followed.
+    pub(super) fn follow(
+        &self,
+        tx: &dyn Tx,
+        row: &Command,
+        rows: Vec<i64>,
+        copy: Option<&ServerCopy>,
+    ) -> Result<bool, Fault> {
         let now = self.now();
         let mut followed = false;
         for pk in rows {
             match copy {
-                Some(copy) if tx.relocate(pk, &copy.folder, copy.uid)? => followed = true,
+                Some(copy) if tx.relocate(pk, copy, row.id)? => followed = true,
                 _ => tx.delete_message(pk, now)?,
             }
         }
         Ok(followed)
     }
 
-    /// The marks still to come of the copy of `row`'s message that `left` its folder, at its UID there, are of `copy`
-    /// now: each would else be set where nothing is any more.
-    pub(super) fn aim_marks(
-        tx: &dyn Tx,
-        row: &Command,
-        left: (&str, Option<u32>),
-        copy: &ServerCopy,
-    ) -> Result<(), Fault> {
+    /// What is still to come of the copy of `row`'s message that was at `left` is of `copy` now: a mark, or a move
+    /// asked as `row` was at the server, would else be asked where nothing is any more.
+    pub(super) fn aim(tx: &dyn Tx, row: &Command, left: At<'_>, copy: &ServerCopy) -> Result<(), Fault> {
         let epoch = match copy.uidvalidity {
             Some(said) => Some(said),
             None => tx.uidvalidity(&row.account, &copy.folder)?,
         };
-        for mark in tx.open_changes_of(&row.account, &row.message_id)? {
-            if mark.is_mark() && mark.state != "error" && mark.is_of(left.0, left.1) {
-                let mut params = mark.params;
+        for change in tx.open_changes_of(&row.account, &row.message_id)? {
+            if change.id != row.id && change.state != "error" && change.at().may_be(left) {
+                let mut params = change.params;
                 params["uid"] = json!(copy.uid);
                 params["epoch"] = json!(epoch);
-                tx.aim(mark.id, &copy.folder, &params)?;
+                tx.aim(change.id, &copy.folder, &params)?;
             }
         }
         Ok(())

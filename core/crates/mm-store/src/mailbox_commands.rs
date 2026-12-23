@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use mm_kernel::MessageCopy;
 use mm_kernel::errors::Fault;
-use mm_mailbox::command::{Command, Message};
+use mm_mailbox::command::{Command, Message, ServerCopy};
 use mm_mailbox::command_ports::{CommandStore, NewCommand, Tx, UndoRow};
 use mm_mailbox::sync_plan::COLUMNS;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -169,11 +169,21 @@ impl Tx for Block<'_> {
         delete_message(self.0, pk, now).map_err(storage)
     }
 
-    fn relocate(&self, pk: i64, folder: &str, uid: u32) -> Result<bool, Fault> {
+    fn relocate(&self, pk: i64, copy: &ServerCopy, landed: i64) -> Result<bool, Fault> {
+        let ServerCopy { folder, uidvalidity, uid } = copy;
+        if let Some(said) = uidvalidity {
+            // In a folder no sync has read, the rows are numbered as the first of them comes.
+            self.run(
+                "INSERT INTO sync_state(account, folder, uidvalidity) SELECT account, ?, ? FROM messages WHERE pk=? \
+                 ON CONFLICT(account, folder) DO UPDATE SET uidvalidity=excluded.uidvalidity \
+                 WHERE sync_state.uidvalidity IS NULL",
+                params![folder, said, pk],
+            )?;
+        }
         // Its search row stays as it was: what the index holds of a message never names its folder.
         let moved = self.run(
-            "UPDATE OR IGNORE messages SET folder=?, uid=?, pending_removal=NULL WHERE pk=?",
-            params![folder, uid, pk],
+            "UPDATE OR IGNORE messages SET folder=?, uid=?, pending_removal=NULLIF(pending_removal, ?) WHERE pk=?",
+            params![folder, uid, landed, pk],
         )?;
         if moved > 0 && folder != "INBOX" {
             // The Inbox's label went with it, where a server keeps labels.
@@ -215,11 +225,7 @@ impl Tx for Block<'_> {
     }
 
     fn uidvalidity(&self, account: &str, folder: &str) -> Result<Option<u32>, Fault> {
-        self.0
-            .prepare_cached("SELECT uidvalidity FROM sync_state WHERE account=? AND folder=?")
-            .and_then(|mut s| s.query_row([account, folder], |r| r.get::<_, Option<u32>>(0)).optional())
-            .map(Option::flatten)
-            .map_err(storage)
+        crate::mailbox_folders::numbering(self.0, account, folder).map_err(storage)
     }
 
     fn insert_command(&self, new: &NewCommand<'_>) -> Result<Option<i64>, Fault> {

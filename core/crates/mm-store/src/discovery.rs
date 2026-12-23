@@ -21,7 +21,7 @@ use rusqlite::{Connection, Row, params_from_iter};
 use serde_json::Value;
 
 use crate::blocks;
-use crate::conditions::{not_snoozed, snoozed};
+use crate::conditions::{READ_HERE, not_snoozed, snoozed};
 use crate::db::Database;
 use crate::placeholders;
 
@@ -535,7 +535,7 @@ impl ContactMail for DiscoveryStore {
                     ),
                     params_from_iter(forms),
                 )?;
-                facts.synced = pairs(c, "SELECT account, folder FROM sync_state", [])?;
+                facts.synced = pairs(c, &format!("SELECT account, folder FROM sync_state WHERE {READ_HERE}"), [])?;
                 facts.draft_folders = strings(c, "SELECT DISTINCT folder FROM drafts WHERE folder IS NOT NULL", [])?
                     .into_iter()
                     .collect();

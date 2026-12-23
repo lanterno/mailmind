@@ -5,7 +5,7 @@ use mm_kernel::errors::Fault;
 use mm_mailbox::ports::{StoredMail, ViewCounts};
 use rusqlite::{Connection, params_from_iter};
 
-use crate::conditions::{awaited, has_mail, not_muted, not_snoozed};
+use crate::conditions::{READ_HERE, awaited, has_mail, not_muted, not_snoozed};
 use crate::db::Database;
 use crate::placeholders;
 
@@ -33,7 +33,7 @@ impl Database {
                 .query_map([account], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<Result<_, _>>()?;
             let synced: Vec<String> = c
-                .prepare_cached("SELECT folder FROM sync_state WHERE account=?")?
+                .prepare_cached(&format!("SELECT folder FROM sync_state WHERE account=? AND {READ_HERE}"))?
                 .query_map([account], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
             if synced_only {

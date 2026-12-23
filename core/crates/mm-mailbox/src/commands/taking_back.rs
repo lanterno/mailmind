@@ -125,20 +125,20 @@ impl MailCommands {
         Ok(TakenBack::of(row, to_read))
     }
 
-    /// The message of the move `row` is where it was, and so are its rows here and its marks still to come: whether a
-    /// row of it is listed there, and the undo group that has nothing left without it (`undo::forget`).
+    /// The message of the move `row` is where it was, and so are its rows here and what is still to come of it: whether
+    /// a row of it stands there, and the undo group that has nothing left without it (`undo::forget`).
     fn came_back(&self, tx: &dyn Tx, row: &Command, back: &Back) -> Result<(bool, Option<String>), Fault> {
         let mut rows = tx.pending_removal_pks(row.id)?;
         if let Some(from) = &back.from {
-            rows.extend(tx.pk_at(&row.account, &from.folder, from.uid)?);
+            rows.extend(Self::row_at(tx, row, from.at())?);
         }
         if let Some(to) = &back.to {
-            Self::aim_marks(tx, row, (&row.src_folder, row.uid()), to)?;
+            Self::aim(tx, row, row.at(), to)?;
             if let Some(from) = &back.from {
-                Self::aim_marks(tx, row, (&from.folder, Some(from.uid)), to)?;
+                Self::aim(tx, row, from.at(), to)?;
             }
         }
-        let followed = self.follow(tx, rows, back.to.as_ref())?;
+        let followed = self.follow(tx, row, rows, back.to.as_ref())?;
         if row.applied {
             // What counts a person's week leaves it out from now on.
             tx.mark_reversed(row.id)?;

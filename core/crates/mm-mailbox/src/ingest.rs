@@ -41,13 +41,12 @@ use crate::flights::{Flight, Flights};
 use crate::folders::Folders;
 use crate::listing::SNIPPET_CHARS;
 use crate::session::{
-    HEADER_BATCH, HEADER_FIELDS, Headers, MailServer, MailServers, Search, Selected, ServerError, found_by_message_id,
-    select_or_gone,
+    HEADER_BATCH, HEADER_FIELDS, Headers, MailServer, MailServers, Search, ServerError, found_by_message_id,
+    renumbered, select_or_gone,
 };
 use crate::sync_plan::{self, FLAG_REFRESH, OLDER_FLAG_REFRESH, Scan, Step};
 use crate::sync_ports::{
-    Classifier, Envelope, Events, FlagRow, FolderState, Incoming, MailboxEvent, Place, Stored, SyncAccount,
-    SyncAccounts, SyncStore,
+    Classifier, Envelope, Events, FlagRow, Incoming, MailboxEvent, Place, Stored, SyncAccount, SyncAccounts, SyncStore,
 };
 
 const TAG: &str = "ingest";
@@ -119,13 +118,6 @@ pub struct Synced {
     pub afresh: bool,
     /// How far the folder's first scan has got, while older mail is still to read in the background.
     pub reading: Option<Progress>,
-}
-
-/// Whether the server has numbered the folder afresh since what is stored of it was read, so a stored UID may be another
-/// message's now.
-fn renumbered(selected: &Selected, state: &FolderState) -> bool {
-    matches!((selected.uidvalidity, state.uidvalidity), (Some(now), Some(known))
-        if now != 0 && known != 0 && i64::from(now) != known)
 }
 
 /// A sync whose account was removed goes no further: there is no account to read for.
@@ -415,7 +407,7 @@ impl Ingest {
         let mut s = Open(self.servers.open(&acct.email, TIMEOUT_SECONDS)?);
         let selected = select_or_gone(&mut *s.0, folder, true)?;
         let state = self.store.folder_state(&acct.email, folder)?;
-        if renumbered(&selected, &state) || state.scan != Scan::Down(floor) {
+        if renumbered(state.uidvalidity, selected.uidvalidity) || state.scan != Scan::Down(floor) {
             // The next sync reads it afresh.
             return Ok(None);
         }
@@ -505,7 +497,7 @@ impl Ingest {
                 return Err(error.into());
             }
         };
-        if renumbered(&selected, &self.store.folder_state(&acct.email, folder)?) {
+        if renumbered(self.store.folder_state(&acct.email, folder)?.uidvalidity, selected.uidvalidity) {
             // Its UIDs now name other messages than the rows stored under them: the next sync reads it afresh.
             return Ok(0);
         }

@@ -8,7 +8,7 @@ use mm_kernel::errors::Fault;
 use serde_json::{Value, json};
 
 use crate::command::{self, Command, Message};
-use crate::command_ports::{NewCommand, Tx};
+use crate::command_ports::{self, NewCommand, Tx};
 
 /// Who a mark is by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,13 +31,14 @@ pub fn queue(
     request: &str,
     at: &str,
 ) -> Result<Option<i64>, Fault> {
-    let (mid, uid) = (row.mid(), u32::try_from(row.uid).ok());
+    let mid = row.mid();
+    let epoch = tx.uidvalidity(&row.account, &row.folder)?;
     let names = |name: &str| flags.iter().any(|(flag, _)| *flag == name);
     let mut older = tx.open_changes_of(&row.account, &mid)?;
     older.retain(|mark| {
-        mark.is_mark() && mark.is_of(&row.folder, uid) && mark.flags().iter().any(|(name, _)| names(name))
+        mark.is_mark() && mark.at().may_be(row.at(epoch)) && mark.flags().iter().any(|(name, _)| names(name))
     });
-    let mut params = command::flag_params(row, tx.uidvalidity(&row.account, &row.folder)?, flags);
+    let mut params = command::flag_params(row, epoch, flags);
     if by == By::Itself {
         params[command::BY_ITSELF] = json!(true);
     }
@@ -59,14 +60,8 @@ pub fn queue(
         created_at: at,
     })?;
     let Some(id) = inserted else { return Ok(None) };
-    for mark in older.iter().filter(waiting) {
-        // Its server may hold it already, or be at it still.
-        if mark.begun {
-            tx.set_begun(id)?;
-            tx.set_silent(id, mark.silent_until)?;
-        }
-    }
     for mark in &older {
+        command_ports::take_the_place_of(tx, id, mark)?;
         give_place(tx, mark, &names)?;
     }
     let shown: Vec<(String, bool)> = flags.iter().map(|(name, on)| ((*name).to_owned(), *on)).collect();

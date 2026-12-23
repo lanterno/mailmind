@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::session::Search;
+use crate::session::{Search, renumbered};
 
 /// The newest stored UIDs whose flags an incremental sync reads, with nothing better to go by.
 pub const FLAG_REFRESH: usize = 500;
@@ -282,14 +282,13 @@ pub fn catch_up_due(folder: &str, running: bool, since: Option<f64>, every: f64)
 /// its highest UIDs for them (`Scan::CutByUid`), once.
 pub fn plan_folder(
     uidvalidity: Option<u32>,
-    known_uidvalidity: Option<i64>,
+    known_uidvalidity: Option<u32>,
     watermark: i64,
     scan: Scan,
     full: bool,
     recent: Option<usize>,
 ) -> FolderPlan {
-    let reset = matches!((uidvalidity, known_uidvalidity), (Some(now), Some(known)) if now != 0 && known != 0
-        && i64::from(now) != known);
+    let reset = renumbered(known_uidvalidity, uidvalidity);
     let scan = if reset { Scan::Never } else { scan };
     let again = scan == Scan::CutByUid && recent.is_some_and(|recent| recent > 0);
     let whole = reset || again || watermark == 0 || scan == Scan::Never || (full && !matches!(scan, Scan::Down(_)));

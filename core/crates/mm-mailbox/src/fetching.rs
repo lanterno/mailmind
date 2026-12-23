@@ -26,11 +26,12 @@ use mm_kernel::when;
 use serde_json::Value;
 
 use crate::backfill_ports::{BackfillFetch, Tried};
+use crate::command::At;
 use crate::fetch_ports::{KeptBodies, KeptBody, KeptText};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::ports::{BodyFetch, Row, StoredBodies, UNREACHED};
-use crate::session::{MailServer, MailServers, ServerError, select_or_gone};
+use crate::session::{MailServer, MailServers, ServerError, renumbered, select_or_gone, uid_now};
 
 /// What a session waits for each answer.
 const TIMEOUT_SECONDS: u64 = 60;
@@ -154,10 +155,16 @@ impl Fetching {
             return Ok(Vec::new());
         };
         let (account, folder) = (text(row, "account"), text(row, "folder"));
+        let uidvalidity = self.stored.numbering(account, folder).map_err(ServerError::Failed)?;
+        let at = At { folder, uidvalidity, uid: Some(uid) };
         let mut server = self.servers.open(account, TIMEOUT_SECONDS)?;
-        let read = select_or_gone(&mut *server, folder, true).and_then(|_| match server.body(uid) {
-            Err(ServerError::Refused(_)) => Ok(None),
-            other => other,
+        let read = select_or_gone(&mut *server, folder, true).and_then(|selected| {
+            // Another message may have its UID, in a folder numbered afresh since a sync read it.
+            let Some(uid) = uid_now(&mut *server, &selected, at, text(row, "message_id"))? else { return Ok(None) };
+            match server.body(uid) {
+                Err(ServerError::Refused(_)) => Ok(None),
+                other => other,
+            }
         });
         server.logout();
         self.forget_if_gone(account, folder, &read)?;
@@ -210,8 +217,11 @@ impl Fetching {
         if messages.is_empty() {
             return Ok(());
         }
+        let known = self.stored.numbering(account, folder).map_err(|f| (ServerError::Failed(f), Asked::No))?;
         let mut server = self.servers.open(account, TIMEOUT_SECONDS).map_err(|e| (e, Asked::No))?;
         let read = match select_or_gone(&mut *server, folder, true) {
+            // Numbered afresh, it is read afresh by its next sync: these UIDs are other messages'.
+            Ok(selected) if renumbered(known, selected.uidvalidity) => Ok(()),
             Ok(_) => self.read_bodies(&mut *server, &messages).map_err(|e| (e, Asked::Yes)),
             Err(e) => Err((e, Asked::No)),
         };

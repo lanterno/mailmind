@@ -30,21 +30,27 @@
   (`SweptRows::leaving`), though the server has it in the Inbox still.
 - A change is of one copy, and names it by its UID while its folder keeps its UIDVALIDITY (`params.uid`, `epoch`). A
   Message-ID may be on two mails, or twice in one folder, so it finds a message only where no UID can, as in a folder
-  numbered afresh since, and nothing is ever removed by it alone.
+  numbered afresh since, and nothing is ever removed by it alone. One type says which copy is meant (`command::At`): of
+  a message's row, of a change, and of where the server said a move landed. How a folder's rows are numbered is kept
+  from the first message a move leaves there (`Tx::relocate`, `sync_state.uidvalidity`), which may be before any sync
+  has read it: whatever is asked of that message later is told apart from another's by it.
 - The changes of one message need no order, so each goes by itself, and none waits behind another that keeps failing. A
   message has one move on its way at most, as it is off the lists from then on, and one mark of each flag, the last
   asked: a newer mark takes the place of an older one still on its way, with the flags that one replaced
   (`marks::queue`, for the Mailbox and for what a mute, a woken snooze or a filter marks), and a change asked again that
-  of one given up on. A mark goes where its message goes: as a move lands, or is taken back, the marks still to come are
-  aimed at the copy there is now (`aim_marks`). While a move has begun and no one knows where it left its message, they
-  wait for its end, which wakes the worker for them.
+  of one given up on, or of one asked before the folder was numbered afresh (`At::may_be`). What takes another's place
+  knows its server may hold that already (`take_the_place_of`). What is still to come of a message goes where it goes:
+  as a move lands, or is taken back, its marks, and a move asked while that one was at the server, are aimed at the copy
+  there is now (`aim`). While a move has begun and no one knows where it left its message, the marks wait for its end,
+  which wakes the worker for them.
 - A try that heard nothing back may still be going on over there. Its change is left alone for `AFTER_SILENCE` (60 s,
   `mail_commands.silent_until`), whichever try comes to it: a copy still being made, asked for again, would be made
   twice, and an older mark would land over the newer one that took its place, which waits the silence out too. That is
   apart from when it is next due, which a server that answers again brings forward (`release`). An Undo or a Discard in
   a silence says it is done only of what the server has done for certain (`STILL_AT_IT` else, a 502): a message found
-  where it was may leave yet. One limit is left: a mark asked of a message whose Undo went unheard, though it had
-  landed, finds nothing at its UID and is lost.
+  where it was may leave yet. One limit is left: where a move or its Undo landed unheard and the message has moved on
+  since, what was asked of it before finds nothing at its UID and is taken for done: a mark is lost, and a move leaves
+  the message where the other took it.
 - A connection failure is a `ServerError::Unreachable`: the worker has the command (`Outcome::Queued`). A refusal that
   someone waits for (`Outcome::wont_happen`: `refused`, `no_folder` or a removed account) leaves nothing behind: they
   hear of it, the message is as it was, and the undo entry and the row go. Where nobody is waiting, on the worker and in
@@ -198,8 +204,11 @@
 - The queue's idempotency key carries its request's name: a day's Tidy, a program's filing, and a name of its own for
   every other. So only a request that says it is the same one again finds what it queued before
   (`command::idempotency_key`).
-- `Ingest::ingest_message` (undo's one-message re-ingest) never moves the sync watermark or
-  creates a folder's `sync_state` row; only a sync that saw every UID may.
+- `Ingest::ingest_message` (undo's one-message re-ingest) never moves the sync watermark, nor says that a folder was
+  read (`scan_state`); only a sync that saw every UID may.
+- A folder its server numbered afresh (another UIDVALIDITY, `session::renumbered`) is read afresh by its next sync. Until
+  then a UID stored of it may be another message's: a change finds its message as above, one opened is found by its
+  Message-ID (`session::uid_now`), and the body backfill and a list's way out read nothing there.
 - A folder's first scan has begun (`StoredLists::scan_begun`) once its `scan_state` is
   `synced` or `down-to:<uid>` (`Scan::begun`): the first open stores its newest step and leaves the rest to the `older-mail`
   lane (below), which it sets going at once, and every later open is a catch-up. A scan cut to warming's newest

@@ -26,6 +26,7 @@ use mm_kernel::log::{self, Field};
 use mm_kernel::seams::{Clock, Outside};
 use mm_mailbox::command_ports::Tokens;
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait, on_gate};
+use mm_mailbox::ports::StoredBodies;
 use mm_mailbox::session::{self, MailServer, MailServers, Search, ServerError};
 use mm_oneclick::OneClick;
 use mm_store::Database;
@@ -45,6 +46,7 @@ const SESSION_TIMEOUT: u64 = 60;
 /// One stored message's unsubscribe headers, asked of its server on its account's gate, waiting a moment at most.
 #[derive(Debug)]
 pub(crate) struct ServerListHeaders {
+    pub(crate) stored: Arc<Database>,
     pub(crate) servers: Arc<dyn MailServers>,
     pub(crate) gates: Arc<dyn Gates>,
     pub(crate) directory: Arc<Directory>,
@@ -52,10 +54,15 @@ pub(crate) struct ServerListHeaders {
 
 impl ServerListHeaders {
     fn read_one(&self, row: &UnsubRow, uid: u32) -> Result<Option<Vec<u8>>, ServerError> {
+        let known = self.stored.numbering(&row.account, &row.folder).map_err(ServerError::Failed)?;
         let mut server = self.servers.open(&row.account, SESSION_TIMEOUT)?;
-        let read = server
-            .select(&row.folder, true)
-            .and_then(|_| server.headers(&[uid], &["LIST-UNSUBSCRIBE", "LIST-UNSUBSCRIBE-POST"], false));
+        let read = server.select(&row.folder, true).and_then(|selected| {
+            // Another list's message may have its UID, in a folder numbered afresh since a sync read it.
+            if session::renumbered(known, selected.uidvalidity) {
+                return Ok(Vec::new());
+            }
+            server.headers(&[uid], &["LIST-UNSUBSCRIBE", "LIST-UNSUBSCRIBE-POST"], false)
+        });
         server.logout();
         Ok(read?.into_iter().next().map(|h| h.raw))
     }
@@ -336,6 +343,7 @@ impl Cleanups {
         let unsubscribing = Unsubscribing::new(UnsubscribingParts {
             mail: store.clone(),
             headers: Arc::new(ServerListHeaders {
+                stored: database.clone(),
                 servers: servers.clone(),
                 gates: gates.clone(),
                 directory: directory.clone(),

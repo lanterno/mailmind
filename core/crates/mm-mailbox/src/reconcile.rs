@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use crate::command_ports::{self, CommandStore, MoveAccounts};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
-use crate::session::{MailServers, Search, ServerError, select_or_gone};
+use crate::session::{self, MailServers, Search, ServerError, select_or_gone};
 use crate::stats::LiveStats;
 use crate::sync_ports::{Events, MailboxEvent};
 
@@ -39,12 +39,9 @@ pub fn next_round(interval: i64, accounts: usize) -> i64 {
 /// Why this folder can't be pruned, the server having renumbered it, or None when it hasn't as far as either side
 /// says.
 pub fn renumbered(server: Option<u32>, stored: Option<u32>) -> Option<String> {
-    match (server.filter(|s| *s != 0), stored.filter(|s| *s != 0)) {
-        (Some(server), Some(stored)) if server != stored => {
-            Some(format!("UIDVALIDITY changed ({stored}->{server}) \u{2014} prune skipped"))
-        }
-        _ => None,
-    }
+    let (stored, server) = (stored?, server?);
+    session::renumbered(Some(stored), Some(server))
+        .then(|| format!("UIDVALIDITY changed ({stored}->{server}) \u{2014} prune skipped"))
 }
 
 /// Why this folder can't be pruned, its SEARCH having found nothing though mail is stored.

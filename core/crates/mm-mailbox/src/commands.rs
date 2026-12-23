@@ -28,13 +28,14 @@ use mm_kernel::seams::Clock;
 use mm_kernel::when;
 use serde_json::{Value, json};
 
-use crate::command::{self, Accepted, Command, Message};
+use crate::command::{self, Accepted, At, Command, Message};
 use crate::command_ports::{self, CommandStore, MoveAccounts, NewCommand, Tokens, Tx};
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::marks::{self, By};
 use crate::server_ops::ServerOps;
 use crate::session::{MailServer, ServerError};
 use crate::sync_ports::{Events, GivenBack, MailboxEvent};
+use crate::undo;
 use crate::workers::Kick;
 
 pub use taking_back::{TakenBack, ToRead};
@@ -190,7 +191,8 @@ impl MailCommands {
     }
 
     /// The command of a move of the message `row`, queued and claimed by nobody, and its message off the lists: None
-    /// for a request seen before. A move of it given up on before leaves the tray, as this one is asked in its place.
+    /// for a request seen before. It takes the place of a move of it asked before, one given up on or, where its folder
+    /// was numbered afresh and listed it again, one still to go: that leaves the tray, and nothing to undo.
     fn queue_move(
         &self,
         tx: &dyn Tx,
@@ -200,7 +202,8 @@ impl MailCommands {
         to: Option<&str>,
     ) -> Result<Option<i64>, Fault> {
         let (email, mid) = (row.account.as_str(), row.mid());
-        let params = command::move_params(row, tx.uidvalidity(email, &row.folder)?);
+        let epoch = tx.uidvalidity(email, &row.folder)?;
+        let params = command::move_params(row, epoch);
         let request = request.map_or_else(|| self.new_request(), str::to_owned);
         let inserted = tx.insert_command(&NewCommand {
             account: email,
@@ -213,10 +216,11 @@ impl MailCommands {
             created_at: &self.now_iso(),
         })?;
         let Some(id) = inserted else { return Ok(None) };
-        let own = u32::try_from(row.uid).ok();
         for before in tx.open_changes_of(email, &mid)? {
-            if before.id != id && !before.is_mark() && before.is_of(&row.folder, own) {
+            if before.id != id && !before.is_mark() && before.at().may_be(row.at(epoch)) {
+                command_ports::take_the_place_of(tx, id, &before)?;
                 tx.cancel_unapplied(before.id)?;
+                undo::forget(tx, before.id)?;
             }
         }
         tx.mark_pending_removal(row.pk, id)?;
@@ -314,16 +318,19 @@ impl MailCommands {
 
     // ── the rows a change is of ──
 
-    /// The local row of the copy a change is of, in its folder: the one at its UID, as a try takes that copy, or where
-    /// that isn't known, or the folder is numbered afresh since, the newest there with its Message-ID.
+    /// The row here of `copy`, which is of the message of the change `row`: the one at its UID, as a try takes it, or
+    /// where that isn't known, or the folder is numbered afresh since, the newest there with its Message-ID.
+    fn row_at(tx: &dyn Tx, row: &Command, copy: At<'_>) -> Result<Option<i64>, Fault> {
+        match copy.uid_now(tx.uidvalidity(&row.account, copy.folder)?) {
+            Some(uid) => tx.pk_at(&row.account, copy.folder, uid),
+            None if row.message_id.is_empty() => Ok(None),
+            None => tx.newest_copy_in(&row.account, copy.folder, &row.message_id),
+        }
+    }
+
+    /// The same of the copy the change is of.
     fn row_in_folder(tx: &dyn Tx, row: &Command) -> Result<Option<Message>, Fault> {
-        let (account, folder) = (row.account.as_str(), row.src_folder.as_str());
-        let pk = match row.uid_in(tx.uidvalidity(account, folder)?) {
-            Some(uid) => tx.pk_at(account, folder, uid)?,
-            None if row.message_id.is_empty() => None,
-            None => tx.newest_copy_in(account, folder, &row.message_id)?,
-        };
-        pk.map_or(Ok(None), |pk| tx.message(pk))
+        Self::row_at(tx, row, row.at())?.map_or(Ok(None), |pk| tx.message(pk))
     }
 
     /// Its message's row wherever that is now: in the folder the change was asked in, else the newest with its

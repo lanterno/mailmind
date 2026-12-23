@@ -73,7 +73,7 @@ pub struct Incoming {
 /// What is stored of a folder's sync so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FolderState {
-    pub uidvalidity: Option<i64>,
+    pub uidvalidity: Option<u32>,
     /// The highest UID a sync has seen every message up to.
     pub watermark: i64,
     /// The HIGHESTMODSEQ the last whole read of its flags left.

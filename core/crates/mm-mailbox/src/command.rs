@@ -2,14 +2,15 @@
 //! which copy of a message it is of, what reverses it and what the tray shows of it are here too. Values in and values
 //! out: `commands` does the asking.
 //!
-//! A copy of a message is its folder, that folder's UIDVALIDITY and its UID there (`ServerCopy`). A change is of one
-//! copy, and names it so: a Message-ID may be on two mails, or twice in one folder.
+//! A copy of a message is its folder, that folder's UIDVALIDITY and its UID there (`At`). A change is of one copy, and
+//! names it so: a Message-ID may be on two mails, or twice in one folder.
 
 use std::collections::BTreeMap;
 
 use mm_kernel::parsed::truthy;
 use serde_json::{Map, Value, json};
 
+use crate::session::renumbered;
 use crate::sync_plan::COLUMNS;
 
 /// What became of a command, as far as whoever asked for it hears.
@@ -104,20 +105,10 @@ impl Command {
         self.param("seen").is_none_or(truthy)
     }
 
-    /// The UID of the copy it is of, in the folder it was asked in or, for a mark, in the one a move since took it to.
-    /// None where the server didn't say.
-    pub fn uid(&self) -> Option<u32> {
-        number(&self.params, "uid").filter(|uid| *uid != 0)
-    }
-
-    /// The same, where that folder still numbers its mail as it did then, by its UIDVALIDITY now.
-    pub fn uid_in(&self, uidvalidity: Option<u32>) -> Option<u32> {
-        self.uid().filter(|_| same_epoch(number(&self.params, "epoch"), uidvalidity))
-    }
-
-    /// Whether it is of the copy at `uid` in `folder`, as far as either UID is known.
-    pub fn is_of(&self, folder: &str, uid: Option<u32>) -> bool {
-        self.src_folder == folder && (uid.is_none() || self.uid().is_none_or(|own| Some(own) == uid))
+    /// The copy it is of: in the folder it was asked in or, for a mark, in the one a move since took it to.
+    pub fn at(&self) -> At<'_> {
+        let uid = number(&self.params, "uid").filter(|uid| *uid != 0);
+        At { folder: &self.src_folder, uidvalidity: number(&self.params, "epoch"), uid }
     }
 
     /// Where the server said the copy it moved landed.
@@ -128,6 +119,30 @@ impl Command {
     /// Where a COPY it asked for was going to land, under the param of that name: none was asked before it was written.
     pub fn landing(&self, name: &str) -> Option<Landing> {
         Landing::read(self.param(name)?)
+    }
+}
+
+/// Which copy of a message is meant, by where it is or was: its folder, and as far as they are known its UID there and
+/// the folder's UIDVALIDITY then, under which that UID is this message's and no other's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct At<'a> {
+    pub folder: &'a str,
+    pub uidvalidity: Option<u32>,
+    pub uid: Option<u32>,
+}
+
+impl At<'_> {
+    /// Its UID where the folder, whose UIDVALIDITY is `uidvalidity` now, still numbers its mail as it did then, as far
+    /// as either says.
+    pub fn uid_now(self, uidvalidity: Option<u32>) -> Option<u32> {
+        self.uid.filter(|_| !renumbered(self.uidvalidity, uidvalidity))
+    }
+
+    /// Whether this may be the copy that `other` is, of messages under one Message-ID: it isn't where the folder gave
+    /// them two UIDs, numbered as it was for both.
+    pub fn may_be(self, other: At<'_>) -> bool {
+        let apart = matches!((self.uid_now(other.uidvalidity), other.uid), (Some(one), Some(two)) if one != two);
+        self.folder == other.folder && !apart
     }
 }
 
@@ -154,10 +169,8 @@ impl ServerCopy {
         json!({"folder": self.folder, "epoch": self.uidvalidity, "uid": self.uid})
     }
 
-    /// Its UID in `folder`, `uidvalidity` as that folder's select just said, where it still means the same message.
-    pub fn uid_in(&self, folder: &str, uidvalidity: Option<u32>) -> Option<u32> {
-        let same = self.folder == folder && same_epoch(self.uidvalidity, uidvalidity);
-        same.then_some(self.uid)
+    pub fn at(&self) -> At<'_> {
+        At { folder: &self.folder, uidvalidity: self.uidvalidity, uid: Some(self.uid) }
     }
 }
 
@@ -185,14 +198,6 @@ fn number(value: &Value, name: &str) -> Option<u32> {
     value.get(name).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok())
 }
 
-/// Whether a UID seen in `epoch` still means the same message, as far as either side says.
-fn same_epoch(epoch: Option<u32>, uidvalidity: Option<u32>) -> bool {
-    match (epoch, uidvalidity) {
-        (Some(epoch), Some(now)) if epoch != 0 && now != 0 => epoch == now,
-        _ => true,
-    }
-}
-
 /// A message's row, as the command path reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
@@ -215,6 +220,11 @@ impl Message {
     /// Whether it holds the flag named by its column.
     pub fn holds(&self, flag: &str) -> bool {
         COLUMNS.iter().position(|c| *c == flag).is_some_and(|i| self.flags[i] != 0)
+    }
+
+    /// The copy it is the row of, its folder's rows being numbered under `uidvalidity`.
+    pub fn at(&self, uidvalidity: Option<u32>) -> At<'_> {
+        At { folder: &self.folder, uidvalidity, uid: u32::try_from(self.uid).ok() }
     }
 
     /// Its Message-ID, trimmed; empty when it has none.
