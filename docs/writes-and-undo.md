@@ -197,7 +197,8 @@
 - A folder a person makes, renames or deletes (`/api/folders/create`, `rename` and `delete`;
   `FolderChanges` in `mm-mailbox`) takes the same path, `MailCommands::change_folder`, as a job on the account's gate that a
   read-only process refuses before anything is sent. Nothing queues and nothing is undone: a person waits to see the
-  folder, and a change tried later could meet a folder changed since. Its name goes as the server's LIST gives it, through
+  folder, and a change tried later could meet a folder changed since. A rename whose answer was lost is asked after: one
+  the server lists under its new name was done. A name goes as the server's LIST gives it, through
   `mm_imap::list::mailbox_arg`: a new folder where the account keeps a person's own (under Proton Bridge's `Folders/`, the one place
   Bridge makes one, or under `INBOX.` on a server that keeps every folder there), and a rename keeps the folder under its
   parent. A rename to the name a folder has, as a person reads it (`roles::own_name`: LIST's modified UTF-7 and escapes read),

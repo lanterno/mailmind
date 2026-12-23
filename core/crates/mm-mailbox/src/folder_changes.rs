@@ -31,6 +31,8 @@ pub const NO_ACCOUNT: &str = "unknown account";
 pub const STILL_HOLDS: &str = "Mail is still in this folder, so it wasn’t deleted. Try again.";
 pub const MAY_BE_IN_TRASH: &str =
     "The server stopped answering, so some of this folder’s mail may be in Trash already. Try again in a moment.";
+pub const MAY_BE_RENAMED: &str =
+    "The server stopped answering, so this folder may have its new name already. Try again in a moment.";
 /// UIDs to one MOVE into Trash, so no command line grows too long.
 pub const MOVE_BATCH: usize = 200;
 
@@ -173,16 +175,28 @@ impl FolderChanges {
         let (trash, _) = self.trash(account)?;
         // From before the server has the new name until the rows go by it, nothing takes the old one for gone.
         let changing = self.folders.changing(account)?;
-        let (to, delimiter) = self.on_server(account, |s| {
+        let mut asked = None;
+        let renamed = self.on_server(account, |s| {
             let folders = s.folders()?;
             let found = folder_change::changeable(&folders, folder, Some(&trash))?;
             let to = folder_change::renamed_to(found, name, &folders)?;
             let delimiter = found.delimiter.clone();
             if to != folder {
+                asked = Some((to.clone(), delimiter.clone()));
                 s.rename_folder(folder, &to)?;
             }
             Ok((to, delimiter))
-        })?;
+        });
+        let (to, delimiter) = match (renamed, asked) {
+            (Err(Failure::Problem(problem)), Some(asked)) if problem.kind == Kind::Unreachable => {
+                match self.is_renamed(account, folder, &asked.0) {
+                    Some(true) => asked,
+                    Some(false) => return Err(problem.into()),
+                    None => return Err(Problem::new(Kind::Unreachable, MAY_BE_RENAMED).into()),
+                }
+            }
+            (renamed, _) => renamed?,
+        };
         if to != folder {
             let now = self.clock.now().whole_seconds();
             self.store.rename_folder(account, folder, &to, delimiter.as_deref(), now)?;
@@ -190,6 +204,14 @@ impl FolderChanges {
         drop(changing);
         self.folders.invalidate(Some(account))?;
         Ok(json!({"ok": true, "folder": to}))
+    }
+
+    /// Whether `account`'s server did rename `folder` to `to`, its answer lost: it lists the one and not the other.
+    /// None where it can't be asked.
+    fn is_renamed(&self, account: &str, folder: &str, to: &str) -> Option<bool> {
+        let folders = self.on_server(account, |s| Ok(s.folders()?)).ok()?;
+        let lists = |name: &str| folders.iter().any(|listed| listed.name == name);
+        Some(lists(to) && !lists(folder))
     }
 
     /// Delete `folder`: at once when it holds no mail, and when it does, once a person has said so (`confirmed`),
