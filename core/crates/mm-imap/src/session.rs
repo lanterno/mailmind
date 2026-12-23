@@ -1,6 +1,7 @@
 //! A connection to an account's IMAP server: TLS, then a login, then the commands the Mailbox sends.
 
 use std::io;
+use std::sync::Arc;
 use std::time::Duration;
 
 use mm_kernel::errors::Fault;
@@ -8,6 +9,7 @@ use mm_kernel::seams::{Outside, Secret};
 use mm_mailbox::ports::{MailSession, SessionError};
 use mm_mailbox::roles::Folder;
 use mm_mailbox::session::ServerError;
+use mm_net::{Line, Lines};
 
 use crate::codec::{self, Said};
 use crate::list::{self, head_and_literal, strip_prefix_ignoring_case};
@@ -103,11 +105,18 @@ pub(crate) struct Connection {
     pub(crate) wire: Wire,
     sent: u32,
     pub(crate) capabilities: Vec<String>,
+    /// Held for a stop that ends it from another thread.
+    line: Line,
 }
 
 impl Connection {
-    pub(crate) fn new(stream: Stream) -> Connection {
-        Connection { wire: Wire::new(stream), sent: 0, capabilities: Vec::new() }
+    pub(crate) fn new(stream: Stream, line: Line) -> Connection {
+        Connection { wire: Wire::new(stream), sent: 0, capabilities: Vec::new(), line }
+    }
+
+    /// Why it was lost. One that a stop ended had heard nothing, as one that waited its whole time.
+    fn lost(&self, e: &io::Error) -> Error {
+        if self.line.was_cut() { Error::Unreachable("Timeout") } else { lost(e) }
     }
 
     /// The tag of the next command sent.
@@ -133,11 +142,11 @@ impl Connection {
         }
         let sent = self.wire.send(&line);
         line.fill(0);
-        sent.map_err(|e| lost(&e))?;
+        sent.map_err(|e| self.lost(&e))?;
         let mut untagged = Vec::new();
         let mut waiting = literal;
         loop {
-            let response = self.wire.response().map_err(|e| lost(&e))?;
+            let response = self.wire.response().map_err(|e| self.lost(&e))?;
             let Some(Piece::Text(first)) = response.first() else {
                 return Err(Error::Unreachable("ProtocolError"));
             };
@@ -147,7 +156,7 @@ impl Connection {
             }
             if first.starts_with('+') {
                 match waiting.take() {
-                    Some(bytes) => self.wire.send(bytes).map_err(|e| lost(&e))?,
+                    Some(bytes) => self.wire.send(bytes).map_err(|e| self.lost(&e))?,
                     None => return Err(Error::Unreachable("ProtocolError")),
                 }
                 continue;
@@ -192,15 +201,21 @@ pub struct Server {
 }
 
 impl Server {
-    /// Connect to `endpoint` through `outside` and start TLS. Nothing that names the account is sent.
-    pub fn connect(outside: &dyn Outside, endpoint: Endpoint<'_>, timeout: Duration) -> Result<Server, Error> {
+    /// Connect to `endpoint` through `outside` and start TLS, the connection held in `lines`. Nothing that names the
+    /// account is sent.
+    pub fn connect(
+        outside: &dyn Outside,
+        endpoint: Endpoint<'_>,
+        timeout: Duration,
+        lines: &Arc<Lines>,
+    ) -> Result<Server, Error> {
         outside.reach(endpoint.host).map_err(|_| Error::Unreachable("Tripped"))?;
         let config = mm_net::tls::config(endpoint.loopback)?;
-        let tcp = mm_net::connect(endpoint.host, endpoint.port, timeout)?;
+        let (tcp, line) = lines.connect(endpoint.host, endpoint.port, timeout)?;
         let name = mm_net::server_name(endpoint.host)?;
         let starttls = endpoint.starttls;
         let stream = if starttls { Stream::Plain(tcp) } else { mm_net::handshake(config.clone(), name.clone(), tcp)? };
-        let mut connection = Connection::new(stream);
+        let mut connection = Connection::new(stream, line);
         let greeting = connection.wire.response().map_err(|e| lost(&e))?;
         let Some(Piece::Text(greeting)) = greeting.first() else {
             return Err(Error::Unreachable("ProtocolError"));
@@ -220,12 +235,12 @@ impl Server {
             if answer.status != "OK" || connection.wire.holds_unread() {
                 return Err(Error::Unreachable("TlsError"));
             }
-            let Connection { wire, sent, capabilities } = connection;
+            let Connection { wire, sent, capabilities, line } = connection;
             let Stream::Plain(tcp) = wire.stream else {
                 return Err(Error::Unreachable("TlsError"));
             };
             let tls = mm_net::handshake(config, name, tcp)?;
-            connection = Connection { wire: Wire::new(tls), sent, capabilities };
+            connection = Connection { wire: Wire::new(tls), sent, capabilities, line };
             connection.learn_capabilities("")?;
         }
         let certificate = connection.wire.stream.peer_certificate().ok_or(Error::Unreachable("NoCertificate"))?;

@@ -8,19 +8,23 @@
 
 pub mod dns;
 pub mod http;
+// The connections a stop may end, whoever waits on them.
+mod lines;
 pub mod tls;
 // A wait as long as a protocol says, and its end from another thread (IMAP's IDLE).
 mod waiting;
 
+pub use lines::{Line, Lines};
 pub use waiting::{Interrupter, timed_out};
 
 use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
+use socket2::{Domain, Protocol, SockRef, Socket, Type};
 
 /// Why a connection didn't go or was lost, by its class: the server wasn't reached, and asking again later may help.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,41 +40,39 @@ pub fn lost(e: &io::Error) -> Lost {
     })
 }
 
+/// The longest an address is given to take a connection: a server that is there does within moments, however long it
+/// then is to answer.
+const TAKES_A_CONNECTION: Duration = Duration::from_secs(15);
+
 /// A TCP connection to `host` at `port`, each address it resolves to tried in turn, every read and write limited to
 /// `timeout`. What is written goes out at once (TCP_NODELAY): an IMAP command is written in two parts, and the system
 /// would hold the second until the server acknowledged the first, a round trip more for every command, and 40 ms more
 /// where the server waits to send that.
 pub fn connect(host: &str, port: u16, timeout: Duration) -> Result<TcpStream, Lost> {
-    let addresses = (host, port).to_socket_addrs().map_err(|_| Lost("NameNotResolved"))?;
-    let mut last = Lost("NameNotResolved");
-    for address in addresses {
-        match TcpStream::connect_timeout(&address, timeout) {
-            Ok(tcp) => {
-                tcp.set_read_timeout(Some(timeout)).map_err(|e| lost(&e))?;
-                tcp.set_write_timeout(Some(timeout)).map_err(|e| lost(&e))?;
-                tcp.set_nodelay(true).map_err(|e| lost(&e))?;
-                return Ok(tcp);
-            }
-            Err(e) => last = lost(&e),
-        }
-    }
-    Err(last)
+    connect_held(host, port, || Ok(timeout), |_| Ok(())).map(|(tcp, ())| tcp)
 }
 
-/// A TCP connection to `host` at `port` made by `deadline`: each address it resolves to tried in turn with the time
-/// left, and every read and write limited to what is left once it connects. None left is `Timeout`.
-pub fn connect_by(host: &str, port: u16, deadline: Instant) -> Result<TcpStream, Lost> {
-    let left = || Some(deadline.saturating_duration_since(Instant::now())).filter(|left| !left.is_zero());
+/// The same, `limit` asked for the time limit as each address is tried and as one connects, and each socket shown to
+/// `hold` before it connects, what that gave kept with the one that did.
+fn connect_held<T>(
+    host: &str,
+    port: u16,
+    limit: impl Fn() -> Result<Duration, Lost>,
+    hold: impl Fn(&TcpStream) -> Result<T, Lost>,
+) -> Result<(TcpStream, T), Lost> {
     let addresses = (host, port).to_socket_addrs().map_err(|_| Lost("NameNotResolved"))?;
     let mut last = Lost("NameNotResolved");
     for address in addresses {
-        let Some(wait) = left() else { return Err(Lost("Timeout")) };
-        match TcpStream::connect_timeout(&address, wait) {
-            Ok(tcp) => {
-                let wait = left().ok_or(Lost("Timeout"))?;
-                tcp.set_read_timeout(Some(wait)).map_err(|e| lost(&e))?;
-                tcp.set_write_timeout(Some(wait)).map_err(|e| lost(&e))?;
-                return Ok(tcp);
+        let socket = Socket::new(Domain::for_address(address), Type::STREAM, Some(Protocol::TCP));
+        let tcp = TcpStream::from(socket.map_err(|e| lost(&e))?);
+        let held = hold(&tcp)?;
+        match SockRef::from(&tcp).connect_timeout(&address.into(), limit()?.min(TAKES_A_CONNECTION)) {
+            Ok(()) => {
+                let limit = Some(limit()?);
+                tcp.set_read_timeout(limit).map_err(|e| lost(&e))?;
+                tcp.set_write_timeout(limit).map_err(|e| lost(&e))?;
+                tcp.set_nodelay(true).map_err(|e| lost(&e))?;
+                return Ok((tcp, held));
             }
             Err(e) => last = lost(&e),
         }

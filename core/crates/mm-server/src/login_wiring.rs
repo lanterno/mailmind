@@ -22,6 +22,7 @@ use mm_kernel::errors::Fault;
 use mm_kernel::seams::Outside;
 use mm_mailbox::ports::SessionError;
 use mm_mailbox::session::ServerError;
+use mm_net::Lines;
 
 /// What `mm_imap` says of a token the server refused: a fresh one may cure it.
 pub(crate) const TOKEN_REFUSED: &str = "LoginTokenRefused";
@@ -82,6 +83,8 @@ pub(crate) struct ImapLogin {
     /// Who hears that a server couldn't be reached: the sync, which says so at once. None in a process that only reads,
     /// whose sync never runs on its own to see the server back.
     pub(crate) unreached: Option<Arc<crate::wiring::LiveSync>>,
+    /// Its connections, which a stop may end (`Workers::stop`).
+    pub(crate) lines: Arc<Lines>,
     /// A webmail person's tokens, told of a token the server refused; None on the desktop, which logs in with
     /// passwords alone.
     pub(crate) tokens: Option<Arc<dyn AccessTokens>>,
@@ -155,7 +158,8 @@ impl ImapLogin {
     ) -> Result<mm_imap::Session, Trouble> {
         let loopback = tls_pin::is_loopback(host);
         let endpoint = mm_imap::Endpoint { host, port, starttls, loopback };
-        let server = mm_imap::Server::connect(&*self.outside, endpoint, timeout).map_err(Trouble::Imap)?;
+        let connected = mm_imap::Server::connect(&*self.outside, endpoint, timeout, &self.lines);
+        let server = connected.map_err(Trouble::Imap)?;
         if loopback {
             let seen = tls_pin::fingerprint(server.certificate());
             let pinned = self.directory.tls_pin(email, &tls_pin::endpoint(host, port), &seen);

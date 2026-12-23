@@ -6,10 +6,10 @@
 //! fails, or panics, is logged and counted, and the job goes on at its interval. `Jobs` is what the app holds of
 //! them: a kick that runs a job's next round now, and what each last did (`snapshot`, which `/api/debug/jobs` shows).
 //!
-//! Only `mailmind-server` starts them (`Workers::start`, or `Workers::for_programs` where no person is at it). The
-//! served suites start none: their `work` line runs one pass of a job at a time, so what a suite sees depends only on
-//! what it sends. A kick of a job this process doesn't schedule is kept by name (`kicked`), so a suite sees what would
-//! have run now: `work kicked` runs those rounds.
+//! `mailmind-server` and `mm-host` start them (`Workers::start`, or `Workers::for_programs` where no person is at it),
+//! and `App::stop` ends them. The served suites start none: their `work` line runs one pass of a job at a time, so what
+//! a suite sees depends only on what it sends. A kick of a job this process doesn't schedule is kept by name
+//! (`kicked`), so a suite sees what would have run now: `work kicked` runs those rounds.
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use mm_kernel::log::{self, Field};
 use mm_kernel::seams::Clock;
 use mm_mailbox::workers::{Kick, Queue, Stop, run_forever};
+use mm_net::Lines;
 use serde_json::{Value, json};
 
 use crate::app::App;
@@ -230,7 +231,12 @@ fn background_lanes(app: &Arc<App>) -> Vec<(Arc<Job>, Round)> {
 pub struct Workers {
     stop: Arc<Stop>,
     threads: Vec<JoinHandle<()>>,
+    lines: Arc<Lines>,
 }
+
+/// How long a stop waits for the rounds in progress before it ends their connections. What one still had to ask of a
+/// server that answers waits for the next start then too: a message's copy in Sent, say.
+const PATIENCE: Duration = Duration::from_secs(3);
 
 /// Reconcile's interval and the delay before its first round, from about how long it takes to go round every account
 /// (`interval`), or None when that is 0 and it is off.
@@ -405,14 +411,25 @@ impl Workers {
         if does != Does::Syncs {
             log::info("ai", "%(engine)s", &[(Field::Engine, &app.assistant.describe_engine())]);
         }
-        Workers { stop, threads }
+        Workers { stop, threads, lines: app.lines.clone() }
     }
 
-    /// End every worker once its round in progress returns, and wait for them.
+    /// End every worker once its round in progress returns, and wait for them. One whose server says nothing would wait
+    /// a minute for its answer: past `PATIENCE` every connection a stop may end is ended (`Lines`), and its round with
+    /// it. A change cut short so is asked again at the next start, which finds what its server did of it.
     pub fn stop(self) {
         self.stop.stop();
-        for thread in self.threads {
-            let _ = thread.join();
-        }
+        let over = Kick::default();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                if !over.wait(PATIENCE) {
+                    self.lines.cut();
+                }
+            });
+            for thread in self.threads {
+                let _ = thread.join();
+            }
+            over.kick();
+        });
     }
 }

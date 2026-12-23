@@ -30,7 +30,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use mm_accounts::credential::api_key_item;
@@ -149,14 +149,9 @@ impl fmt::Debug for Person {
 }
 
 impl Person {
-    /// Stop its background work, wait briefly for the requests it is answering, and log out its kept connections.
     fn stop(&self) {
         let workers = self.workers.lock().unwrap_or_else(PoisonError::into_inner).take();
-        if let Some(workers) = workers {
-            workers.stop();
-        }
-        self.app.work.settle(GRACE);
-        self.app.kept.close();
+        self.app.stop(workers, GRACE);
     }
 }
 
@@ -473,20 +468,26 @@ impl People {
         closed
     }
 
-    /// Close every App open.
+    /// Close every App open, all at once: each waits a few seconds for the install's mail server where it says nothing.
     pub fn close_all(&self) {
         let ids: Vec<PersonId> = self.held().keys().cloned().collect();
-        for id in ids {
-            self.close(&id);
-        }
+        std::thread::scope(|scope| {
+            for id in &ids {
+                // Where no thread can be had, in turn.
+                if std::thread::Builder::new().spawn_scoped(scope, || self.close(id)).is_err() {
+                    self.close(id);
+                }
+            }
+        });
     }
 
     /// Wait up to `grace` for the requests every open App is answering.
     pub fn settle(&self, grace: Duration) {
+        let until = Instant::now() + grace;
         let open: Vec<Arc<OnceLock<Opened>>> = self.held().values().cloned().collect();
         for cell in open {
             if let Some(Ok(person)) = cell.get() {
-                person.app.work.settle(grace);
+                person.app.work.settle(until.saturating_duration_since(Instant::now()));
             }
         }
     }

@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use mm_accounts::Directory;
 use mm_accounts::health::Health;
@@ -46,7 +47,7 @@ use crate::perimeter::Own;
 use crate::serve::Work;
 use crate::sync_wiring::{DirectoryAccounts, ImapServers, RuleBookClassifier};
 use crate::wiring::{CurationPlans, KeptSessions, KnownAccounts, ListedAccounts, LiveSync, MailboxSyncs};
-use crate::workers::Jobs;
+use crate::workers::{Jobs, Workers};
 
 /// Where the app reads the time and its secrets, and what it asks before it opens a file or reaches a host.
 #[derive(Clone, Debug)]
@@ -158,6 +159,8 @@ pub struct App {
     pub gates: Arc<dyn Gates>,
     /// Each account's connection, kept between the jobs that hold its gate: closed on a wake and logged out on a quit.
     pub kept: Arc<mm_mailbox::kept::KeptServers>,
+    /// Its open connections to the mail servers, for a stop to end where nothing is said on them.
+    pub(crate) lines: Arc<mm_net::Lines>,
     /// The change queue: a change to the mail on a server, and `work commands`.
     pub commands: Arc<MailCommands>,
     pub undo: Arc<Undo>,
@@ -375,6 +378,7 @@ impl App {
             tokens.tell(&directory, logins.clone(), account_events.clone());
         }
         let database = Arc::new(Database::new(settings.db(), key, seams.outside.clone()));
+        let lines = Arc::new(mm_net::Lines::default());
         let login = Arc::new(crate::login_wiring::ImapLogin {
             directory: directory.clone(),
             outside: seams.outside.clone(),
@@ -382,6 +386,7 @@ impl App {
             logins: logins.clone(),
             events: account_events.clone(),
             unreached: syncs.then(|| live_sync.clone()),
+            lines: lines.clone(),
             tokens: access_tokens.clone(),
         });
         crate::database_version::ready(&database, &*seams.clock)?;
@@ -776,6 +781,7 @@ impl App {
             ingest,
             gates,
             kept,
+            lines,
             commands,
             undo,
             filing,
@@ -824,6 +830,18 @@ impl App {
             programs,
             mode: *mode,
         })
+    }
+
+    /// Stop: its background work ended, the requests it is answering waited for up to `grace`, and its mail servers
+    /// left. Each kept connection is logged out, one a job still has as it comes back, and whatever is open after that
+    /// is ended, as its server says nothing.
+    pub fn stop(&self, workers: Option<Workers>, grace: Duration) {
+        if let Some(workers) = workers {
+            workers.stop();
+        }
+        self.work.settle(grace);
+        self.kept.close();
+        self.lines.cut();
     }
 }
 

@@ -2,8 +2,8 @@
 //! `Stop` that ends every worker once its round in progress returns, and the worker a durable queue is drained by
 //! (`run_forever`), the change queue's and the outbox's.
 //!
-//! A worker runs on a thread of its own, which the program starts (`mailmind-server`); the served suites start none
-//! and run each pass themselves (`work`). Waiting is all a worker does with time here: when a row comes due is the
+//! A worker runs on a thread of its own, which the app starts (`mm_server::workers::Workers`); the served suites start
+//! none and run each pass themselves (`work`). Waiting is all a worker does with time here: when a row comes due is the
 //! clock's to say.
 
 use std::collections::BTreeMap;

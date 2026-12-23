@@ -166,8 +166,7 @@ fn run() -> Result<(), String> {
         }
         let _ = stop.send(true);
         let _ = runtime.block_on(serving);
-        workers.stop();
-        app.kept.close();
+        app.stop(Some(workers), Duration::ZERO);
         runtime.shutdown_timeout(Duration::from_secs(1));
         for refused in tripwire.take() {
             eprintln!("Tripwire: {refused}");

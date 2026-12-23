@@ -38,7 +38,7 @@ impl Stream {
 
     /// What ends a read waiting on this connection, from another thread.
     pub fn interrupter(&self) -> io::Result<Interrupter> {
-        Ok(Interrupter(self.tcp().try_clone()?))
+        Interrupter::of(self.tcp())
     }
 
     /// Ask the system to probe the connection once it has been quiet for `after`, every `every` after that, and to
@@ -70,6 +70,10 @@ pub fn timed_out(e: &io::Error) -> bool {
 pub struct Interrupter(TcpStream);
 
 impl Interrupter {
+    pub fn of(tcp: &TcpStream) -> io::Result<Interrupter> {
+        Ok(Interrupter(tcp.try_clone()?))
+    }
+
     pub fn interrupt(&self) {
         // A socket already shut down, or gone, has nothing left to wake.
         let _ = self.0.shutdown(Shutdown::Both);

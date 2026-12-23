@@ -372,9 +372,9 @@ impl Host {
         Ok(Subscription { id, streams: Arc::downgrade(&self.streams) })
     }
 
-    /// End every stream, close the programs' door, stop the workers once each round in progress returns, wait for the requests being answered
-    /// and the work they set going (a sync `/api/refresh` started, say) for up to ten seconds, then stop the runtime.
-    /// A request from now on is answered 503. Closing twice does nothing more.
+    /// End every stream, close the programs' door, stop the app (`App::stop`: a few seconds where a mail server says
+    /// nothing, and up to ten for the requests being answered and the work they set going, a sync `/api/refresh`
+    /// started, say), then stop the runtime. A request from now on is answered 503. Closing twice does nothing more.
     pub fn close(&self) {
         if self.closing.swap(true, Ordering::SeqCst) {
             return;
@@ -387,12 +387,8 @@ impl Host {
         if let Some(programs) = &self.app.programs {
             programs.close();
         }
-        if let Some(workers) = held(&self.workers).take() {
-            workers.stop();
-        }
-        self.app.work.settle(GRACE);
-        // Each account's kept connection logs out, and one a job still has as it gives it back.
-        self.app.kept.close();
+        let workers = held(&self.workers).take();
+        self.app.stop(workers, GRACE);
         let runtime = self.runtime.write().unwrap_or_else(PoisonError::into_inner).take();
         if let Some(runtime) = runtime {
             // A runtime can't wait for itself on one of its own threads, where the last reference may drop.

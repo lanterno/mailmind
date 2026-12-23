@@ -152,8 +152,7 @@ async fn serve(port: u16) -> Result<(), String> {
         eprintln!("Programs with a token read mail over MCP at http://127.0.0.1:{port}/mcp");
     }
     server.run(app.clone(), stopped, Duration::from_secs(3)).await;
-    workers.stop();
-    app.kept.close();
+    app.stop(Some(workers), Duration::ZERO);
     Ok(())
 }
 
@@ -178,8 +177,7 @@ async fn serve_programs(port: u16) -> Result<(), String> {
     stop_on_signals(&stop);
     eprintln!("Programs with a token read mail over MCP at http://127.0.0.1:{port}/mcp. There is no page.");
     server.run(app.clone(), stopped, Duration::from_secs(3)).await;
-    workers.stop();
-    app.kept.close();
+    app.stop(Some(workers), Duration::ZERO);
     Ok(())
 }
 

@@ -3,14 +3,14 @@
 //! is a connection of its own, closed after it (`Connection: close`), and its time limit is a deadline for all of it.
 
 use std::io::{Read, Write};
-use std::net::{IpAddr, Shutdown, TcpStream};
+use std::net::{IpAddr, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::{Lost, Stream, lost};
+use crate::{Interrupter, Lines, Lost, Stream, lost};
 
 /// Where an API is: its scheme, host, port and the path its routes hang from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,31 +86,35 @@ impl Endpoint {
     /// chain; or the connection is plain, as the URL says. Whether the host may be reached is asked of `Outside` by the
     /// caller, first.
     pub fn send(&self, request: &[u8], limit: Duration) -> Result<Response, Lost> {
+        self.send_on(&Arc::default(), request, limit)
+    }
+
+    /// The same, on a connection held in `lines`: one that a stop ends is a `Timeout` too.
+    pub fn send_on(&self, lines: &Arc<Lines>, request: &[u8], limit: Duration) -> Result<Response, Lost> {
         let deadline = Instant::now() + limit;
-        let tcp = crate::connect_by(&self.host, self.port, deadline)?;
+        let (tcp, line) = lines.connect_by(&self.host, self.port, deadline)?;
         let watch = Watch::start(&tcp, deadline)?;
+        // Ended under it, which can look like an answer that ended.
+        let ended = || watch.cut() || line.was_cut();
         let mut stream = if self.tls {
             let config = crate::tls::config(false)?;
             match crate::handshake(config, crate::server_name(&self.host)?, tcp) {
                 Ok(stream) => stream,
-                Err(_) if watch.cut() => return Err(Lost("Timeout")),
+                Err(_) if ended() => return Err(Lost("Timeout")),
                 Err(lost) => return Err(lost),
             }
         } else {
             Stream::Plain(tcp)
         };
         let answered = exchange(&mut stream, request);
-        // Ended under it, which can look like an answer that ended.
-        let late = watch.cut();
+        let ended = ended();
         stream.close_notify();
         drop(watch);
-        if late { Err(Lost("Timeout")) } else { answered }
+        if ended { Err(Lost("Timeout")) } else { answered }
     }
 }
 
-/// Ends a connection at its deadline, from a thread of its own, unless it is let go first: its socket shut down both
-/// ways through a descriptor of the watch's own, which wakes a read or a write blocked on it and closes nothing (as
-/// an `Interrupter` does).
+/// Ends a connection at its deadline, from a thread of its own, unless it is let go first.
 struct Watch {
     stop: Option<mpsc::Sender<()>>,
     cut: Arc<AtomicBool>,
@@ -119,7 +123,7 @@ struct Watch {
 
 impl Watch {
     fn start(tcp: &TcpStream, deadline: Instant) -> Result<Watch, Lost> {
-        let socket = tcp.try_clone().map_err(|e| lost(&e))?;
+        let interrupter = Interrupter::of(tcp).map_err(|e| lost(&e))?;
         let (stop, stopped) = mpsc::channel::<()>();
         let cut = Arc::new(AtomicBool::new(false));
         let cutting = cut.clone();
@@ -129,8 +133,7 @@ impl Watch {
                 let left = deadline.saturating_duration_since(Instant::now());
                 if let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(left) {
                     cutting.store(true, Ordering::SeqCst);
-                    // A socket already shut down, or gone, has nothing left to wake.
-                    let _ = socket.shutdown(Shutdown::Both);
+                    interrupter.interrupt();
                 }
             })
             .map_err(|e| lost(&e))?;

@@ -313,8 +313,8 @@ impl KeptServers {
     }
 
     /// The app is closing: the connections kept are logged out all at once, each on a thread of its own, and the quit
-    /// waits `QUIT_SECONDS` at most for them; one whose server doesn't answer by then is left to close as the process
-    /// ends. One lent is logged out as it comes back. None is kept after.
+    /// waits `QUIT_SECONDS` at most for them; one whose server doesn't answer by then is left to whoever ends it. One
+    /// lent is logged out as it comes back. None is kept after.
     pub fn close(&self) {
         self.shared.closed.store(true, Ordering::SeqCst);
         let slots: Vec<Arc<Slot>> = locked(&self.shared.slots).drain().map(|(_, slot)| slot).collect();

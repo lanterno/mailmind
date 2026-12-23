@@ -93,6 +93,14 @@ where a job's folder stays selected after it, sends it as it opens, since ENABLE
 its age, and how many of IDLE's workers hold a connection in IDLE now (one resting after a failure, or still logging
 in, holds none); no account named.
 
+A stop waits out no server that says nothing (`App::stop`). `Workers::stop` waits for each worker's round in progress,
+and one at a silent server would take a minute more: past three seconds every IMAP connection is ended
+(`mm_net::Lines`, which holds each from before its server takes it), and no other is made. What was asked on one counts
+as met by a silence (`Line::was_cut`), and is asked again at the next start; so is what a round still had to ask of a
+server that answers, as the copy in Sent of a message sent just then. Then the requests being answered have a few
+seconds to end, the kept connections are logged out, and one that a request's work has still is ended. The outbox's,
+over SMTP, is left to end by itself, since what became of its message has to be heard.
+
 IDLE's workers follow the configuration. `Realtime` (`mm_mailbox::realtime`) runs them on a `Supervisor`
 (`mm_mailbox::idle_supervisor`), and says what a
 worker does: which accounts, how each is reached, the IDLE loop and what a change does.
