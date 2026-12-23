@@ -121,24 +121,24 @@ struct Held {
 /// written in the config file, which is never used) is a kind of its own, `NO_PASSWORD`: nothing was sent, and only a
 /// password typed again helps.
 pub fn error_kind(error: SyncError) -> &'static str {
-    let name = error.class().to_lowercase();
-    let has = |words: &[&str]| words.iter().any(|w| name.contains(w));
-    if has(&["nocredential", "plaintextsecret"]) {
-        "NO_PASSWORD"
-    } else if has(&["tlspinmismatch"]) {
-        "TLS_PIN"
-    } else if has(&["timeout"]) {
-        "TIMEOUT"
-    } else if has(&["auth", "login", "permission"]) {
-        "AUTH"
-    } else if has(&["uidvalidity"]) {
-        "UIDVALIDITY"
-    } else if has(&["gaierror", "connection", "socket", "ssl", "tls", "dns", "resolve", "abort"]) {
-        "NETWORK"
-    } else if matches!(error, SyncError::Server(ServerError::Refused(_) | ServerError::Unreachable(_))) {
-        "IMAP"
-    } else {
-        "UNKNOWN"
+    match error.class() {
+        "NoCredential" | "PlaintextSecret" => "NO_PASSWORD",
+        "TLSPinMismatch" => "TLS_PIN",
+        "Timeout" => "TIMEOUT",
+        class if class.contains("Login") => "AUTH",
+        // A certificate no trusted root vouches for isn't one of these, which may pass (`sync_health`): the next sync
+        // can only meet it again.
+        "ConnectionRefused"
+        | "ConnectionLost"
+        | "Abort"
+        | "NameNotResolved"
+        | "BadServerName"
+        | "TlsError"
+        | "TlsOrProtocolError"
+        | "GentleMailUnreachable"
+        | "SignInUnreachable" => "NETWORK",
+        _ if matches!(error, SyncError::Server(ServerError::Refused(_) | ServerError::Unreachable(_))) => "IMAP",
+        _ => "UNKNOWN",
     }
 }
 

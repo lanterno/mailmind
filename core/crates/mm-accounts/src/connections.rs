@@ -49,9 +49,9 @@ pub fn quiet(trouble: LoginTrouble) -> &'static str {
         "ConnectionRefused" => "connection refused",
         "Timeout" => "timeout",
         "NameNotResolved" => "host not found",
-        "CertificateNotVerified" => "SSLCertVerificationError",
-        "TlsError" => "SSLError",
-        "Abort" => "abort",
+        "CertificateNotVerified" => "certificate not trusted",
+        "TlsError" | "TlsOrProtocolError" | "SpokeBeforeTls" => "no secure connection",
+        "ConnectionLost" | "Abort" => "connection lost",
         other => other,
     }
 }

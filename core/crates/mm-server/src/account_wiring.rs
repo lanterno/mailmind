@@ -74,12 +74,12 @@ fn smtp_trouble(e: mm_smtp::Error) -> LoginTrouble {
     LoginTrouble(match e {
         mm_smtp::Error::Auth(_) => mm_accounts::login_hold::REFUSED,
         mm_smtp::Error::Connect(mm_net::Lost(class)) | mm_smtp::Error::Tls(mm_net::Lost(class)) => class,
-        mm_smtp::Error::Greeting(_) => "SMTPConnectError",
-        mm_smtp::Error::Disconnected => "SMTPServerDisconnected",
-        mm_smtp::Error::Failed => "SMTPNotSupportedError",
+        mm_smtp::Error::Greeting(_) => "NotGreeted",
+        mm_smtp::Error::Disconnected => "ConnectionLost",
+        mm_smtp::Error::Failed => "NoWayToLogIn",
         mm_smtp::Error::Unsendable => "Unsendable",
         mm_smtp::Error::Tripped => "Tripped",
-        _ => "SMTPException",
+        _ => "Refused",
     })
 }
 

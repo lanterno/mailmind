@@ -323,14 +323,11 @@ final class AppStatus {
     /// Whether an account's record holds an error that waits for the person: a password turned down (the login hold
     /// keeps the same one from trying again for a while), a certificate to trust, a server not reached, or one that
     /// said no. Settings › Accounts says what to do about each (`StatusWords.syncProblem`). Trouble that may pass
-    /// (nothing recorded, a timeout) and a mailbox read again from the start need nothing.
+    /// (nothing recorded, a timeout) needs nothing.
     private static func waitsForYou(_ after: [API.AccountStanding], _ account: String) -> Bool {
         guard let record = after.first(where: { $0.account == account }), record.lastErrorTs != nil else { return false }
-        return !passesOnItsOwn.contains(record.lastErrorKind ?? "")
+        return record.lastErrorKind != "TIMEOUT"
     }
-
-    /// The sync errors MailMind gets past on its own, as `StatusWords.syncProblem` says of them.
-    private static let passesOnItsOwn: Set<String> = ["TIMEOUT", "UIDVALIDITY"]
 
     /// An account's record of its syncs, as far as telling a new one goes.
     private static func mark(_ records: [API.AccountStanding], _ account: String) -> [String?] {

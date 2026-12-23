@@ -27,7 +27,7 @@ const NO_CREDENTIAL: Fault = Fault::new("NoCredential");
 pub const PLAINTEXT: Fault = Fault::new("PlaintextSecret");
 const KEYCHAIN: Fault = Fault::new("KeychainProblem");
 /// A credential kept where the Directory was given no way to read it: a variable, 1Password, or a sign-in's tokens.
-const NOT_YET: Fault = Fault::new("CredentialStyleNotOnTheRustServerYet");
+const NOT_READ_HERE: Fault = Fault::new("CredentialNotReadHere");
 
 /// What an account logs in with: a password, or a signed-in person's access token (`login_secret`).
 #[derive(Debug)]
@@ -342,7 +342,7 @@ impl Directory {
             }
             Some(Style::Op) => match (&self.op, credential.op_refs()) {
                 (Some(op), Some(refs)) => op.read(refs, account.strip_spaces),
-                _ => Err(NOT_YET),
+                _ => Err(NOT_READ_HERE),
             },
             // Unset or empty is no credential.
             Some(Style::Env) => match &self.variables {
@@ -351,23 +351,23 @@ impl Directory {
                     .and_then(|name| variables.variable(name))
                     .filter(|value| !value.expose().is_empty())
                     .ok_or(NO_CREDENTIAL),
-                None => Err(NOT_YET),
+                None => Err(NOT_READ_HERE),
             },
             Some(Style::ProtonBridge) => self.bridge.password(&*self.keychain, self.op.as_deref()),
             // A sign-in has no password: its login is a token (`login_secret`).
-            Some(Style::Session) => Err(NOT_YET),
+            Some(Style::Session) => Err(NOT_READ_HERE),
             _ if account.password_in_file => Err(PLAINTEXT),
             _ => Err(NO_CREDENTIAL),
         }
     }
 
     /// What an account logs in with: the signed-in person's access token for a session credential, read from
-    /// `reading_tokens`' tokens (`NOT_YET` where none were given), and its password (`password`) for any other.
+    /// `reading_tokens`' tokens (`NOT_READ_HERE` where none were given), and its password (`password`) for any other.
     pub fn login_secret(&self, account: &Account) -> Result<LoginSecret, Fault> {
         match CredentialRef::parse(Some(&account.credential)).style {
             Some(Style::Session) => match &self.tokens {
                 Some(tokens) => tokens.access_token(&account.email).map(LoginSecret::Bearer),
-                None => Err(NOT_YET),
+                None => Err(NOT_READ_HERE),
             },
             _ => self.password(account).map(LoginSecret::Password),
         }

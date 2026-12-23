@@ -511,13 +511,7 @@ enum Tested: Equatable, Sendable {
 
     private static let inFull: Set<String> = [
         "AUTHENTICATIONFAILED", "no password", "connection refused", "host not found", "timeout", "certificate changed",
-        "SSLCertVerificationError", "SSLError", "port must be 1–65535",
-    ]
-
-    /// The classes of a connection lost part way.
-    private static let lost: Set<String> = [
-        "abort", "ConnectionResetError", "ConnectionAbortedError", "BrokenPipeError", "SMTPServerDisconnected",
-        "SSLEOFError",
+        "certificate not trusted", "no secure connection", "port must be 1–65535",
     ]
 
     /// A test's trouble of class `detail` (`connections::quiet`'s, the outgoing server's after "SMTP ") in plain
@@ -548,14 +542,13 @@ enum Tested: Equatable, Sendable {
         case ("timeout", true): String(localized: "The outgoing server didn’t answer in time.")
         case ("certificate changed", false): String(localized: "The server showed a different certificate.")
         case ("certificate changed", true): String(localized: "The outgoing server showed a different certificate.")
-        case ("SSLCertVerificationError", false): String(localized: "The server’s certificate isn’t trusted.")
-        case ("SSLCertVerificationError", true): String(localized: "The outgoing server’s certificate isn’t trusted.")
-        case ("SSLError", false): String(localized: "A secure connection couldn’t be made.")
-        case ("SSLError", true): String(localized: "A secure connection to the outgoing server couldn’t be made.")
-        // The Python server names a connection that went by its error's name.
-        case (let lost, false) where Self.lost.contains(lost): String(localized: "The connection to the server was lost.")
-        case (let lost, true) where Self.lost.contains(lost):
-            String(localized: "The connection to the outgoing server was lost.")
+        case ("certificate not trusted", false): String(localized: "The server’s certificate isn’t trusted.")
+        case ("certificate not trusted", true): String(localized: "The outgoing server’s certificate isn’t trusted.")
+        case ("no secure connection", false): String(localized: "A secure connection couldn’t be made.")
+        case ("no secure connection", true):
+            String(localized: "A secure connection to the outgoing server couldn’t be made.")
+        case ("connection lost", false): String(localized: "The connection to the server was lost.")
+        case ("connection lost", true): String(localized: "The connection to the outgoing server was lost.")
         case ("NoSmtpServer", _): String(localized: "The account names no outgoing server.")
         default: nil
         }

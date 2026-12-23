@@ -130,22 +130,22 @@ pub fn said_of(error: &str, whose: Whose<'_>, outgoing: bool) -> Said {
         "connection refused" | "timeout" | "host not found" => {
             said("The server didn't answer. Check the server's name and port, and that this Mac is online.", None)
         }
-        "SSLCertVerificationError" if outgoing => said(
+        "certificate not trusted" if outgoing => said(
             "Reading mail works, but the outgoing server's certificate isn't trusted, so MailMind didn't send your \
              password. Check its name.",
             None,
         ),
-        "SSLCertVerificationError" => said(
+        "certificate not trusted" => said(
             "The server's certificate isn't trusted, so MailMind didn't send your password. Check the server's name: \
              use the one your provider gives.",
             None,
         ),
-        "SSLError" if outgoing => said(
+        "no secure connection" if outgoing => said(
             "Reading mail works, but a secure connection to the outgoing server couldn't be made. Check its port and \
              whether it wants TLS or STARTTLS.",
             None,
         ),
-        "SSLError" => said(
+        "no secure connection" => said(
             "A secure connection couldn't be made. Check the port, and whether the server wants TLS or STARTTLS.",
             None,
         ),

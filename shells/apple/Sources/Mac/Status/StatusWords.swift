@@ -31,9 +31,8 @@ enum StatusWords {
         return short(account)
     }
 
-    /// How each account stands: the digest's word where it has one, else what its syncs came to
-    /// (`/api/account-health`). The Rust server's digest says nothing of syncing yet, so the record of each account's
-    /// syncs is what tells a failing one.
+    /// How each account stands: the digest's word where it has one, else what its syncs last came to
+    /// (`/api/account-health`), which is all there is of one that hasn't synced since MailMind started.
     static func standing(of account: String, digest: API.Digest?, health: [API.AccountStanding]) -> Standing {
         switch digest?.status[account]?.health {
         case "error": return .cantConnect
@@ -355,10 +354,6 @@ enum StatusWords {
                 : String(localized: """
                     MailMind couldn’t reach the server. Check your internet connection, then choose Retry.
                     """)
-        case "UIDVALIDITY":
-            String(localized: """
-                The server renumbered this mailbox, so MailMind reads it again from the start. Nothing needs doing.
-                """)
         case "TLS_PIN":
             String(localized: """
                 The server showed a different certificate, so MailMind sent no password. Trust it only if you know \
