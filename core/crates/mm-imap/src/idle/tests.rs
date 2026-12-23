@@ -6,12 +6,13 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mm_mailbox::ports::MailSession;
 use mm_mailbox::session::MailServer;
+use mm_net::Lines;
 
 use super::*;
 use crate::session::Connection;
@@ -51,9 +52,8 @@ fn session(script: impl FnOnce(Peer) + Send + 'static) -> (Session, JoinHandle<(
         let writer = tcp.try_clone().unwrap();
         script(Peer { reader: BufReader::new(tcp), writer });
     });
-    let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    tcp.set_read_timeout(Some(LIMIT)).unwrap();
-    (Session { connection: Connection::new(Stream::Plain(tcp)), exists: 0 }, server)
+    let (tcp, line) = Arc::new(Lines::default()).connect("127.0.0.1", port, LIMIT).unwrap();
+    (Session::on(Connection::new(Stream::Plain(tcp), line)), server)
 }
 
 #[test]

@@ -130,6 +130,16 @@ fn with_no_root_to_trust_nothing_can_be_verified() {
     );
 }
 
+/// The server takes the connection and says nothing: it isn't TLS that failed.
+#[test]
+fn a_handshake_a_server_never_answers_is_a_timeout() {
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let tcp = mm_net::connect("127.0.0.1", port, Duration::from_millis(50)).unwrap();
+    let name = mm_net::server_name("127.0.0.1").unwrap();
+    assert_eq!(mm_net::handshake(tls::config(true).unwrap(), name, tcp).unwrap_err(), Lost("Timeout"));
+}
+
 #[test]
 fn a_loopback_server_is_reached_whoever_signed_it_and_its_certificate_handed_back_for_its_pin() {
     let nobody = root();

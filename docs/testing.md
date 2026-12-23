@@ -37,7 +37,7 @@ cargo test -p mm-server --test pdf_pages           # the child that draws a PDF:
 cargo test -p mm-server --lib confined             # the child confined, on Linux or a Mac: it still draws, and a file, the network, a program or another process is out of its reach
 cargo test -p mm-content --test sanitize_mutations  # the sanitizer's mutation cases, and its output a fixed point over 20,000 seeded inputs
 cargo test -p mm-server --test imap_wire           # every session call against a recorder of the bytes, with hostile names and terms
-cargo test -p mm-server --test stopping            # what a SIGINT and a SIGTERM leave of mailmind-server
+cargo test -p mm-server --test stopping            # what a SIGINT and a SIGTERM leave of mailmind-server, and that neither waits for a silent mail server
 cargo test -p mm-store --test maintenance          # db compact and db rethread
 cargo test -p mm-server --test perimeter           # the perimeter's checks, each on its own
 cargo test -p mm-server --test events              # what a tab's stream sends, and how one that reconnects resumes

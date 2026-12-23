@@ -10,6 +10,7 @@ use std::time::Duration;
 use mm_assistant::ports::{LanguageModel, ModelError, Prompt};
 use mm_claude::{ClaudeApi, Endpoint};
 use mm_kernel::seams::{Outside, Secret, Tripped};
+use mm_net::Lines;
 use serde_json::{Value, json};
 
 const KEY: &str = "sk-ant-test-fake-key";
@@ -211,6 +212,25 @@ fn an_overload_that_stays_gives_up_after_two_retries() {
     let failed = api(&url, Arc::new(Open::default())).complete(&prompt("claude-opus-5-5", true)).expect_err("busy");
     assert_eq!((failed.status, failed.permanent(), heard(&log).len()), (Some(529), false, 3));
     assert_eq!(failed.plain(), "the API answered 529");
+}
+
+/// Told to come back in a minute, it doesn't wait that out: what the API said is what became of the call.
+#[test]
+fn a_stop_ends_the_wait_before_a_call_is_sent_again() {
+    let (url, log) = stand_in(vec![(429, vec![("retry-after", "60")], error("rate_limit_error", "slow down"))]);
+    let lines = Arc::new(Lines::default());
+    let client = api(&url, Arc::new(Open::default())).held_in(lines.clone());
+    std::thread::scope(|scope| {
+        let asked = scope.spawn(|| client.complete(&prompt("claude-opus-5-5", true)));
+        while log.lock().expect("the log").is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let cut = std::time::Instant::now();
+        lines.cut();
+        assert_eq!(asked.join().expect("no panic").expect_err("told to wait").status, Some(429));
+        assert!(cut.elapsed() < Duration::from_secs(20), "{:?}", cut.elapsed());
+    });
 }
 
 #[test]

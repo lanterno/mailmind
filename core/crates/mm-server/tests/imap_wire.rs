@@ -103,7 +103,7 @@ impl Recorder {
 
     fn connect(&self) -> Server {
         let at = Endpoint { host: "127.0.0.1", port: self.port, starttls: false, loopback: true };
-        Server::connect(&Loopback, at, Duration::from_secs(10)).unwrap()
+        Server::connect(&Loopback, at, Duration::from_secs(10), &Arc::default()).unwrap()
     }
 
     /// A session logged in on a connection of its own, and which connection that is.
@@ -302,7 +302,7 @@ const CALLS: &[(&str, Call)] = &[
     ("delete", |s, v| s.delete_folder(v)),
     ("search by message id", |s, v| s.search(Search::MessageId(v)).map(drop)),
     ("search by message id, undeleted", |s, v| s.search(Search::UndeletedMessageId(v)).map(drop)),
-    ("search by sender", |s, v| s.search(Search::From(v)).map(drop)),
+    ("search by sender", |s, v| s.search(Search::UndeletedFrom(v)).map(drop)),
     ("add the flag", |s, v| s.store_flags(&[7], true, &[v])),
     ("remove the flag", |s, v| s.store_flags(&[7], false, &[v])),
     ("add the label", |s, v| s.store_labels(&[7], true, &[v])),

@@ -765,6 +765,45 @@ fn silent(hold: Duration) -> String {
     url
 }
 
+/// A person has the list of models open as the app stops: no one is there to read it.
+#[test]
+fn a_stop_ends_the_asking_for_a_services_models() {
+    let chosen = json!({"ai_enabled": true, "ai_provider": "local", "ai_model": "llama3.2:3b",
+                        "ai_base_url": silent(Duration::from_secs(300))});
+    let r = running(&json!({"preferences": chosen}), &[]);
+    let app = r.app.clone();
+    let asked =
+        std::thread::spawn(move || app.assistant.catalog.models(mm_kernel::ai_provider::AiProvider::Local).is_ok());
+    while r.outside.0.lock().unwrap().is_empty() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let began = std::time::Instant::now();
+    r.app.stop(None, Duration::ZERO);
+    asked.join().unwrap();
+    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+}
+
+/// New mail to summarize, two at a time, by a model that says nothing for minutes.
+#[test]
+fn a_stop_waits_for_no_summary_and_asks_for_no_more() {
+    let chosen = json!({"ai_enabled": true, "ai_provider": "local", "ai_model": "llama3.2:3b",
+                        "ai_base_url": silent(Duration::from_secs(300))});
+    let r = running(&json!({"preferences": chosen}), &[]);
+    for n in 1..=5 {
+        one_in_inbox(&r, n, false);
+    }
+    let app = r.app.clone();
+    let round = std::thread::spawn(move || app.background.assess_round());
+    while r.outside.0.lock().unwrap().len() < 2 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let began = std::time::Instant::now();
+    r.app.stop(None, Duration::ZERO);
+    assert_eq!(round.join().unwrap(), Ok(None));
+    assert!(began.elapsed() < Duration::from_secs(30), "{:?}", began.elapsed());
+    assert_eq!(r.get("/api/debug/ai?days=1").json()["days"][0]["calls"], 2);
+}
+
 #[test]
 fn the_model_servers_on_this_mac_that_answer_a_list_are_found_in_order_with_ai_mode_off() {
     let models = json!({"object": "list", "data": [{"id": "qwen3:8b"}, {"id": "nomic-embed-text:latest"},

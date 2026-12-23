@@ -6,6 +6,7 @@
 
 mod stand_in;
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use mm_imap::{Endpoint, Server, Session};
@@ -17,7 +18,7 @@ const HEAD: u32 = 65_536;
 
 fn session(imap: &Imap) -> Session {
     let at = Endpoint { host: "127.0.0.1", port: imap.port, starttls: false, loopback: true };
-    let server = Server::connect(&Loopback, at, Duration::from_secs(10)).unwrap();
+    let server = Server::connect(&Loopback, at, Duration::from_secs(10), &Arc::default()).unwrap();
     server.login(ADA, &Secret::new(PASSWORD.to_owned())).unwrap()
 }
 

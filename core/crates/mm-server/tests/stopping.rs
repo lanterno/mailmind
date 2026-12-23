@@ -4,14 +4,14 @@
 //! passes SQLite's integrity check and the program's own `db check-upgrade`, whatever write-ahead log the end left
 //! beside it; and it wrote only in its data directory. With an account on a server on loopback, whose password a
 //! variable holds, it stops as a quit does: it stops serving, logs out the connection it kept for the account's jobs,
-//! and exits 0.
+//! and exits 0; and where that server says nothing it doesn't wait for it.
 
 #![cfg(unix)]
 #![allow(clippy::unwrap_used)]
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
@@ -204,6 +204,15 @@ fn a_sigterm_ends_it_and_leaves_its_data_whole() {
 /// The variable that holds Ada's password, as an account's `{"env": ...}` credential names it.
 const PASSWORD_VARIABLE: &str = "MAILMIND_TEST_ADA_PASSWORD";
 
+/// Writes the config of Ada's account, on the server at `port` of loopback.
+fn ada_on(port: u16) -> impl FnOnce(&Path) {
+    let config = serde_json::json!({"accounts": [{
+        "email": ADA, "type": "imap", "host": "127.0.0.1", "port": port, "starttls": false,
+        "credential": {"env": PASSWORD_VARIABLE},
+    }]});
+    move |home| std::fs::write(home.join("mailmind.config.json"), config.to_string()).unwrap()
+}
+
 /// The database the program made in `home`.
 fn its_database(home: &Path) -> mm_store::Database {
     mm_store::Database::new(home.join("mailmind.db"), mm_store::DbKey::from_bytes(KEY_BYTES), Arc::new(Open))
@@ -229,12 +238,7 @@ fn a_signal_stops_it_serving_and_it_exits_as_a_quit_does() {
         // on the connection kept for her.
         let imap = Imap::start();
         imap.add(ADA, "INBOX", [(1, with_pdf(1, "The plans, attached.", 100))]);
-        let config = serde_json::json!({"accounts": [{
-            "email": ADA, "type": "imap", "host": "127.0.0.1", "port": imap.port, "starttls": false,
-            "credential": {"env": PASSWORD_VARIABLE},
-        }]});
-        let write_config = |home: &Path| std::fs::write(home.join("mailmind.config.json"), config.to_string()).unwrap();
-        let mut running = serving_with(write_config, &[(PASSWORD_VARIABLE, PASSWORD)]);
+        let mut running = serving_with(ada_on(imap.port), &[(PASSWORD_VARIABLE, PASSWORD)]);
         let home = running.sandbox.path().join("home");
 
         // Its first sync stores the message; then it is opened, as the page opens one.
@@ -268,10 +272,21 @@ fn a_signal_stops_it_serving_and_it_exits_as_a_quit_does() {
 
         send(&running.child, signal);
         let status = ended(&mut running.child);
-        // `serve` came back: it stopped serving, its workers stopped and `app.kept.close()` logged the kept
-        // connection out.
+        // `serve` came back: it stopped serving, and `App::stop` logged the kept connection out.
         assert_eq!(status.code(), Some(0), "signal {signal}: {status:?}");
         assert!(TcpStream::connect(("127.0.0.1", running.port)).is_err(), "nothing serves there any more");
         assert!(imap.sent_on(ADA, "LOGOUT").iter().any(|(on, _)| *on == kept), "signal {signal}: no LOGOUT on it");
     }
+}
+
+/// Its first sync waits a minute for an answer that never comes, but no longer than a moment once it is told to stop.
+#[test]
+fn a_signal_waits_out_no_server_that_says_nothing() {
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut running = serving_with(ada_on(silent.local_addr().unwrap().port()), &[(PASSWORD_VARIABLE, PASSWORD)]);
+    let (taken, connection) = mpsc::channel();
+    std::thread::spawn(move || taken.send(silent.accept().unwrap()));
+    let _open = connection.recv_timeout(Duration::from_secs(60)).expect("its first sync connects");
+    send(&running.child, SIGTERM);
+    assert_eq!(ended(&mut running.child).code(), Some(0));
 }

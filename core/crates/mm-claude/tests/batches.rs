@@ -11,6 +11,7 @@ use mm_assistant::ports::{LanguageModel, Prompt};
 use mm_claude::batches::{results_path, segment};
 use mm_claude::{ClaudeApi, Endpoint};
 use mm_kernel::seams::{Outside, Secret, Tripped};
+use mm_net::Lines;
 use serde_json::{Value, json};
 
 const KEY: &str = "sk-ant-test-fake-key";
@@ -180,6 +181,18 @@ fn sending_a_batch_is_never_retried() {
     let failed = api(&url).submit_batch(&[("1".into(), prompt("x"))]).expect_err("not sent");
     assert_eq!((failed.status, failed.permanent()), (Some(500), false));
     assert_eq!(heard(&log).len(), 1, "another try could pay for it twice");
+}
+
+/// Let go of on its way, a batch would be paid for and never read.
+#[test]
+fn a_stop_ends_every_call_but_a_batchs_sending() {
+    let (url, log) = stand_in(vec![(200, view("msgbatch_02", false, None))]);
+    let lines = Arc::new(Lines::default());
+    let api = api(&url).with_limits(Duration::from_secs(5), 0).held_in(lines.clone());
+    lines.cut();
+    assert!(api.complete(&prompt("x")).is_err() && api.batch_ended("msgbatch_01").is_err());
+    assert!(heard(&log).is_empty());
+    assert_eq!(api.submit_batch(&[("1".into(), prompt("x"))]).expect("sent"), "msgbatch_02");
 }
 
 #[test]

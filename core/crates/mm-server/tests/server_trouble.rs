@@ -7,6 +7,8 @@
 
 mod stand_in;
 
+use std::time::Duration;
+
 use mm_app::FolderSync;
 use mm_kernel::errors::{Failure, Problem};
 use mm_kernel::seams::Keychain;
@@ -15,7 +17,7 @@ use mm_mailbox::filing::{Accepting, Filed};
 use mm_mailbox::ingest::SyncError;
 use mm_mailbox::session::{NO_SUCH_FOLDER, ServerError};
 use serde_json::{Value, json};
-use stand_in::{ADA, BEA, Imap, World, note, until, world};
+use stand_in::{ADA, BEA, Imap, World, note, until, with_pdf, world};
 
 /// Ada's Inbox of four notes, her Archive, Trash and Plans empty, synced, and her folders read once.
 fn synced() -> World {
@@ -24,6 +26,7 @@ fn synced() -> World {
     for folder in ["Archive", "Trash", "Plans"] {
         imap.add(ADA, folder, []);
     }
+    imap.held().offers = vec!["UIDPLUS"];
     let w = world(imap, &[ADA], &[]);
     w.app.syncing.sync_once();
     w.app.folders.of_account(ADA).unwrap();
@@ -102,6 +105,28 @@ fn changes_made_while_the_server_is_away_go_once_in_order_when_it_is_back() {
     let mark = w.imap.mark();
     later(&w);
     assert!(changes_heard(&w, mark).is_empty(), "{:?}", changes_heard(&w, mark));
+}
+
+/// The app stopped as its server said nothing to a COPY, which it may be at yet: that is a silence as any other, so an
+/// Undo after the next start says it is done only once that has passed.
+#[test]
+fn a_try_that_a_stop_ended_is_left_alone_as_after_a_silence() {
+    let mut w = synced();
+    w.imap.held().silent = Some("UID COPY");
+    let (_, accepting) = w.app.filing.file_rows("archive", &[w.row(ADA, "INBOX", 1)], "g").unwrap();
+    let app = w.app.clone();
+    std::thread::scope(|scope| {
+        scope.spawn(move || app.filing.try_accepted(accepting));
+        until(|| !w.imap.sent(ADA, "UID COPY").is_empty());
+        w.app.stop(None, Duration::ZERO);
+    });
+    w.imap.held().silent = None;
+    w.starts_again();
+    assert!(w.app.undo.undo_group("g").is_err(), "the message may leave yet");
+    assert_eq!(listed(&w), [2, 3, 4]);
+    w.clock.shift(60);
+    assert_eq!(w.app.undo.undo_group("g").unwrap().reversed, 1);
+    assert_eq!(listed(&w), [1, 2, 3, 4]);
 }
 
 #[test]
@@ -189,6 +214,67 @@ fn a_folder_another_client_deleted_is_no_longer_read() {
     assert!(rail.folders.iter().all(|(folder, _)| folder.name != "Plans"), "the rail has heard it is gone");
     assert!(!lane_asks_for_plans(&w), "the lane stopped asking for a folder the server no longer has");
     assert_eq!(plans_total(&w), 0, "and its list holds nothing");
+}
+
+/// Its server numbered the Archive afresh since it was read here, and only the Inbox is synced unasked. What is filed
+/// there now has the UID of an old row, so no list shows it, until the reconcile that finds the folder so has it read.
+#[test]
+fn a_folder_numbered_afresh_is_read_again_though_no_one_opens_it() {
+    let w = synced();
+    let archive = || -> Vec<(u32, String)> {
+        let sql = "SELECT uid, message_id FROM messages WHERE folder='Archive' ORDER BY uid";
+        stand_in::database(w.home.path())
+            .read(|c| c.prepare(sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .unwrap()
+    };
+    w.imap.add(ADA, "Archive", [(1, note(11)), (2, note(12))]);
+    w.opened(ADA, "Archive");
+    until(|| archive() == [(1, id(11)), (2, id(12))]);
+    w.imap.renumber(ADA, "Archive", [note(12)]);
+    assert_eq!(answered(&w, w.app.filing.file_rows("archive", &[w.row(ADA, "INBOX", 1)], "g")), 1);
+    assert_eq!(w.imap.ids_in(ADA, "Archive"), [id(12), id(1)]);
+    assert_eq!(archive(), [(1, id(11)), (2, id(12))], "listed nowhere");
+    w.app.reconciler.auto_reconcile_one(ADA).unwrap();
+    until(|| archive() == [(1, id(12)), (2, id(1))]);
+}
+
+/// Until then an old row's UID is another message's: opened, it is read by its own Message-ID, and the backfill keeps
+/// no body at all.
+#[test]
+fn a_message_of_a_folder_numbered_afresh_opens_as_itself() {
+    let w = synced();
+    w.imap.add(ADA, "Archive", [(1, note(11)), (2, with_pdf(12, "The plans, attached.", 100))]);
+    w.opened(ADA, "Archive");
+    let plans = w.pk(ADA, "Archive", 2);
+    w.imap.renumber(ADA, "Archive", [with_pdf(12, "The plans, attached.", 100), note(11)]);
+    w.app.backfill.round().unwrap();
+    assert!(!w.stored(ADA, "Archive", 1).kept && !w.stored(ADA, "Archive", 2).kept);
+    let opened = w.app.reading.bodies.message_body(plans, false).unwrap();
+    assert!(opened["text"].as_str().unwrap().contains("The plans, attached."), "{opened}");
+}
+
+/// Nor is the way out of another list read there for this one's: a sender whose mail was stored before MailMind kept
+/// that is asked after by the UID of their newest, on its server.
+#[test]
+fn a_sender_in_a_folder_numbered_afresh_is_offered_no_other_lists_way_out() {
+    let letter = |sender: &str| {
+        let head = format!("From: News <news@{sender}>\r\nList-Unsubscribe: <mailto:out@{sender}>\r\n");
+        format!("{head}Message-ID: <letter@{sender}>\r\nSubject: News\r\n\r\nNews.\r\n").into_bytes()
+    };
+    for (afresh, method) in [(false, "mailto"), (true, "none")] {
+        let imap = Imap::start();
+        imap.add(ADA, "INBOX", [(1, note(1))]);
+        imap.add(ADA, "Archive", [(1, letter("loom.example.test"))]);
+        let w = world(imap, &[ADA], &[]);
+        w.app.syncing.sync_once();
+        w.opened(ADA, "Archive");
+        w.write("UPDATE messages SET list_unsub_raw=NULL, list_unsub_method=NULL");
+        if afresh {
+            w.imap.renumber(ADA, "Archive", [letter("shop.example.test")]);
+        }
+        let offered = w.app.cleanups.cleaning.sender(Some("news@loom.example.test")).unwrap();
+        assert_eq!(offered["unsub"]["method"], method, "{offered}");
+    }
 }
 
 /// With no LIST asked meanwhile, the lane finds the folder gone itself: its EXAMINE is refused, and a LIST that works

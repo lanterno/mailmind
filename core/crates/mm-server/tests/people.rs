@@ -12,7 +12,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Outside, Secret, Tripped};
 use mm_server::environment::Environment;
@@ -192,6 +192,31 @@ fn close_stops_the_workers_and_lets_the_app_go() {
     // Opened again on the next ask, as a new App.
     assert!(!Arc::ptr_eq(&people.person(&id).unwrap().app, &app));
     people.close_all();
+}
+
+/// A close waits a few seconds for what its App is at, and closed in turn an install's would outlast what a container
+/// is given to stop. Each App here is at something until every one of them is closing.
+#[test]
+fn an_install_closes_everyone_at_once() {
+    let installed = Installed::new();
+    let people = Arc::new(installed.people());
+    let met = Arc::new(AtomicUsize::new(0));
+    for subject in ["1001", "1002"] {
+        let person = people.person(&people.id(ISSUER, subject)).unwrap();
+        let (people, met) = (people.clone(), met.clone());
+        person.app.work.spawn(move || {
+            let given_up = Instant::now() + Duration::from_secs(2);
+            while !people.opened().is_empty() {
+                if Instant::now() > given_up {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            met.fetch_add(1, Ordering::SeqCst);
+        });
+    }
+    people.close_all();
+    assert_eq!(met.load(Ordering::SeqCst), 2);
 }
 
 #[test]

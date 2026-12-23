@@ -207,6 +207,14 @@ fn background_work_yields_to_a_person_and_speculative_work_waits_for_one() {
 }
 
 #[test]
+fn once_mailmind_stops_no_background_call_starts_and_a_persons_goes() {
+    let w = world(true, None);
+    w.governor.close();
+    assert_eq!(w.calls.call_claude("Triage.", "triage"), Err(CallError::NotSent(NotSent::Deferred("closing"))));
+    assert!(w.calls.call_claude("Asked for.", "thread").is_ok());
+}
+
+#[test]
 fn an_account_with_no_credit_left_stops_every_background_call_and_the_status_names_it() {
     let w = world(true, None);
     let no_credit = ModelError::new("OpenAI API 429: no quota", Some(429)).with_no_credit("OpenAI");

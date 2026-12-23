@@ -123,7 +123,7 @@ impl Scripted {
 
     fn connect(&self) -> Server {
         let at = Endpoint { host: "127.0.0.1", port: self.port, starttls: false, loopback: true };
-        Server::connect(&Loopback, at, Duration::from_secs(10)).unwrap()
+        Server::connect(&Loopback, at, Duration::from_secs(10), &Arc::default()).unwrap()
     }
 
     /// Log in with `token` as `user`, and what the server read on the way.

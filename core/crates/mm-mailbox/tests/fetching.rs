@@ -229,6 +229,7 @@ struct Store {
     bodies: Mutex<HashMap<i64, KeptBody>>,
     parts: Mutex<HashMap<i64, Vec<Attachment>>>,
     texts: Mutex<HashMap<i64, KeptText>>,
+    numbering: Option<u32>,
 }
 
 impl Store {
@@ -247,6 +248,10 @@ impl StoredBodies for Store {
 
     fn message(&self, pk: i64) -> Result<Option<Row>, Fault> {
         Ok(self.rows.lock().unwrap().get(&pk).cloned())
+    }
+
+    fn numbering(&self, _account: &str, _folder: &str) -> Result<Option<u32>, Fault> {
+        Ok(self.numbering)
     }
 
     fn raw(&self, pk: i64) -> Result<Option<Vec<u8>>, Fault> {

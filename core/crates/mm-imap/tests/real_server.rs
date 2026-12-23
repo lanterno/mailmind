@@ -36,7 +36,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use mm_imap::{Endpoint, Error, Server, Session};
@@ -119,7 +119,7 @@ impl Outside for Open {
 /// The server, connected to as the app connects to one on this machine: TLS started, nothing sent that names a user.
 fn reached() -> Server {
     let endpoint = Endpoint { host: &TOLD.host, port: TOLD.port, starttls: TOLD.starttls, loopback: true };
-    Server::connect(&Open, endpoint, LIMIT).unwrap()
+    Server::connect(&Open, endpoint, LIMIT, &Arc::default()).unwrap()
 }
 
 /// A session logged in as `user`, the server's certificate checked against its pin before the password went.
@@ -600,7 +600,7 @@ fn uids_are_searched_in_order_by_each_thing_a_sync_asks() {
     // A message's day is the server's, which keeps time in UTC: 23:30 on the 1st at -0500 arrived on the 2nd.
     assert_eq!(s.search(Search::Since(days_from_civil(2026, 11, 2))), Ok(vec![new, gone]));
     assert_eq!(s.search(Search::Since(days_from_civil(2026, 11, 3))), Ok(vec![gone]));
-    assert_eq!(s.search(Search::From("s2@example.test")), Ok(vec![new]));
+    assert_eq!(s.search(Search::UndeletedFrom("s2@example.test")), Ok(vec![new]));
     // `UID n:*` always names the last message, even from above it (RFC 3501): the caller leaves it out.
     assert_eq!(s.search(Search::Above(gone)), Ok(vec![gone]));
 }

@@ -6,6 +6,7 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use mm_imap::{Endpoint, Error, Server, gmail_labels, imap_quote, label_name, mailbox_arg, parse_list};
@@ -99,15 +100,21 @@ const QUICK: Duration = Duration::from_secs(5);
 
 #[test]
 fn a_host_outside_refuses_is_never_reached() {
-    assert_eq!(Server::connect(&Refusing, at(1, true), QUICK).unwrap_err(), Error::Unreachable("Tripped"));
+    assert_eq!(
+        Server::connect(&Refusing, at(1, true), QUICK, &Arc::default()).unwrap_err(),
+        Error::Unreachable("Tripped")
+    );
     let remote = Endpoint { host: "imap.example.test", port: 993, starttls: false, loopback: false };
-    assert_eq!(Server::connect(&Refusing, remote, QUICK).unwrap_err(), Error::Unreachable("Tripped"));
+    assert_eq!(Server::connect(&Refusing, remote, QUICK, &Arc::default()).unwrap_err(), Error::Unreachable("Tripped"));
 }
 
 #[test]
 fn a_closed_port_is_out_of_reach() {
     let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    assert_eq!(Server::connect(&Open, at(port, true), QUICK).unwrap_err(), Error::Unreachable("ConnectionRefused"));
+    assert_eq!(
+        Server::connect(&Open, at(port, true), QUICK, &Arc::default()).unwrap_err(),
+        Error::Unreachable("ConnectionRefused")
+    );
 }
 
 /// A server that greets with `greeting` and then reads whatever comes, which the test gets back.
@@ -128,14 +135,20 @@ fn greeting(greeting: &'static str) -> (u16, std::thread::JoinHandle<Vec<u8>>) {
 #[test]
 fn a_server_that_offers_no_starttls_is_left_before_anything_is_sent() {
     let (port, serving) = greeting("* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n");
-    assert_eq!(Server::connect(&Open, at(port, true), QUICK).unwrap_err(), Error::Unreachable("Abort"));
+    assert_eq!(
+        Server::connect(&Open, at(port, true), QUICK, &Arc::default()).unwrap_err(),
+        Error::Unreachable("Abort")
+    );
     assert_eq!(serving.join().unwrap(), b"");
 }
 
 #[test]
 fn a_server_that_says_bye_is_left() {
     let (port, serving) = greeting("* BYE too busy\r\n");
-    assert_eq!(Server::connect(&Open, at(port, true), QUICK).unwrap_err(), Error::Unreachable("Abort"));
+    assert_eq!(
+        Server::connect(&Open, at(port, true), QUICK, &Arc::default()).unwrap_err(),
+        Error::Unreachable("Abort")
+    );
     assert_eq!(serving.join().unwrap(), b"");
 }
 

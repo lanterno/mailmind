@@ -286,6 +286,8 @@ impl FolderSyncs for NoSyncs {
     }
 
     fn read_again(&self, _account: &str, _folder: &str, _message_ids: &[String]) {}
+
+    fn catch_up(&self, _account: &str, _folder: &str) {}
 }
 
 #[derive(Debug)]
@@ -304,6 +306,7 @@ fn filing_counting_yields(w: &World) -> (Filing, Arc<Yields>) {
         store: Arc::new(stand_in::database(w.home.path())),
         accounts: Arc::new(Accounts(w.app.directory.clone())),
         server: ServerOps::new(w.app.kept.clone(), false),
+        folders: w.app.folders.clone(),
         gates: gates.clone(),
         clock: w.app.clock.clone(),
         events: Arc::new(Unheard),

@@ -520,6 +520,7 @@ fn writing() -> World {
     imap.add(ADA, "INBOX", [(1, note(1))]);
     imap.add(ADA, "Drafts", []);
     imap.held().marked.insert("Drafts".to_owned(), "\\Drafts");
+    imap.held().offers = vec!["UIDPLUS"];
     let world = stand_in::world(imap, &[ADA, BEA], &ON);
     world.app.syncing.sync_guarded(None);
     admit(&world.app, &[ADA], false);
@@ -754,6 +755,7 @@ fn filing() -> World {
         imap.add(ADA, folder, []);
     }
     imap.held().marked.insert("Papierkorb".to_owned(), "\\Trash");
+    imap.held().offers = vec!["UIDPLUS"];
     imap.add(BEA, "INBOX", [(1, note(7))]);
     let world = stand_in::world(imap, &[ADA, BEA], &ON);
     world.app.syncing.sync_guarded(None);

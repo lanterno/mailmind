@@ -11,6 +11,7 @@ use std::time::Duration;
 use mm_assistant::ports::{LanguageModel, ModelError, Prompt};
 use mm_kernel::ai_provider::AiProvider::{self, Compatible, Gemini, Local, OpenAi};
 use mm_kernel::seams::{Outside, Secret, Tripped};
+use mm_net::Lines;
 use mm_openai::ChatApi;
 use mm_openai::wire::strict;
 use serde_json::{Value, json};
@@ -676,6 +677,37 @@ fn an_attempt_is_held_to_its_time_limit_all_told_however_the_answer_trickles_in(
     let began = std::time::Instant::now();
     assert_eq!(client.complete(&prompt("m", None)).expect_err("timed out"), timed_out);
     assert!(began.elapsed() < Duration::from_millis(2500), "{:?}", began.elapsed());
+}
+
+#[test]
+fn a_stop_ends_its_calls() {
+    let (url, log) = stand_in(vec![(200, vec![], answer("never", "m"))]);
+    let lines = Arc::new(Lines::default());
+    let client = ChatApi::new(Compatible, &url, None, Arc::new(Open::default()))
+        .with_limits(Duration::from_secs(5), 0)
+        .held_in(lines.clone());
+    lines.cut();
+    assert!(client.complete(&prompt("m", None)).is_err());
+    assert!(heard(&log).is_empty());
+}
+
+/// Told to come back in a minute, it doesn't wait that out: what the service said is what became of the call.
+#[test]
+fn a_stop_ends_the_wait_before_a_call_is_sent_again() {
+    let (url, log) = stand_in(vec![(429, vec![("retry-after", "60")], error("slow down"))]);
+    let lines = Arc::new(Lines::default());
+    let client = api(Compatible, &url, None, Arc::new(Open::default())).held_in(lines.clone());
+    std::thread::scope(|scope| {
+        let asked = scope.spawn(|| client.complete(&prompt("m", None)));
+        while log.lock().expect("the log").is_empty() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let cut = std::time::Instant::now();
+        lines.cut();
+        assert_eq!(asked.join().expect("no panic").expect_err("told to wait").status, Some(429));
+        assert!(cut.elapsed() < Duration::from_secs(20), "{:?}", cut.elapsed());
+    });
 }
 
 #[test]

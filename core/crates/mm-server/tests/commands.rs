@@ -37,6 +37,7 @@ fn synced() -> World {
     imap.add(ADA, "INBOX", [(1, note(1)), (2, reply(2)), (3, reply(3)), (4, note(4))]);
     imap.add(ADA, "Clients", [(1, reply(5))]);
     imap.add(ADA, "Archive", []);
+    imap.held().offers = vec!["UIDPLUS"];
     let w = world(imap, &[ADA], &[]);
     w.app.syncing.sync_once();
     w.app.folders.of_account(ADA).unwrap();

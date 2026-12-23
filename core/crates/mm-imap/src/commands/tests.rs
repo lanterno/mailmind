@@ -6,11 +6,13 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use mm_mailbox::command::ServerCopy;
-use mm_mailbox::session::{Landed, MailServer, NO_SUCH_FOLDER, Search, ServerError};
+use mm_mailbox::session::{KEEPS_ITS_MAIL, Landed, MailServer, NO_SUCH_FOLDER, Search, ServerError, move_to};
+use mm_net::Lines;
 
 use crate::session::{Connection, Session};
 use crate::wire::Stream;
@@ -58,9 +60,8 @@ fn session(script: impl FnOnce(Peer) + Send + 'static) -> (Session, JoinHandle<(
         let writer = tcp.try_clone().unwrap();
         script(Peer { reader: BufReader::new(tcp), writer });
     });
-    let tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    tcp.set_read_timeout(Some(LIMIT)).unwrap();
-    (Session { connection: Connection::new(Stream::Plain(tcp)), exists: 0 }, server)
+    let (tcp, line) = Arc::new(Lines::default()).connect("127.0.0.1", port, LIMIT).unwrap();
+    (Session::on(Connection::new(Stream::Plain(tcp), line)), server)
 }
 
 /// A message of `size` bytes or a little more: a line of text and an attachment, base64 lines of 76.
@@ -383,4 +384,31 @@ fn a_message_the_search_finds_or_an_empty_folder_asks_for_nothing_more() {
     s.select("Trash", false).unwrap();
     assert_eq!(s.search(Search::MessageId("<one@example.test>")), Ok(vec![]));
     server.join().unwrap();
+}
+
+/// A folder a person may only read is said to be so as it is selected, one way or the other. No COPY is asked of it.
+#[test]
+fn a_folder_that_lets_no_message_go_is_asked_for_no_copy() {
+    for (flags, done, lets_go) in [
+        (Some("(\\Seen \\Deleted \\*)"), "[READ-WRITE] done", true),
+        (None, "done", true),
+        (Some("()"), "done", false),
+        (Some("(\\Seen \\Flagged)"), "[READ-WRITE] done", false),
+        (None, "[READ-ONLY] done", false),
+    ] {
+        let (mut s, server) = session(move |mut peer| {
+            assert_eq!(peer.heard(), "MM1 SELECT \"Shared\"");
+            if let Some(flags) = flags {
+                peer.say(&format!("* OK [PERMANENTFLAGS {flags}] ok"));
+            }
+            peer.say(&format!("MM1 OK {done}"));
+            let next = peer.heard();
+            assert_eq!(next, if lets_go { "MM2 UID COPY 7 \"Archive\"" } else { "" });
+        });
+        s.select("Shared", false).unwrap();
+        assert_eq!(s.lets_go(), lets_go, "{flags:?} {done}");
+        assert_eq!(move_to(&mut s, &[7], "Archive") == Err(KEEPS_ITS_MAIL), !lets_go);
+        drop(s);
+        server.join().unwrap();
+    }
 }

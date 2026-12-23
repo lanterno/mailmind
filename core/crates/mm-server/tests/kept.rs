@@ -10,10 +10,12 @@
 
 mod stand_in;
 
+use std::time::{Duration, Instant};
+
 use mm_accounts::account::Account;
 use mm_mailbox::gates::{Priority, Wait, on_gate};
 use mm_mailbox::kept::Keeping;
-use mm_mailbox::session::MailServers;
+use mm_mailbox::session::{MailServers, ServerError};
 use mm_server::kept_wiring::keeping_of;
 use serde_json::json;
 use stand_in::{ADA, BEA, Imap, World, note, until, with_pdf, world};
@@ -219,6 +221,24 @@ fn a_quit_logs_each_kept_connection_out() {
     // Nothing is kept after.
     job(&w, ADA, 2);
     assert_eq!(w.imap.sent(ADA, "LOGOUT").len(), 2);
+}
+
+/// A request's work waits on a server that says nothing, a minute for each answer, as the app is done.
+#[test]
+fn a_job_at_a_silent_server_ends_as_the_app_hangs_up() {
+    let w = world(inboxes(), &[ADA], &[]);
+    w.imap.held().silent = Some("LOGIN");
+    let logs_in = || w.app.kept.open(ADA, 60).map(drop);
+    let (began, came) = std::thread::scope(|scope| {
+        let job = scope.spawn(|| on_gate(&*w.app.gates, ADA, Priority::Interactive, Wait::Ever, logs_in).unwrap());
+        until(|| !w.imap.sent(ADA, "LOGIN").is_empty());
+        let began = Instant::now();
+        w.app.stop(None, Duration::ZERO);
+        (began, job.join().unwrap())
+    });
+    // Its server may be at it still, as after a minute of waiting.
+    assert_eq!(came, Err(ServerError::SILENCE));
+    assert!(began.elapsed() < Duration::from_secs(20), "{:?}", began.elapsed());
 }
 
 /// What `account` was asked of folders themselves, with the connection each came on.

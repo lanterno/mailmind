@@ -3,12 +3,12 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
-use mm_net::Lost;
 use mm_net::http::{self, Endpoint};
+use mm_net::{Lines, Lost};
 
 const HEAD: &str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n";
 
@@ -113,6 +113,33 @@ fn an_answer_trickled_in_is_let_go_at_the_deadline() {
         let (answered, took) = asked(&peer, Duration::from_secs(1));
         assert_eq!(answered, Err(Lost("Timeout")), "{what}");
         assert!(took > Duration::from_millis(900) && took < Duration::from_millis(2500), "{what}: {took:?}");
+    }
+}
+
+/// A stop ends an exchange with a peer that says nothing, and one whose answer says no length: what came of it by then
+/// is no answer either.
+#[test]
+fn an_exchange_that_a_stop_ends_ran_out_of_time() {
+    for (what, head, piece) in [("silent", String::new(), &b""[..]), ("ending", format!("{HEAD}\r\n"), b"x")] {
+        let (say, asked) = mpsc::channel();
+        let answering = trickling(&head, piece);
+        let peer = Peer::new(Arc::new(move |conn: &mut TcpStream, stop: &AtomicBool| {
+            let _ = say.send(());
+            answering(conn, stop);
+        }));
+        let endpoint = Endpoint::parse(&peer.url).expect("a loopback URL");
+        let request = http::request("GET", "/v1/models", &endpoint.host_header(), &[], None);
+        let lines = Arc::new(Lines::default());
+        let (answered, took) = std::thread::scope(|scope| {
+            let asking = scope.spawn(|| endpoint.send_on(&lines, &request, GIVES_UP));
+            asked.recv().expect("the request");
+            std::thread::sleep(Duration::from_millis(300));
+            let cut = Instant::now();
+            lines.cut();
+            (asking.join().expect("an outcome"), cut.elapsed())
+        });
+        assert_eq!(answered, Err(Lost("Timeout")), "{what}");
+        assert!(took < GIVES_UP / 2, "{what}: {took:?}");
     }
 }
 

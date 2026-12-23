@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -77,6 +77,15 @@ pub struct Heard {
     pub command: String,
 }
 
+/// What became of a command whose answer was lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unheard {
+    Done,
+    NotDone,
+    /// The server is away from then on.
+    DoneThenAway,
+}
+
 #[derive(Debug, Default)]
 pub struct State {
     pub passwords: BTreeMap<String, String>,
@@ -102,6 +111,8 @@ pub struct State {
     uid_next: BTreeMap<(String, String), u32>,
     /// The server is away: each connection hears BYE as it opens, and nothing more.
     pub away: bool,
+    /// The server hears a command that starts so, and says nothing to it.
+    pub silent: Option<&'static str>,
     /// A SELECT of a folder it doesn't hold says so in RFC 5530's code, `NO [NONEXISTENT]`, as Dovecot's and Gmail's
     /// do; else a bare NO.
     pub says_nonexistent: bool,
@@ -112,7 +123,12 @@ pub struct State {
     pub lists_refused: bool,
     /// What LIST marks a folder of this name as, `\\Trash` say.
     pub marked: BTreeMap<String, &'static str>,
-    /// What the login answer lists beside IMAP4rev1: UNSELECT, ENABLE and CONDSTORE, say.
+    /// The next RENAME ends its connection unanswered.
+    pub rename_unheard: Option<Unheard>,
+    /// Each (account, folder)'s UIDVALIDITY, 7 where it isn't here.
+    uidvalidity: BTreeMap<(String, String), u32>,
+    /// What the login answer lists beside IMAP4rev1: UNSELECT, ENABLE and CONDSTORE, say. With no UIDPLUS it says
+    /// nothing of where a copy landed, and takes no UID EXPUNGE.
     pub offers: Vec<&'static str>,
 }
 
@@ -266,6 +282,14 @@ impl Imap {
         uid.and_then(|(uid, _)| state.flags.get(&(key.0.clone(), key.1.clone(), *uid)).cloned()).unwrap_or_default()
     }
 
+    /// `folder` holds `messages` now, numbered afresh from 1 up, as Proton Bridge numbers it once set up again.
+    pub fn renumber(&self, email: &str, folder: &str, messages: impl IntoIterator<Item = Vec<u8>>) {
+        let (mut state, key) = (self.held(), (email.to_owned(), folder.to_owned()));
+        state.uid_next.remove(&key);
+        *state.uidvalidity.entry(key.clone()).or_insert(7) += 1;
+        state.folders.insert(key, (1..).zip(messages).collect());
+    }
+
     /// Another client removes message `uid` from `email`'s `folder` for good.
     pub fn expunge(&self, email: &str, folder: &str, uid: u32) {
         let mut state = self.held();
@@ -351,6 +375,9 @@ impl Connection {
             let quoted: Vec<&str> = command.split('"').collect();
             let (user, password) = (quoted.get(1).copied().unwrap_or(""), quoted.get(3).copied().unwrap_or(""));
             self.held().heard.push(Heard { user: user.to_owned(), connection: self.id, command: "LOGIN".to_owned() });
+            if self.held().silent.is_some_and(|start| verb.starts_with(start)) {
+                return Ok(true);
+            }
             if self.held().passwords.get(user).is_some_and(|p| p == password) {
                 self.user = user.to_owned();
                 let offers: String = self.held().offers.iter().map(|o| format!(" {o}")).collect();
@@ -362,6 +389,9 @@ impl Connection {
         }
         let user = self.user.clone();
         self.held().heard.push(Heard { user: user.clone(), connection: self.id, command: command.to_owned() });
+        if self.held().silent.is_some_and(|start| command.starts_with(start)) {
+            return Ok(true);
+        }
         let upper = command.to_uppercase();
         let selected = self.folder.clone();
         let messages = |state: &State| -> BTreeMap<u32, Vec<u8>> {
@@ -393,7 +423,10 @@ impl Connection {
             }
             "SELECT" | "EXAMINE" => {
                 let name = command.split_once(' ').map(|(_, n)| n.trim_matches('"').to_owned()).unwrap_or_default();
-                let held = self.held().folders.get(&(user.clone(), name.clone())).map(BTreeMap::len);
+                let (held, numbered) = {
+                    let (state, key) = (self.held(), (user.clone(), name.clone()));
+                    (state.folders.get(&key).map(BTreeMap::len), state.uidvalidity.get(&key).copied().unwrap_or(7))
+                };
                 let refused = held.is_some() && {
                     let mut state = self.held();
                     let refused = state.selects_refused > 0;
@@ -408,7 +441,8 @@ impl Connection {
                     Some(exists) => {
                         self.folder = Some(name);
                         self.say(
-                            format!("* {exists} EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n{tag} OK done\r\n").as_bytes(),
+                            format!("* {exists} EXISTS\r\n* OK [UIDVALIDITY {numbered}] ok\r\n{tag} OK done\r\n")
+                                .as_bytes(),
                         )?;
                     }
                     None => {
@@ -453,23 +487,33 @@ impl Connection {
             // A folder made, renamed or deleted: each name quoted, as MailMind sends it.
             "CREATE" | "RENAME" | "DELETE" => {
                 let names: Vec<String> = command.split('"').skip(1).step_by(2).map(str::to_owned).collect();
-                {
+                let unheard = if verb == "RENAME" { self.held().rename_unheard.take() } else { None };
+                if unheard != Some(Unheard::NotDone) {
                     let mut state = self.held();
-                    let folders = &mut state.folders;
                     match (verb.as_str(), names.as_slice()) {
                         ("CREATE", [name]) => {
-                            folders.entry((user.clone(), name.clone())).or_default();
+                            state.folders.entry((user.clone(), name.clone())).or_default();
                         }
                         ("RENAME", [from, to]) => {
-                            if let Some(held) = folders.remove(&(user.clone(), from.clone())) {
-                                folders.insert((user.clone(), to.clone()), held);
+                            if let Some(held) = state.folders.remove(&(user.clone(), from.clone())) {
+                                state.folders.insert((user.clone(), to.clone()), held);
                             }
+                            let flags =
+                                std::mem::take(&mut state.flags).into_iter().map(|((whose, folder, uid), held)| {
+                                    let folder = if whose == user && folder == *from { to.clone() } else { folder };
+                                    ((whose, folder, uid), held)
+                                });
+                            state.flags = flags.collect();
                         }
                         ("DELETE", [name]) => {
-                            folders.remove(&(user.clone(), name.clone()));
+                            state.folders.remove(&(user.clone(), name.clone()));
                         }
                         _ => {}
                     }
+                }
+                if unheard.is_some() {
+                    self.held().away = unheard == Some(Unheard::DoneThenAway);
+                    return Ok(false);
                 }
                 self.say(format!("{tag} OK\r\n").as_bytes())?;
             }
@@ -613,8 +657,8 @@ impl Connection {
                             from.push(uid.to_string());
                             to.push(next.to_string());
                         }
-                        if from.is_empty() {
-                            format!("{tag} OK nothing to copy\r\n")
+                        if from.is_empty() || !state.offers.contains(&"UIDPLUS") {
+                            format!("{tag} OK done\r\n")
                         } else {
                             format!("* OK [COPYUID 7 {} {}] done\r\n{tag} OK done\r\n", from.join(","), to.join(","))
                         }
@@ -646,6 +690,9 @@ impl Connection {
                     }
                 }
                 self.say(format!("{tag} OK\r\n").as_bytes())?;
+            }
+            "UID" if upper.starts_with("UID EXPUNGE ") && !self.held().offers.contains(&"UIDPLUS") => {
+                self.say(format!("{tag} BAD unknown command\r\n").as_bytes())?;
             }
             // Only the UIDs named, and only those marked deleted.
             "UID" if upper.starts_with("UID EXPUNGE ") => {
@@ -783,12 +830,24 @@ fn made(
         .collect();
     std::fs::write(home.path().join("mailmind.config.json"), json!({"accounts": accounts}).to_string()).unwrap();
     database(home.path()).ready(&Frozen).unwrap();
+    let clock = Arc::new(Moving::default());
+    let app = assembled(home.path(), mode, more, &clock, &keychain, gate_time);
+    World { app, imap, home, clock, keychain }
+}
+
+fn assembled(
+    home: &Path,
+    mode: Mode,
+    more: &[(&str, &str)],
+    clock: &Arc<Moving>,
+    keychain: &Arc<Keys>,
+    gate_time: Arc<dyn mm_server::gates::GateTime>,
+) -> Arc<App> {
     let hex = "5e".repeat(32);
     let mut pairs = vec![("MAILMIND_DB_KEY", hex.as_str())];
     pairs.extend_from_slice(more);
     let environment = Environment::from_pairs(pairs);
-    let settings = Settings { home: home.path().to_path_buf() };
-    let clock = Arc::new(Moving::default());
+    let settings = Settings { home: home.to_path_buf() };
     let seams = Seams {
         clock: clock.clone(),
         outside: Arc::new(Loopback),
@@ -798,10 +857,8 @@ fn made(
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
         gate_time,
     };
-    let dist: PathBuf = home.path().join("dist");
     let assembly = Assembly { own: Own::loopback(1), mode, limit: None };
-    let app = Arc::new(App::assemble_with(&environment, &settings, dist, &assembly, &seams).unwrap());
-    World { app, imap, home, clock, keychain }
+    Arc::new(App::assemble_with(&environment, &settings, home.join("dist"), &assembly, &seams).unwrap())
 }
 
 pub fn database(home: &Path) -> mm_store::Database {
@@ -818,6 +875,14 @@ pub struct StoredBody {
 }
 
 impl World {
+    /// The app stopped, and opened again over the same data directory: what was running goes back to the queue.
+    pub fn starts_again(&mut self) {
+        self.app.stop(None, Duration::ZERO);
+        let gate_time = Arc::new(mm_server::gates::Monotonic);
+        self.app = assembled(self.home.path(), Mode::Desktop, &[], &self.clock, &self.keychain, gate_time);
+        mm_mailbox::workers::Queue::recover(&*self.app.commands).unwrap();
+    }
+
     /// What is stored of `account`'s message `uid` in `folder`.
     pub fn stored(&self, account: &str, folder: &str, uid: u32) -> StoredBody {
         database(self.home.path())
