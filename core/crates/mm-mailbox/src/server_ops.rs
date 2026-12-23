@@ -300,8 +300,9 @@ fn file(
     {
         undelete(s, copy)?;
     }
-    // Whether the server, which marks what it trashes read, did so just now.
-    let unseen = place.marks_read && !flags.carry("\\Seen", row.was_seen());
+    // Whether the server, which marks what it trashes read, did so just now: one marked read here that it hasn't heard
+    // of yet was read all the same.
+    let unseen = place.marks_read && !row.was_seen() && !flags.carry("\\Seen", false);
     Ok(ServerAnswer { wont: None, dest: place.folder, unseen, unlabelled, went: true, copy })
 }
 
