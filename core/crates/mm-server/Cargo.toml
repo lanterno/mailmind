@@ -1,6 +1,6 @@
 [package]
 name = "mm-server"
-description = "The Rust server: the Python app's HTTP API and its page, on the core's use cases"
+description = "The server: MailMind's HTTP API and its page, on the core's use cases"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

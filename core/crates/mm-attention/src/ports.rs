@@ -192,8 +192,8 @@ pub type SnoozeUndo<'a> = UndoWith<'a, [Message]>;
 /// What a mute puts on the undo stack, in the block that mutes its conversations: the entry made of each.
 pub type MuteUndo<'a> = UndoWith<'a, MuteFound>;
 
-/// The Mailbox's queue, which carries a flag change to its mail server (`Messages.flags_queued`). The change itself
-/// is queued in the block that decided it (`AttentionBook`).
+/// The Mailbox's queue, which carries a flag change to its mail server. The change itself is queued in the block that
+/// decided it (`AttentionBook`).
 pub trait Flags: Send + Sync + fmt::Debug {
     /// Flag changes were queued: the queue's worker starts on them now, and the tray shows them.
     fn flags_queued(&self);

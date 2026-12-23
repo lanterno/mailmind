@@ -21,7 +21,7 @@ internal class Who(val words: String, val initials: String)
 
 /**
  * Whom a row names: who sent it, or for mail from one of a person's own mailboxes (`mine`, each without a tag) the people
- * it went to, as every shell says it. One's own that went to no one else is named by who wrote it.
+ * it went to, each by the whole name. One's own that went to no one else is named by who wrote it.
  */
 internal fun MessageRow.who(mine: Set<String>): Who {
     fun own(address: String) = mailboxWithoutTag(address.trim()) in mine

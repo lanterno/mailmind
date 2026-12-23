@@ -669,7 +669,7 @@ pub struct Compose {
     pub sending: Sending,
     /// The drafts, and `push_round`, the push job's round.
     pub drafting: Arc<Drafting>,
-    /// The outbox: Undo Send, Retry and Send now, and `deliver`, a pass of the worker.
+    /// The outbox: Undo Send, Retry and Send now.
     pub delivery: Arc<Delivery>,
     /// What another context sends through the outbox: an invite's answer, an unsubscribe by mail.
     pub outgoing: Outgoing,

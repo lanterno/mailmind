@@ -1,4 +1,4 @@
-"""The body backfill over HTTP (`syncing.backfill_round`, `work backfill`): old mail's bodies fetched a little at a time,
+"""The body backfill over HTTP (`Backfill::round`, `work backfill`): old mail's bodies fetched a little at a time,
 read without marking anything read, so search finds what they say. Each account takes its turn at a round's dozen, newest
 first. A body the server didn't give waits six hours; a lost connection rests only its account, for a minute; and mail on
 its way out is left alone.

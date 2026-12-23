@@ -518,8 +518,8 @@ impl Assistant {
 }
 
 /// What the Assistant reads of the mail: the store's rows, and a body that hasn't come down, through the Mailbox's
-/// body fetch (`BodyFetch::fetch_body`): on the account's gate at interactive priority, and kept, so the next request
-/// reads it from the store.
+/// body fetch (`BodyFetch::fetch`): on the account's gate at interactive priority, and kept, so the next request reads
+/// it from the store.
 #[derive(Debug)]
 pub(crate) struct AssistantMail {
     database: Arc<Database>,

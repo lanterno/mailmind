@@ -1,5 +1,5 @@
-//! IDLE (RFC 2177), as IDLE's workers wait on an account's INBOX (`MailSession.idle` and `interrupt`): the server
-//! says when the selected folder changes, and DONE leaves IDLE before anything else is sent.
+//! IDLE (RFC 2177), as IDLE's workers wait on an account's INBOX (the Mailbox's `IdleSession`): the server says when the
+//! selected folder changes, and DONE leaves IDLE before anything else is sent.
 //!
 //! A wait lasts as long as it was given, each read limited to what is left of it, and the connection's own time
 //! limit comes back as it leaves. While it idles the system probes a quiet connection (TCP keepalive), so one that a

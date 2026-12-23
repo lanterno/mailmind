@@ -29,7 +29,7 @@ pub trait IdleAccounts: Send + Sync + fmt::Debug {
     fn get(&self, email: &str) -> Result<Option<Reached>, Fault>;
 }
 
-/// A logged-in session that waits on its selected folder (`MailSession.idle` and `interrupt`).
+/// A logged-in session that waits on its selected folder.
 pub trait IdleSession: Send + fmt::Debug {
     /// The server's capabilities, upper-case, as it listed them once logged in.
     fn capabilities(&self) -> Vec<String>;

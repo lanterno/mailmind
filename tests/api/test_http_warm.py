@@ -1,4 +1,4 @@
-"""Warming folders beyond the Inbox over HTTP (`warm.warm_tick`, `work warm`): off unless asked for. An account asking
+"""Warming folders beyond the Inbox over HTTP (`Warming::tick`, `work warm`): off unless asked for. An account asking
 (`"warm_folders": true` in the file, while MAILMIND_WARM_FOLDERS is unset) has its Drafts synced every round, its archive
 every second and its Sent every third; a Gmail account's All Mail holds its Inbox, so it isn't warmed. The variable, when
 set, decides over the file. A sync round warms as it ends, after the Inbox.

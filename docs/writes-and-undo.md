@@ -291,8 +291,8 @@
   first, and an entry leaves it, committed, before any server is asked to reverse it. The stack knows nothing of what an
   entry means: `mm_server::app` hands it a `Reverser` for each kind, the Mailbox's in `mm_mailbox::reversal`
   (`Reversals`). A command pushes one grouped entry with children, at one write however many. The stack has one writer,
-  `mm_mailbox::undo::push`: a snooze's, a mute's, a cleanup's and a sweep's entries go on through it too, in the write
-  block that made their change (`mm_store::blocks::push_undo`).
+  `mm_mailbox::undo::push`: a snooze's and a mute's entries go on through it too, in the write block that made their
+  change, and a cleanup's and a sweep's in one of their own once theirs is made (`mm_store::blocks::push_undo`).
 - The core names each group, `command:` and eight random bytes for a command's, `sweep:` for a sweep's, since the stack
   outlives a window and a restart, and says it back with the answer. An `undo` command names the group a client offers
   (`Undo::undo_group`, wherever it stands on the stack: Tidy's review strip too), or none for the last thing done that

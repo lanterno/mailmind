@@ -49,14 +49,14 @@ mm-stalwart = { path = "crates/mm-stalwart" }
 # opens the database adds that feature for those targets), and LibTomCrypt in the browser, through sqlite-wasm-rs.
 
 # The Rust server (mm-server): axum's router on hyper's HTTP/1.1, which the server's own accept loop drives so that an
-# answer carries no Date or Server header, on tokio. None of axum's extractors: a query and a body are read as the
-# Python app reads them.
+# answer carries no Date or Server header, on tokio. None of axum's extractors: a query and a body are read by the
+# server's own rules (`query`, `body`).
 axum = { version = "=0.8.9", default-features = false }
 # An ID token's and a JWKS's base64url (mm-stalwart). Already in the lock, at the same version.
 base64 = "=0.22.1"
-# The page's scripts and stylesheets, compressed for a browser that takes them, as the Python app does.
+# The page's scripts and stylesheets, compressed for a browser that takes them.
 flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
-# A download as a stream of chunks (axum's Body::from_stream), for the Rust server's exports.
+# A download as a stream of chunks (axum's Body::from_stream), for the server's exports.
 # The event stream's body, a stream of frames as they come (mm-server), as axum takes one.
 futures-core = { version = "=0.3.34", default-features = false }
 # The CSRF token, from the operating system's random source.

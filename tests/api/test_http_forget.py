@@ -1,9 +1,8 @@
-"""The forget round, daily (`bootstrap.background.forget_round`): what is kept of mail that has gone, let go once a month
+"""The forget round, daily (`Forgetting::round`, `work forget`): what is kept of mail that has gone, let go once a month
 has passed. A message key no copy has come back to goes, and what was said of the message with it; a change finished a
 month ago goes from the queue. Until then a copy that comes back finds its key, and a finished change can be undone.
 
-The round also lets go of the Assistant's finished batches, which the Rust server's round leaves to the Assistant; these
-tests look only at the Mailbox's part.
+The round also lets go of the Assistant's finished batches; these tests look only at the Mailbox's part.
 """
 from datetime import timedelta
 

@@ -1,5 +1,5 @@
-//! The Messages API's wire format (`assistant.adapters.wire`): the request body for a `Prompt`, and the `Reply` in a
-//! response; and a batch's, its requests and the lines of its results.
+//! The Messages API's wire format: the request body for a `Prompt`, and the `Reply` in a response; and a batch's, its
+//! requests and the lines of its results.
 
 use mm_assistant::ports::{BatchResult, ModelError, Prompt, Reply, Usage};
 use mm_kernel::parsed::truthy;

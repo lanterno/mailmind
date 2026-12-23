@@ -1,6 +1,5 @@
-//! A person's filters judged of a message as it arrives (`Filters.on_arrival`, `domain.filters.flags_of`): what the
-//! filters it fits ask of it, together, as stars and read marks. No filter moves mail, and none may stop a sync: one
-//! that can't be judged asks nothing.
+//! A person's filters judged of a message as it arrives: what the filters it fits ask of it, together, as stars and
+//! read marks. No filter moves mail, and none may stop a sync: one that can't be judged asks nothing.
 
 use std::sync::Arc;
 
