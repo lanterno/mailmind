@@ -368,7 +368,18 @@ impl Ingest {
         }
         going_on(&flight)?;
         if plan.read_flags {
-            self.refresh_flags(&mut *s.0, &acct, folder, modseq)?;
+            let mark = self.store.folder_state(&acct.email, folder)?.modseq.and_then(|mark| u64::try_from(mark).ok());
+            let flags = sync_plan::plan_flags(modseq, mark);
+            let changed = self.changed_since(&mut *s.0, flags.changed_since)?;
+            if let Some(changed) = &changed {
+                // Before the folder's mark passes them.
+                let back = self.came_back(&mut *s.0, &acct.email, folder, &plan, changed)?;
+                let read = self.read_back(&mut *s.0, &acct, pass, &back, &mut stored, &flight)?;
+                synced.kept += read.kept;
+                synced.junk += read.junk;
+                synced.again += read.kept;
+            }
+            self.refresh_flags(&mut *s.0, &acct, folder, flags, changed)?;
         }
         // A whole read of the folder's flags, or of its newest with the rest read after this mark, leaves the mark.
         let mark = if plan.whole && leaves != Some(Scan::Cut) { modseq.filter(|m| *m != 0) } else { None };
@@ -695,35 +706,96 @@ impl Ingest {
         Ok(Some(came))
     }
 
+    /// The messages of the selected folder that changed since `mark`: None with no mark to go by, or where the server
+    /// won't say.
+    fn changed_since(&self, s: &mut dyn MailServer, mark: Option<u64>) -> Result<Option<Vec<u32>>, SyncError> {
+        let Some(mark) = mark else { return Ok(None) };
+        match s.search(Search::ChangedSince(mark)) {
+            Ok(found) => Ok(Some(found)),
+            Err(e) if e.is_unreachable() => Err(e.into()),
+            Err(e) => {
+                log::warning(TAG, "SEARCH MODSEQ refused: reading the newest instead", &[], Some(e.class()));
+                Ok(None)
+            }
+        }
+    }
+
+    /// Of the messages that `changed` in the selected folder, those that came back to it: where its scans have read it,
+    /// and not here. Gmail gives a message the UID it had in a folder it comes back to, by an Undo whose answer was
+    /// lost or in another client, so no search above the watermark finds it.
+    fn came_back(
+        &self,
+        s: &mut dyn MailServer,
+        email: &str,
+        folder: &str,
+        plan: &sync_plan::FolderPlan,
+        changed: &[u32],
+    ) -> Result<Vec<u32>, SyncError> {
+        let floor = match plan.scan {
+            Scan::Whole => 0,
+            Scan::Down(floor) => floor,
+            Scan::Never | Scan::Cut | Scan::CutByUid => return Ok(Vec::new()),
+        };
+        let mut back: Vec<u32> = changed.iter().copied().filter(|uid| (floor..=plan.above).contains(uid)).collect();
+        let (rows, _) = self.store.flag_rows(email, folder, Some(&back), 0)?;
+        let here: HashSet<u32> = rows.iter().map(|row| row.uid).collect();
+        back.retain(|uid| !here.contains(uid));
+        // One flagged \Deleted is on its way out, as a move by COPY leaves its original.
+        let mut live = HashSet::new();
+        for batch in back.chunks(FLAG_BATCH) {
+            let flags = s.flags(batch).or_else(|e| if e.is_unreachable() { Err(e) } else { Ok(BTreeMap::new()) })?;
+            live.extend(flags.into_iter().filter(|(_, held)| sync_plan::columns_of(held)[4] == 0).map(|(uid, _)| uid));
+        }
+        back.retain(|uid| live.contains(uid));
+        Ok(back)
+    }
+
+    /// Store the messages `back`, which came back to the selected folder: mail that was in it before, so none of it is
+    /// new. What its server won't send is left.
+    fn read_back(
+        &self,
+        s: &mut dyn MailServer,
+        acct: &SyncAccount,
+        pass: Pass<'_>,
+        back: &[u32],
+        stored: &mut Vec<i64>,
+        flight: &Flight<'_>,
+    ) -> Result<Synced, SyncError> {
+        let pass = Pass { arriving: false, older: true, ..pass };
+        let mut read = Synced::default();
+        for uids in back.chunks(sync_plan::CHUNK) {
+            let step = Step { uids: uids.to_vec(), ..Step::default() };
+            match self.store_step(s, acct, pass, &step, stored, flight) {
+                Ok(came) => {
+                    let came = came.unwrap_or_default();
+                    read.kept += came.kept;
+                    read.junk += came.junk;
+                }
+                Err(SyncError::Server(ServerError::Refused(class))) => {
+                    log::warning(TAG, "mail that came back couldn't be read", &[], Some(class));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(read)
+    }
+
     /// Read the flags of the folder's mail again and store what changed, so mail read, starred or answered in
-    /// another client shows so here: what changed since the folder's mark where the server can say, else the newest
-    /// stored and a window of older mail that moves down the folder sync by sync, so a sweep's preview from the
-    /// stored Inbox counts older mail as it is now too. A row with a flag change still queued, or on its way out by a
-    /// queued move, keeps its own, and the folder's mark stays behind it. How many rows changed.
+    /// another client shows so here: of the messages `uids`, which changed since the folder's mark, where the server
+    /// can say, else the newest stored and a window of older mail that moves down the folder sync by sync, so a sweep's
+    /// preview from the stored Inbox counts older mail as it is now too. A row with a flag change still queued, or on
+    /// its way out by a queued move, keeps its own, and the folder's mark stays behind it. How many rows changed.
     fn refresh_flags(
         &self,
         s: &mut dyn MailServer,
         acct: &SyncAccount,
         folder: &str,
-        modseq: Option<u64>,
+        plan: sync_plan::FlagPlan,
+        uids: Option<Vec<u32>>,
     ) -> Result<usize, SyncError> {
         let email = acct.email.as_str();
-        let since = if modseq.is_some() {
-            self.store.folder_state(email, folder)?.modseq.and_then(|m| u64::try_from(m).ok())
-        } else {
-            None
-        };
-        let plan = sync_plan::plan_flags(modseq, since);
         if plan.unchanged {
             return Ok(0);
-        }
-        let mut uids: Option<Vec<u32>> = None;
-        if let Some(changed_since) = plan.changed_since {
-            match s.search(Search::ChangedSince(changed_since)) {
-                Ok(found) => uids = Some(found),
-                Err(e) if e.is_unreachable() => return Err(e.into()),
-                Err(e) => log::warning(TAG, "SEARCH MODSEQ refused: reading the newest instead", &[], Some(e.class())),
-            }
         }
         let (mut rows, mut waiting) = self.store.flag_rows(email, folder, uids.as_deref(), FLAG_REFRESH)?;
         let newest = rows.len();

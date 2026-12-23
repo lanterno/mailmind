@@ -222,6 +222,9 @@
   (`command::idempotency_key`).
 - `Ingest::ingest_message` (undo's one-message re-ingest) never moves the sync watermark, nor says that a folder was
   read (`scan_state`); only a sync that saw every UID may.
+- A sync asks for what is above the folder's watermark, and Gmail gives a message that comes back to a folder the UID it
+  had there: by an Undo whose answer was lost, or in another client. So of what changed since the folder's mark
+  (CONDSTORE) it also reads what isn't stored here (`Ingest::came_back`).
 - A folder its server numbered afresh (another UIDVALIDITY, `session::renumbered`) is read afresh by its next sync. Until
   then a UID stored of it may be another message's: a change finds its message as above, one opened is found by its
   Message-ID (`session::uid_now`), and the body backfill and a list's way out read nothing there.
