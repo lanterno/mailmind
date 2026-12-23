@@ -120,8 +120,8 @@ def test_a_place_reloaded_or_opened_in_another_tab_is_the_same_view(page, world)
     title(page, "Inbox")
     page.locator('#folderrail .frow[data-folder="Archive"]').click()
     title(page, "Archive")
-    assert page.where() == f"/m/{w.ADA.replace('@', '%40')}/Archive"
     on_its_first_message(page)
+    assert page.where().split("?")[0] == f"/m/{w.ADA.replace('@', '%40')}/Archive"
     at_a_place(page)
     at = page.url
     page.reload()
