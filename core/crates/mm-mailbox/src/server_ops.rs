@@ -143,16 +143,21 @@ fn own_since(
     Ok(if came.len() == 1 { came.pop() } else { None })
 }
 
+/// Whether the message at `uid` of the selected folder is in the Inbox too, by its labels (Gmail).
+fn in_inbox(s: &mut dyn MailServer, uid: u32) -> Result<bool, ServerError> {
+    let said = if_said(s.headers(&[uid], &["MESSAGE-ID"], true))?.unwrap_or_default();
+    Ok(said.into_iter().filter_map(|message| message.gmail_labels).flatten().any(|label| label == "\\Inbox"))
+}
+
 /// Where the move `row` sends its message on `account`'s server, as a try finds it.
 fn place_of(s: &mut dyn MailServer, row: &Command, account: &MoveAccount) -> Result<Destination, ServerError> {
-    let (kind, provider) = (row.kind.as_str(), &account.provider);
-    // Trash as the server lists it, where this move goes there and no folder is named yet.
-    let trash = if kind == "trash" && row.dest.as_deref().is_none_or(str::is_empty) {
-        find_trash(&mut *s, &account.trash)?
-    } else {
-        account.trash.clone()
-    };
-    destination::resolve(kind, row.dest.as_deref(), provider, Some(&trash), |roles| find_role(s, roles))
+    let (kind, from, provider) = (row.kind.as_str(), row.src_folder.as_str(), &account.provider);
+    // Trash as the server lists it, where this move goes there and no folder is named yet, or may come from there.
+    let goes_there = kind == "trash" && row.dest.as_deref().is_none_or(str::is_empty);
+    let comes_from_there = kind == "archive" && provider.archive_is_label_removal && from != "INBOX";
+    let trash =
+        if goes_there || comes_from_there { find_trash(&mut *s, &account.trash)? } else { account.trash.clone() };
+    destination::resolve(kind, from, row.dest.as_deref(), provider, Some(&trash), |roles| find_role(s, roles))
 }
 
 /// The \Deleted a server carried over from an original that had it (Dovecot keeps every flag through COPY and MOVE)
@@ -252,7 +257,7 @@ fn file(
         None => None,
     };
     let place = place_of(s, row, account)?;
-    // Gmail's archive goes nowhere: the message stays in All Mail, where it is found as it is anywhere else.
+    // Gmail's archive goes nowhere: out of the Inbox, the message is in All Mail still, found as it is anywhere else.
     let folder = if place.drop_inbox_label { find_role(s, &["all"])? } else { place.folder.clone() };
     let now_in = |s: &mut dyn MailServer| match &folder {
         Some(folder) => copy_in(s, folder, mid, landing),
@@ -272,11 +277,14 @@ fn file(
             }
         }
         let unseen = place.marks_read && !row.was_seen();
-        return Ok(ServerAnswer { wont: None, dest: place.folder, unseen, copy });
+        return Ok(ServerAnswer { dest: place.folder, unseen, went: row.begun, copy, ..ServerAnswer::default() });
     };
+    // Asked of it under another label, it may be in the Inbox too, which it leaves as well.
+    let labelled = row.src_folder != "INBOX" && (place.drop_inbox_label || place.drops_every_label);
+    let unlabelled = labelled && in_inbox(s, uid)?;
     let copy = if place.drop_inbox_label {
         s.store_labels(&[uid], false, &["\\Inbox"])?;
-        now_in(s)?
+        if labelled { Some(was_in.copy(&row.src_folder, uid)) } else { now_in(s)? }
     } else if folder.as_ref() == Some(&row.src_folder) {
         // An Undo took it, as this was asked, where it was to go.
         Some(was_in.copy(&row.src_folder, uid))
@@ -294,7 +302,7 @@ fn file(
     }
     // Whether the server, which marks what it trashes read, did so just now.
     let unseen = place.marks_read && !flags.carry("\\Seen", row.was_seen());
-    Ok(ServerAnswer { wont: None, dest: place.folder, unseen, copy })
+    Ok(ServerAnswer { wont: None, dest: place.folder, unseen, unlabelled, went: true, copy })
 }
 
 /// The copy a move left in `folder`, selected here: where the server said it landed, while it is there still and not on
@@ -311,6 +319,28 @@ fn landed_in(s: &mut dyn MailServer, row: &Command, folder: &str) -> Result<Opti
 fn newest_in(s: &mut dyn MailServer, folder: &str, mid: &str) -> Result<Option<ServerCopy>, ServerError> {
     let there = s.select(folder, false)?;
     Ok(found_live(s, mid)?.map(|uid| there.copy(folder, uid)))
+}
+
+/// The message of the move `row` in `folder`, where that sent it, selected here: as the server said it landed or, where
+/// it said nothing, the newest under its Message-ID.
+fn sent_to(s: &mut dyn MailServer, row: &Command, folder: &str) -> Result<Option<ServerCopy>, ServerError> {
+    match landed_in(s, row, folder)? {
+        Some(copy) => Ok(Some(copy)),
+        None => newest_in(s, folder, row.message_id.trim()),
+    }
+}
+
+/// The message of the move `row` in the folder it was in, selected here, where an earlier way back took it, its answer
+/// lost: one that came there from `landing` on or, as Gmail gives a message the UID it had, at that one.
+fn back_already(s: &mut dyn MailServer, row: &Command, landing: Landing) -> Result<Option<ServerCopy>, ServerError> {
+    let src = row.src_folder.as_str();
+    if let Some(copy) = came_since(s, src, row.message_id.trim(), landing)?.pop() {
+        return Ok(Some(copy));
+    }
+    let there = s.select(src, true)?;
+    let Some(uid) = row.at().uid_now(there.uidvalidity) else { return Ok(None) };
+    let live = held_at(s, uid)?.is_some_and(|flags| !flags.carry("\\Deleted", true));
+    Ok(live.then(|| there.copy(src, uid)))
 }
 
 /// The move `row` taken back from `folder`, where it sent its message: that goes back to the folder it was in, as that
@@ -334,7 +364,7 @@ fn returned(
         Some(landed) => landed,
         None => {
             if let Some(landing) = earlier
-                && let Some(to) = came_since(s, src, mid, landing)?.pop()
+                && let Some(to) = back_already(s, row, landing)?
             {
                 return Ok(Some(Back { to: Some(to), from: row.landed(), had_left: true }));
             }
@@ -368,14 +398,14 @@ fn stays(s: &mut dyn MailServer, row: &Command, account: &MoveAccount, here: Ser
     Ok(Back { to: Some(here), from, had_left: false })
 }
 
-/// Gmail's archive taken back: \Inbox goes back on the message in All Mail, where it stays too.
+/// Gmail's archive taken back: \Inbox goes back on the message in All Mail, where it stays too, unless it was asked of
+/// it under another label and took none off.
 fn relabelled(s: &mut dyn MailServer, row: &Command) -> Result<Option<Back>, ServerError> {
+    if row.src_folder != "INBOX" && !row.outcome.get("unlabelled").is_some_and(truthy) {
+        return Ok(Some(Back { to: None, from: None, had_left: false }));
+    }
     let Some(all) = find_role(s, &["all"])? else { return Ok(None) };
-    let copy = match landed_in(s, row, &all)? {
-        Some(copy) => Some(copy),
-        None => newest_in(s, &all, row.message_id.trim())?,
-    };
-    let Some(copy) = copy else { return Ok(None) };
+    let Some(copy) = sent_to(s, row, &all)? else { return Ok(None) };
     s.store_labels(&[copy.uid], true, &["\\Inbox"])?;
     Ok(Some(Back { to: None, from: None, had_left: true }))
 }
@@ -472,6 +502,12 @@ impl ServerOps {
                 return relabelled(s, row);
             }
             let Some(folder) = place.folder else { return Ok(None) };
+            if folder == src {
+                // It was there already as it was filed, junk in Spam say. A COPY of it there is no second one on Gmail,
+                // and the original's removal would be the end of it.
+                let there = sent_to(s, row, &folder)?;
+                return Ok(there.map(|to| Back { to: Some(to), from: None, had_left: false }));
+            }
             let back = returned(s, row, &folder, &was_in, silent, note)?;
             if silent && back.is_none() {
                 return Err(ServerError::STILL_AT_IT);
@@ -481,9 +517,15 @@ impl ServerOps {
             } else {
                 place.marks_read && !row.was_seen()
             };
-            if let (true, Some(Back { to: Some(to), .. })) = (unseen, &back) {
+            let unlabelled = row.outcome.get("unlabelled").is_some_and(truthy);
+            if let (true, Some(Back { to: Some(to), .. })) = (unseen || unlabelled, &back) {
                 s.select(src, false)?;
-                let_be(s.store_flags(&[to.uid], false, &["\\Seen"]))?;
+                if unseen {
+                    let_be(s.store_flags(&[to.uid], false, &["\\Seen"]))?;
+                }
+                if unlabelled {
+                    s.store_labels(&[to.uid], true, &["\\Inbox"])?;
+                }
             }
             Ok(back)
         })

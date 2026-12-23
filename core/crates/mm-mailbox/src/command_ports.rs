@@ -82,11 +82,17 @@ pub trait Tx {
     /// change than `landed` hides it: false, and nothing changed, when another row holds that place already.
     fn relocate(&self, pk: i64, copy: &ServerCopy, landed: i64) -> Result<bool, Fault>;
     fn set_local_flags(&self, pk: i64, flags: &[(String, bool)]) -> Result<(), Fault>;
+    /// The rows that list the message of `pk` in its account's other folders, each with its folder: those under its
+    /// identity with its date, sender and subject, and none where a folder holds two under that, as which of the two
+    /// is this message isn't known.
+    fn shown_elsewhere(&self, pk: i64) -> Result<Vec<(i64, String)>, Fault>;
     fn mark_pending_removal(&self, pk: i64, command: i64) -> Result<(), Fault>;
     /// The command `command` won't happen: its message is listed again. How many rows came back.
     fn restore_pending(&self, command: i64) -> Result<usize, Fault>;
-    fn pending_removal_pks(&self, command: i64) -> Result<Vec<i64>, Fault>;
-    /// The UIDVALIDITY a folder had at its last sync.
+    /// The rows `command` hides, each with its folder.
+    fn pending_removal(&self, command: i64) -> Result<Vec<(i64, String)>, Fault>;
+    /// The UIDVALIDITY that `folder`'s rows are numbered under: as a sync last read it, or before one had, as the first
+    /// move there left a message.
     fn uidvalidity(&self, account: &str, folder: &str) -> Result<Option<u32>, Fault>;
 
     // ── the command log ──

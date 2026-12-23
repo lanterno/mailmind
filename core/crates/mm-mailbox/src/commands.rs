@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 
 use crate::command::{self, Accepted, At, Command, Message};
 use crate::command_ports::{self, CommandStore, MoveAccounts, NewCommand, Tokens, Tx};
+use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::marks::{self, By};
 use crate::server_ops::ServerOps;
@@ -85,6 +86,7 @@ pub struct MailCommands {
     store: Arc<dyn CommandStore>,
     accounts: Arc<dyn MoveAccounts>,
     server: ServerOps,
+    folders: Arc<Folders>,
     gates: Arc<dyn Gates>,
     clock: Arc<dyn Clock>,
     events: Arc<dyn Events>,
@@ -102,6 +104,7 @@ pub struct CommandParts {
     pub store: Arc<dyn CommandStore>,
     pub accounts: Arc<dyn MoveAccounts>,
     pub server: ServerOps,
+    pub folders: Arc<Folders>,
     pub gates: Arc<dyn Gates>,
     pub clock: Arc<dyn Clock>,
     pub events: Arc<dyn Events>,
@@ -130,9 +133,9 @@ impl MailCommands {
     pub const FOLDER_WAIT: Duration = Duration::from_secs(10);
 
     pub fn new(parts: CommandParts) -> MailCommands {
-        let CommandParts { store, accounts, server, gates, clock, events, tokens, read_only } = parts;
+        let CommandParts { store, accounts, server, folders, gates, clock, events, tokens, read_only } = parts;
         let kicked = Arc::new(Kick::default());
-        MailCommands { store, accounts, server, gates, clock, events, tokens, read_only, kicked }
+        MailCommands { store, accounts, server, folders, gates, clock, events, tokens, read_only, kicked }
     }
 
     pub fn store(&self) -> &dyn CommandStore {
@@ -180,6 +183,7 @@ impl MailCommands {
     ) -> Result<Option<Accepted>, Fault> {
         self.refuse_writes()?;
         let Some(row) = tx.message(pk)?.filter(|row| command::takes_a_move(row, to)) else { return Ok(None) };
+        let row = self.archived_copy(tx, kind, row)?;
         let accepted = match self.queue_move(tx, kind, &row, request, to)? {
             None => Accepted { account: row.account, claimed: None, reversal: None },
             Some(id) => {
@@ -190,9 +194,26 @@ impl MailCommands {
         Ok(Some(accepted))
     }
 
-    /// The command of a move of the message `row`, queued and claimed by nobody, and its message off the lists: None
-    /// for a request seen before. It takes the place of a move of it asked before, one given up on or, where its folder
-    /// was numbered afresh and listed it again, one still to go: that leaves the tray, and nothing to undo.
+    /// The copy that a move of `kind` asked of `row` is of: that one, but for an archive on Gmail, which takes a
+    /// message out of the Inbox and leaves it under its labels. Asked of it under one of those, it is of its copy in
+    /// the Inbox, where one is listed there.
+    fn archived_copy(&self, tx: &dyn Tx, kind: &str, row: Message) -> Result<Message, Fault> {
+        if kind != "archive" || row.folder == "INBOX" || row.mid().is_empty() {
+            return Ok(row);
+        }
+        let Some(pk) = tx.newest_copy_in(&row.account, "INBOX", &row.mid())? else { return Ok(row) };
+        let account = self.accounts.move_account(&row.account)?;
+        // One in Spam or the Trash is under no label: another mail has its Message-ID.
+        let labelled = account.is_some_and(|account| account.provider.archive_is_label_removal)
+            && !self.is_outside(&row.account, &row.folder)?;
+        let copy = if labelled { tx.message(pk)?.filter(|copy| copy.pending_removal.is_none()) } else { None };
+        Ok(copy.unwrap_or(row))
+    }
+
+    /// The command of a move of the message `row`, queued and claimed by nobody, and its message off the lists it
+    /// leaves: None for a request seen before. It takes the place of a move of it asked before, one given up on or,
+    /// where its folder was numbered afresh and listed it again, one still to go: that leaves the tray, and nothing to
+    /// undo.
     fn queue_move(
         &self,
         tx: &dyn Tx,
@@ -219,12 +240,45 @@ impl MailCommands {
         for before in tx.open_changes_of(email, &mid)? {
             if before.id != id && !before.is_mark() && before.at().may_be(row.at(epoch)) {
                 command_ports::take_the_place_of(tx, id, &before)?;
+                // What that one hid here is this one's to hide, and its rows under other labels are listed again.
+                let hid = Hidden::by(tx, &before)?;
+                tx.restore_pending(before.id)?;
+                hid.here.into_iter().try_for_each(|pk| tx.mark_pending_removal(pk, id))?;
                 tx.cancel_unapplied(before.id)?;
                 undo::forget(tx, before.id)?;
             }
         }
-        tx.mark_pending_removal(row.pk, id)?;
+        self.take_off(tx, id, row, kind, to)?;
         Ok(Some(id))
+    }
+
+    /// The message `row` off the lists that the move `id` of `kind` takes it out of.
+    fn take_off(&self, tx: &dyn Tx, id: i64, row: &Message, kind: &str, to: Option<&str>) -> Result<(), Fault> {
+        tx.mark_pending_removal(row.pk, id)?;
+        // One in Spam or the Trash is under no label: another mail has its Message-ID.
+        if self.leaves_every_label(&row.account, kind, to)? && !self.is_outside(&row.account, &row.folder)? {
+            for (pk, folder) in tx.shown_elsewhere(row.pk)? {
+                if !self.is_outside(&row.account, &folder)? {
+                    tx.mark_pending_removal(pk, id)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `folder` is the account's Spam or Trash.
+    fn is_outside(&self, account: &str, folder: &str) -> Result<bool, Fault> {
+        Ok(["junk", "trash"].contains(&self.folders.role_as_listed(account, folder)?))
+    }
+
+    /// Whether a move takes its message out of every other folder too, as Gmail has what is in Spam or the Trash under
+    /// no label.
+    fn leaves_every_label(&self, account: &str, kind: &str, to: Option<&str>) -> Result<bool, Fault> {
+        let outside = match to {
+            Some(folder) => self.is_outside(account, folder)?,
+            None => matches!(kind, "junk" | "trash"),
+        };
+        Ok(outside && self.accounts.move_account(account)?.is_some_and(|it| it.provider.archive_is_label_removal))
     }
 
     /// Accept these moves for the worker, with no try a caller waits for and nothing on the undo stack: each message
@@ -384,7 +438,7 @@ impl MailCommands {
             }
             tx.requeue(id)?;
             if let Some(message) = Self::row_in_folder(tx, &row)? {
-                tx.mark_pending_removal(message.pk, id)?;
+                self.take_off(tx, id, &message, &row.kind, row.dest.as_deref())?;
             }
             Ok(true)
         })
@@ -393,6 +447,23 @@ impl MailCommands {
     /// Wake the worker now rather than at its next poll: something was queued for it.
     pub fn kick(&self) {
         self.kicked.kick();
+    }
+}
+
+/// The rows a move hides.
+struct Hidden {
+    /// In the folder it was asked in.
+    here: Vec<i64>,
+    /// Under other labels, which its message leaves too (Gmail's Spam and Trash).
+    elsewhere: Vec<i64>,
+}
+
+impl Hidden {
+    fn by(tx: &dyn Tx, row: &Command) -> Result<Hidden, Fault> {
+        let (here, elsewhere): (Vec<_>, Vec<_>) =
+            tx.pending_removal(row.id)?.into_iter().partition(|(_, folder)| *folder == row.src_folder);
+        let pks = |rows: Vec<(i64, String)>| rows.into_iter().map(|(pk, _)| pk).collect();
+        Ok(Hidden { here: pks(here), elsewhere: pks(elsewhere) })
     }
 }
 

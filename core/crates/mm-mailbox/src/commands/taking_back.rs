@@ -2,7 +2,7 @@
 
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 
-use super::{MailCommands, TryFailed};
+use super::{Hidden, MailCommands, TryFailed};
 use crate::command::{Command, ServerAnswer};
 use crate::command_ports::{self, MoveAccount, Tx};
 use crate::server_ops::Back;
@@ -128,7 +128,13 @@ impl MailCommands {
     /// The message of the move `row` is where it was, and so are its rows here and what is still to come of it: whether
     /// a row of it stands there, and the undo group that has nothing left without it (`undo::forget`).
     fn came_back(&self, tx: &dyn Tx, row: &Command, back: &Back) -> Result<(bool, Option<String>), Fault> {
-        let mut rows = tx.pending_removal_pks(row.id)?;
+        let Hidden { here: mut rows, elsewhere } = Hidden::by(tx, row)?;
+        if back.had_left {
+            rows.extend(elsewhere);
+        } else {
+            // It is under its other labels as it was.
+            tx.restore_pending(row.id)?;
+        }
         if let Some(from) = &back.from {
             rows.extend(Self::row_at(tx, row, from.at())?);
         }

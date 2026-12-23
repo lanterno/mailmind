@@ -212,6 +212,19 @@ impl Tx for Block<'_> {
         Ok(())
     }
 
+    fn shown_elsewhere(&self, pk: i64) -> Result<Vec<(i64, String)>, Fault> {
+        self.0
+            .prepare_cached(
+                "SELECT o.pk, o.folder FROM messages m JOIN messages o ON o.message_key=m.message_key \
+                 WHERE m.pk=? AND o.folder<>m.folder AND o.pending_removal IS NULL \
+                 AND o.ts IS m.ts AND o.from_addr IS m.from_addr AND o.subject IS m.subject \
+                 AND NOT EXISTS (SELECT 1 FROM messages t WHERE t.message_key=m.message_key \
+                 GROUP BY t.folder HAVING COUNT(*)>1)",
+            )
+            .and_then(|mut s| s.query_map([pk], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(storage)
+    }
+
     fn mark_pending_removal(&self, pk: i64, command: i64) -> Result<(), Fault> {
         self.run("UPDATE messages SET pending_removal=? WHERE pk=?", [command, pk]).map(|_| ())
     }
@@ -220,8 +233,11 @@ impl Tx for Block<'_> {
         self.run("UPDATE messages SET pending_removal=NULL WHERE pending_removal=?", [command])
     }
 
-    fn pending_removal_pks(&self, command: i64) -> Result<Vec<i64>, Fault> {
-        self.pks("SELECT pk FROM messages WHERE pending_removal=?", [command])
+    fn pending_removal(&self, command: i64) -> Result<Vec<(i64, String)>, Fault> {
+        self.0
+            .prepare_cached("SELECT pk, folder FROM messages WHERE pending_removal=? ORDER BY pk")
+            .and_then(|mut s| s.query_map([command], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(storage)
     }
 
     fn uidvalidity(&self, account: &str, folder: &str) -> Result<Option<u32>, Fault> {

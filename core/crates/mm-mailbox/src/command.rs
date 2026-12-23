@@ -258,6 +258,10 @@ pub struct ServerAnswer {
     pub dest: Option<String>,
     /// The server marked it read on the way to Trash: a reversal takes that off.
     pub unseen: bool,
+    /// Asked of it under another label, Gmail took it out of the Inbox too: a reversal puts it back there.
+    pub unlabelled: bool,
+    /// The change took the message there, in this try or in an earlier one: it hadn't left by another's doing.
+    pub went: bool,
     /// Where the message is on the server now: asked as it landed, so its row follows it and it stays searchable before
     /// that folder's next sync, and an Undo finds it. None where the server didn't say.
     pub copy: Option<ServerCopy>,

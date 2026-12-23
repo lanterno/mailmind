@@ -7,7 +7,7 @@ use mm_kernel::errors::{Fault, caught};
 use mm_kernel::log::{self, Field};
 use serde_json::json;
 
-use super::{MailCommands, TAG, TryFailed, given_back};
+use super::{Hidden, MailCommands, TAG, TryFailed, given_back};
 use crate::command::{self, Accepted, At, Command, Landing, Outcome, ServerAnswer, ServerCopy};
 use crate::command_ports::{self, Tx};
 use crate::gates::{Priority, Refused, Wait, on_gate_yielding};
@@ -192,8 +192,10 @@ impl MailCommands {
             };
             tx.mark_applied(row.id)?;
             let mut left = json!({});
-            if answer.unseen {
-                left["unseen"] = json!(true);
+            for (name, done) in [("unseen", answer.unseen), ("unlabelled", answer.unlabelled)] {
+                if done {
+                    left[name] = json!(true);
+                }
             }
             if let Some(copy) = &answer.copy {
                 left["copy"] = copy.stored();
@@ -214,16 +216,22 @@ impl MailCommands {
         Ok(if settled { Outcome::Applied } else { Outcome::Cancelled })
     }
 
-    /// The local rows of the move `row`, as its server has the message now: the rows it hid, or where there are none
-    /// its row in the folder it was in, follow it, and what is still to come of it goes with it. Where the server
-    /// doesn't say where it is, they have nothing more to go on.
+    /// The local rows of the move `row`, as its server has the message now: the rows it hid, or where there are none in
+    /// the folder it was in its row there, follow it, and what is still to come of it goes with it. Where the server
+    /// doesn't say where it is, they have nothing more to go on. Those under other labels go only as the move took it
+    /// out of them: they are listed again where it had left by another's doing.
     fn move_rows(&self, tx: &dyn Tx, row: &Command, answer: &ServerAnswer) -> Result<(), Fault> {
-        let mut rows = tx.pending_removal_pks(row.id)?;
+        let Hidden { here: mut rows, elsewhere } = Hidden::by(tx, row)?;
         if rows.is_empty() {
             rows.extend(Self::row_in_folder(tx, row)?.map(|message| message.pk));
         }
         if let Some(copy) = &answer.copy {
             Self::aim(tx, row, row.at(), copy)?;
+        }
+        if answer.went && answer.copy.is_some() {
+            rows.extend(elsewhere);
+        } else {
+            tx.restore_pending(row.id)?;
         }
         self.follow(tx, row, rows, answer.copy.as_ref()).map(drop)
     }

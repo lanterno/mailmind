@@ -538,6 +538,7 @@ impl App {
             store: database.clone(),
             accounts: Arc::new(KnownAccounts(directory.clone())),
             server: ServerOps::new(servers.clone(), read_only),
+            folders: folders.clone(),
             gates: gates.clone(),
             clock: seams.clock.clone(),
             events: mailbox_events.clone(),

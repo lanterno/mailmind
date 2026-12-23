@@ -34,6 +34,17 @@
   a message's row, of a change, and of where the server said a move landed. How a folder's rows are numbered is kept
   from the first message a move leaves there (`Tx::relocate`, `sync_state.uidvalidity`), which may be before any sync
   has read it: whatever is asked of that message later is told apart from another's by it.
+- On Gmail an archive takes `\Inbox` off (`Destination::drop_inbox_label`): the message stays in All Mail and under its
+  labels. So one asked of it under a label is of its copy in the Inbox (`MailCommands::archived_copy`). Where that isn't
+  listed here yet, its try asks the server whether it is there, for an Undo to put it back (`ServerAnswer::unlabelled`).
+  Out of Spam or the Trash, whose mail is not in All Mail, it is a move there. Where the message is in All Mail is
+  found by its Message-ID, the newest under it: with two mails there under one, it may be the other.
+- What goes to Gmail's Spam or Trash is under no label from then on, whichever list it was asked in, so it leaves them
+  all at once (`MailCommands::take_off`), and its Undo puts it back in the Inbox too where it was there. A Message-ID
+  alone doesn't say that two rows are of one message: its date, sender and subject have to match too, no folder may hold
+  two under it (`Tx::shown_elsewhere`), and a mail in Spam or the Trash has no rows elsewhere. Those rows go once the
+  move took the message out of their labels (`ServerAnswer::went`), and are listed again where it had left by another's
+  doing, or another change takes the move's place.
 - The changes of one message need no order, so each goes by itself, and none waits behind another that keeps failing. A
   message has one move on its way at most, as it is off the lists from then on, and one mark of each flag, the last
   asked: a newer mark takes the place of an older one still on its way, with the flags that one replaced
