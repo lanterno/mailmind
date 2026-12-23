@@ -26,7 +26,8 @@
   once none of its own commands is still to be answered, as the refusal may be of one of them (`givenBack` in
   `actions.ts`). Tidy's run and a sender's cleanup wait for their tries (`MailCommands::submit`,
   `Filing::file_rows_now`). A sweep goes through none of this: it moves its mail on a session of its own
-  (`mm_curation::sweeping`).
+  (`mm_curation::sweeping`), as an expiry rule's rounds do, and each leaves what a change waits to take elsewhere
+  (`SweptRows::leaving`), though the server has it in the Inbox still.
 - A change is of one copy, and names it by its UID while its folder keeps its UIDVALIDITY (`params.uid`, `epoch`). A
   Message-ID may be on two mails, or twice in one folder, so it finds a message only where no UID can, as in a folder
   numbered afresh since, and nothing is ever removed by it alone.
@@ -106,7 +107,9 @@
   would refuse an Undo, leave an old draft beside the new and send an interrupted send twice.
 - A sync stores no copy flagged `\Deleted` (its searches ask `UNDELETED`, `FolderPlan::search`): such a copy is on
   its way out, as a mail client hides it. An original a refused EXPUNGE left flagged in the Inbox is not listed beside
-  the copy an Undo brings back.
+  the copy an Undo brings back. A sweep and an expiry rule's rounds look past it too (`Search::Undeleted` and
+  `UndeletedFrom`): a server with neither MOVE nor UIDPLUS keeps every original so, and each would be copied to Trash
+  again at every round.
 - `SmtpTransport::send` (`compose_wiring`) tells apart the two sides of a message's last bytes. `before_dot` sets `outbox.wire_begun`
   just before they go, and with no answer after them the send is `mm_smtp::Error::Unanswered`: the row goes
   to `error` as `outbox_item::UNSURE`, listed `unsure`, and only a person's retry sends it again. A failure that had an

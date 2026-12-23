@@ -2,6 +2,8 @@
 //! Curation's own `unsub_log` and `sender_unsub`, the sweep trail, and the rows a sweep forgets. The rows are the
 //! Mailbox's, and change only through its functions.
 
+use std::collections::HashSet;
+
 use mm_curation::cleanup_ports::{Audited, CleanupMail, StoredWay, SweepTrail, SweptRows, UnsubRow};
 use mm_curation::unsubscribe::{self, Attempt, Logged, UnsubWay};
 use mm_kernel::MessageCopy;
@@ -200,52 +202,23 @@ impl SweepTrail for CurationStore {
 }
 
 impl SweptRows for CurationStore {
-    fn forget_moved(&self, account: &str, moved: &[(String, String)], stragglers: &[String]) -> Result<(), Fault> {
-        let now = self.clock.now().whole_seconds();
-        self.db.write(|c| {
-            for (uid, mid) in moved {
-                if stragglers.contains(uid) {
-                    continue;
-                }
-                let pk: Option<i64> = if mid.is_empty() {
-                    // No Message-ID: by UID, as the server numbers it now.
-                    let Ok(uid) = uid.parse::<i64>() else { continue };
-                    c.query_row(
-                        "SELECT pk FROM messages WHERE account=? AND folder='INBOX' AND uid=?",
-                        params![account, uid],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                } else {
-                    c.query_row(
-                        "SELECT pk FROM messages WHERE account=? AND folder='INBOX' AND message_id=?",
-                        params![account, mid],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                };
-                if let Some(pk) = pk {
-                    delete_message(c, pk, now)?;
-                }
-            }
-            Ok(())
+    fn leaving(&self, account: &str) -> Result<HashSet<String>, Fault> {
+        self.db.read(|c| {
+            c.prepare("SELECT uid FROM messages WHERE account=? AND folder='INBOX' AND pending_removal IS NOT NULL")?
+                .query_map([account], |r| Ok(r.get::<_, i64>(0)?.to_string()))?
+                .collect()
         })
     }
 
-    fn forget_expired(&self, account: &str, moved: &[(String, String)], stragglers: &[String]) -> Result<(), Fault> {
+    fn forget_moved(&self, account: &str, moved: &[(String, String)], stragglers: &[String]) -> Result<(), Fault> {
         let now = self.clock.now().whole_seconds();
         self.db.write(|c| {
-            for (uid, mid) in moved {
-                if mid.is_empty() || stragglers.contains(uid) {
-                    continue;
-                }
-                let pk: Option<i64> = c
-                    .query_row(
-                        "SELECT pk FROM messages WHERE account=? AND folder='INBOX' AND message_id=?",
-                        params![account, mid],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
+            let mut stored = c.prepare(
+                "SELECT pk FROM messages WHERE account=?1 AND folder='INBOX' AND IFNULL(message_id,'')=?3 \
+                 AND (uid=?2 OR ?3<>'') ORDER BY uid=?2 DESC LIMIT 1",
+            )?;
+            for (uid, mid) in moved.iter().filter(|(uid, _)| !stragglers.contains(uid)) {
+                let pk: Option<i64> = stored.query_row([account, uid, mid], |r| r.get(0)).optional()?;
                 if let Some(pk) = pk {
                     delete_message(c, pk, now)?;
                 }

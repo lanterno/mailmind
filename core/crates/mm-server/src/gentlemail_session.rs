@@ -149,7 +149,7 @@ impl MailServer for Session {
                         fields.message_id.trim_matches(['<', '>']) == wanted.trim_matches(['<', '>'])
                     })
                 }
-                Search::From(wanted) => self.header(uid)?.is_some_and(|raw| {
+                Search::UndeletedFrom(wanted) => self.header(uid)?.is_some_and(|raw| {
                     mm_content::mime::fields(&raw).from_addr.to_ascii_lowercase().contains(&wanted.to_ascii_lowercase())
                 }),
             };

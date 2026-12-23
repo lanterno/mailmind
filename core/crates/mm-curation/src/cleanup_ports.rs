@@ -3,7 +3,7 @@
 //! tokens. The store and the program implement them; what they ask of the Mailbox's filing is Curation's
 //! `ports::Filing`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 use mm_kernel::MessageCopy;
@@ -143,9 +143,10 @@ pub struct LiveHeaders {
 pub trait LiveSession {
     /// Select a folder, read-only or to change it.
     fn select(&mut self, folder: &str, readonly: bool) -> Result<(), LiveError>;
-    /// Every UID in the selected folder, in order.
+    /// Every UID in the selected folder, in order, but of what is flagged \Deleted: a move on a server with neither
+    /// MOVE nor UIDPLUS leaves its original so, gone for every client though the folder holds it still.
     fn uids(&mut self) -> Result<Vec<u32>, LiveError>;
-    /// The UIDs in the selected folder whose From holds `text`, as the server matches it: a coarse filter.
+    /// Those of them whose From holds `text`, as the server matches it: a coarse filter.
     fn uids_from(&mut self, text: &str) -> Result<Vec<u32>, LiveError>;
     /// These header fields of each message, with its flags, in UID order. One FETCH brings both, so they agree.
     fn headers(&mut self, uids: &[u32], fields: &[&str]) -> Result<Vec<LiveHeaders>, LiveError>;
@@ -193,11 +194,12 @@ pub trait ScannedInbox: Send + Sync + fmt::Debug {
     fn scanned(&self, account: &str) -> Result<Option<Vec<InboxCopy>>, Fault>;
 }
 
-/// What a sweep and expiry leave of the stored mail they moved, each named by (UID, Message-ID).
+/// The stored INBOX, as a sweep and expiry, which read the server's, go by it and leave it.
 pub trait SweptRows: Send + Sync + fmt::Debug {
-    /// Forget the stored INBOX rows of what moved, by Message-ID where it has one, else by UID; a straggler stays.
+    /// The UIDs of the mail that a change waits to take out of it. A person has sent that elsewhere, so nothing here
+    /// takes it, though its server has it there still.
+    fn leaving(&self, account: &str) -> Result<HashSet<String>, Fault>;
+    /// Forget the rows of what moved, each named by (UID, Message-ID): the one at its UID where that is of its message,
+    /// else another with its Message-ID, as the INBOX may be numbered otherwise here. A straggler stays.
     fn forget_moved(&self, account: &str, moved: &[(String, String)], stragglers: &[String]) -> Result<(), Fault>;
-    /// Forget the stored INBOX rows of what expiry moved, by Message-ID alone (a UID may be another row's now): one
-    /// with none stays for the next reconcile, as a straggler does.
-    fn forget_expired(&self, account: &str, moved: &[(String, String)], stragglers: &[String]) -> Result<(), Fault>;
 }

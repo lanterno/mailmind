@@ -226,7 +226,7 @@ impl MailServer for Session {
             Search::MessageId(id) => return self.with_message_id(id, false),
             Search::UndeletedMessageId(id) => return self.with_message_id(id, true),
             Search::ChangedSince(modseq) => format!("MODSEQ {}", modseq.saturating_add(1)),
-            Search::From(text) => format!("FROM {}", quoted(text)?),
+            Search::UndeletedFrom(text) => format!("UNDELETED FROM {}", quoted(text)?),
         };
         self.searched(&criteria)
     }

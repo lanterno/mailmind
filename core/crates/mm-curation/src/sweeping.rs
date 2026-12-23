@@ -347,7 +347,7 @@ impl Sweeps {
                 return Ok((failed(account, class), false));
             }
         };
-        let read = match fetch_headers(&mut *s) {
+        let mut read = match fetch_headers(&mut *s) {
             Ok(read) => read,
             Err(e) => {
                 log::warning(TAG, "an account failed", &[(Field::Why, e.class())], None);
@@ -355,6 +355,13 @@ impl Sweeps {
                 return Ok((failed(account, e.class()), false));
             }
         };
+        match self.rows.leaving(account) {
+            Ok(leaving) => read.retain(|r| !leaving.contains(&r.uid)),
+            Err(fault) => {
+                s.close(false);
+                return Err(fault);
+            }
+        }
         let read = match stored {
             Some(stored) => since_stored(read, &stored),
             None => read,

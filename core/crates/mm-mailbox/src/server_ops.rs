@@ -506,10 +506,11 @@ impl ServerOps {
     }
 
     /// Undo's way back for many messages of one account at once, a sweep's: on one session, each message found by its
-    /// exact Message-ID in `search_folder` (Trash) moves to `dest_folder` (the INBOX), `BACK_BATCH` at a time and a
-    /// refused batch one at a time, so one the server won't move holds back no other. Whether each is in
-    /// `dest_folder` now: one not found in `search_folder` is when `dest_folder` holds it, as a message a sweep the
-    /// server stopped part way never moved does, and otherwise isn't, never a guess.
+    /// exact Message-ID in `search_folder` (Trash), two under one as two, moves to `dest_folder` (the INBOX),
+    /// `BACK_BATCH` at a time and a refused batch one at a time, so one the server won't move holds back no other.
+    /// Whether each is in `dest_folder` now: one not found in `search_folder` is when `dest_folder` holds one more
+    /// under its Message-ID than came back to it, as a message a sweep the server stopped part way never moved does,
+    /// and otherwise isn't, never a guess.
     pub fn move_back_many(
         &self,
         account: &str,
@@ -519,9 +520,11 @@ impl ServerOps {
     ) -> Result<Vec<bool>, ServerError> {
         self.on_server(account, None, |s| {
             s.select(search_folder, false)?;
-            let mut found = Vec::with_capacity(message_ids.len());
+            let mut found: Vec<Option<u32>> = Vec::with_capacity(message_ids.len());
             for mid in message_ids {
-                found.push(found_by_message_id(s, mid)?);
+                // The newest of those under it that isn't another's here already, nor on its way out.
+                let there = if_said(s.search(Search::UndeletedMessageId(mid)))?.unwrap_or_default();
+                found.push(there.into_iter().filter(|uid| !found.contains(&Some(*uid))).max());
             }
             let mut back = vec![false; message_ids.len()];
             let at: Vec<(usize, u32)> = found.iter().enumerate().filter_map(|(k, uid)| Some((k, (*uid)?))).collect();
@@ -545,7 +548,10 @@ impl ServerOps {
             if !missing.is_empty() {
                 s.select(dest_folder, true)?;
                 for k in missing {
-                    back[k] = found_by_message_id(s, &message_ids[k])?.is_some();
+                    let there =
+                        if_said(s.search(Search::UndeletedMessageId(&message_ids[k])))?.unwrap_or_default().len();
+                    let back_already = message_ids.iter().zip(&back).filter(|(mid, b)| **b && **mid == message_ids[k]);
+                    back[k] = there > back_already.count();
                 }
             }
             Ok(back)

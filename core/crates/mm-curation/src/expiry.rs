@@ -200,10 +200,17 @@ impl Expiry {
                 return Ok(answer(email, 0, 0, &[], Some(class)));
             }
         };
-        let targets = match expired(&mut *s, &expire, None, self.clock.now().seconds(), &*self.zone) {
+        let mut targets = match expired(&mut *s, &expire, None, self.clock.now().seconds(), &*self.zone) {
             Ok(targets) => targets,
             Err(e) => return Ok(failed(&mut *s, email, 0, e)),
         };
+        match self.rows.leaving(email) {
+            Ok(leaving) => targets.retain(|t| !leaving.contains(&t.aged.uid)),
+            Err(fault) => {
+                s.close(false);
+                return Err(fault);
+            }
+        }
         let planned = targets.len();
         if dry || targets.is_empty() {
             s.close(false);
@@ -224,7 +231,7 @@ impl Expiry {
         s.close(false);
         // Expired mail isn't a ghost for the next reconcile to find.
         let gone: Vec<(String, String)> = targets.into_iter().map(|t| (t.aged.uid, t.aged.mid)).collect();
-        self.rows.forget_expired(email, &gone, &stragglers)?;
+        self.rows.forget_moved(email, &gone, &stragglers)?;
         Ok(answer(email, planned, moved, &stragglers, None))
     }
 
@@ -280,7 +287,10 @@ impl Expiry {
         let mut s = self.boxes.open(account)?;
         let taken = expired(&mut *s, expire, Some(token), self.clock.now().seconds(), &*self.zone);
         s.close(matches!(taken, Err(LiveError::Lost(_))));
-        taken.map_err(LiveError::class)
+        let mut taken = taken.map_err(LiveError::class)?;
+        let leaving = self.rows.leaving(account).map_err(|fault| fault.class)?;
+        taken.retain(|t| !leaving.contains(&t.aged.uid));
+        Ok(taken)
     }
 
     /// `GET /api/rules/expiry`: what the next round would take under a shelf life of `hours` on `token`, were it set,

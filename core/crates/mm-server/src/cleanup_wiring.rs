@@ -213,11 +213,11 @@ impl LiveSession for ServerSession {
     }
 
     fn uids(&mut self) -> Result<Vec<u32>, LiveError> {
-        self.0.search(Search::All).map_err(live)
+        self.0.search(Search::Undeleted).map_err(live)
     }
 
     fn uids_from(&mut self, text: &str) -> Result<Vec<u32>, LiveError> {
-        self.0.search(Search::From(text)).map_err(live)
+        self.0.search(Search::UndeletedFrom(text)).map_err(live)
     }
 
     fn headers(&mut self, uids: &[u32], fields: &[&str]) -> Result<Vec<LiveHeaders>, LiveError> {

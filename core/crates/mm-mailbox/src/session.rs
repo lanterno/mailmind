@@ -155,9 +155,9 @@ pub enum Search<'a> {
     UndeletedMessageId(&'a str),
     /// What changed past this mod-sequence (CONDSTORE), once enabled.
     ChangedSince(u64),
-    /// The messages whose From holds this text (`FROM "notify.example.test"`), as the server matches it: a coarse
-    /// filter, which the caller narrows.
-    From(&'a str),
+    /// The messages whose From holds this text (`FROM "notify.example.test"`), as the server matches it, leaving out
+    /// one flagged \Deleted: a coarse filter, which the caller narrows.
+    UndeletedFrom(&'a str),
 }
 
 /// The upper-case header names a sync fetches.
