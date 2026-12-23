@@ -93,9 +93,11 @@ pub fn handshake(config: Arc<ClientConfig>, name: ServerName<'static>, mut tcp: 
     Ok(Stream::Tls(Box::new(StreamOwned::new(connection, tcp))))
 }
 
+/// What a handshake that failed is called: a server that said nothing to it is one that didn't answer in time.
 fn tls_lost(e: &io::Error) -> Lost {
     match e.get_ref().and_then(|inner| inner.downcast_ref::<rustls::Error>()) {
         Some(rustls::Error::InvalidCertificate(_)) => Lost("CertificateNotVerified"),
+        _ if timed_out(e) => lost(e),
         _ => Lost("TlsError"),
     }
 }
