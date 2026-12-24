@@ -61,7 +61,7 @@ pub enum MailList {
         account: Option<String>,
     },
     /// What a search finds, in the account named, or with none named in every one; or in one conversation of the
-    /// account. A `lane`'s (the Feed, the Paper Trail) leaves out the Trash and Junk, as a folder's list does.
+    /// account. A `lane`'s leaves out the Trash and Junk, as a folder's list does, and the Feed's what is archived.
     Search {
         q: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -70,8 +70,9 @@ pub enum MailList {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         thread: Option<String>,
-        #[serde(default)]
-        lane: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        lane: Option<MailLane>,
     },
     /// The brief's: what needs you, what is safe to file, and a topic by the label the brief gave it. The first two
     /// have their braces so that a field they don't have is refused too.
@@ -124,6 +125,15 @@ pub enum MailTab {
     Everything,
     NeedsYou,
     Unread,
+}
+
+/// A search shown as a list of its own kind: the newsletters still to be read, or the receipts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum MailLane {
+    Feed,
+    Papertrail,
 }
 
 /// How many rows each of an Inbox's tabs holds, the copy kept for the reader left out.

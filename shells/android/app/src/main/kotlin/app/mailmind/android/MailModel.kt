@@ -228,7 +228,7 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         val place = place
         val grouped = preferences.conversations
         return when {
-            query.isNotBlank() -> MailList.Search(query, account, thread = null, lane = false)
+            query.isNotBlank() -> MailList.Search(query, account, thread = null, lane = null)
             place != null -> place.list(account)
             account == null -> MailList.Inboxes(grouped, only = null)
             else -> MailList.Folder(account, folder ?: "INBOX", grouped, only = null)

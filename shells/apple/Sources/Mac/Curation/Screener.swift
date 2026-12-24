@@ -92,7 +92,7 @@ final class ScreenerModel {
     /// unless read `again`.
     func readLetter(_ sender: String, again: Bool = false) async {
         guard let calls = link.calls, again || letters[sender] == nil else { return }
-        let theirs = MailList.search(q: "from:" + Self.quoted(sender), account: account, thread: nil, lane: false)
+        let theirs = MailList.search(q: "from:" + Self.quoted(sender), account: account, thread: nil, lane: nil)
         if let read = try? await Lists.read(calls, theirs, first: 1) {
             letters[sender] = .some(read.rows.first)
         } else if letters[sender] == nil {

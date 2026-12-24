@@ -290,7 +290,7 @@ final class Desk {
     /// The paper trail's lane, as the rail's views open it, where the server's views have one.
     var paperTrail: Place? {
         guard let mailbox = app?.mailbox,
-              let view = mailbox.views.first(where: { Lane(view: $0.id) == .papertrail }) else { return nil }
+              let view = mailbox.views.first(where: { MailLane(view: $0.id) == .papertrail }) else { return nil }
         return .search(Search(q: viewQuery(view), account: mailbox.searchAccount, lane: .papertrail))
     }
 

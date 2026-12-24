@@ -57,11 +57,8 @@ enum VirtualFolder: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-/// The two built-in views that read better as something other than rows. The query is the same either way.
-enum Lane: String, Hashable, Sendable {
-    case feed
-    case papertrail
-
+/// The two built-in views that read better as something other than rows.
+extension MailLane {
     /// The view's id that is this lane (`__lane_feed__`).
     init?(view id: String) {
         switch id {
@@ -85,7 +82,7 @@ enum Lane: String, Hashable, Sendable {
 struct Search: Hashable, Sendable {
     var q: String
     var account: String = ""
-    var lane: Lane?
+    var lane: MailLane?
     var thread: String?
     var asked: String?
 }

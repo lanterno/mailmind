@@ -8,7 +8,7 @@ import SwiftUI
 /// What the aside's cards say.
 enum AsideWords {
     /// A receipt's amount, as Paper Trail reads one out of its subject and snippet; nil for any other mail.
-    static func receipt(_ row: MessageRow?, lane: Lane?) -> String? {
+    static func receipt(_ row: MessageRow?, lane: MailLane?) -> String? {
         guard let row, row.bucket == "receipts/transactional" || lane == .papertrail,
               let amount = Ledger.amount(subject: row.subject, snippet: row.snippet) else { return nil }
         return Ledger.money(amount.currency, Ledger.isRefund(row.subject) ? -amount.value : amount.value)
@@ -53,7 +53,7 @@ struct DocumentAside: View {
     let opened: API.MessageOpened?
     /// Where the message is filed, as its chip names it.
     let filed: String
-    var lane: Lane?
+    var lane: MailLane?
     /// Write to the sender, and see all their mail: the mailbox's, when the window has one.
     var write: ((String) -> Void)?
     var allMail: ((String) -> Void)?

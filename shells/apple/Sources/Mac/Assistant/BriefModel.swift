@@ -260,7 +260,7 @@ final class BriefModel {
             receipts = []
             return
         }
-        let trail = MailList.search(q: q, account: nil, thread: nil, lane: true)
+        let trail = MailList.search(q: q, account: nil, thread: nil, lane: .papertrail)
         if let read = try? await Lists.read(calls, trail, first: Lists.pageSize) { receipts = read.rows }
     }
 

@@ -13,6 +13,7 @@ import { useSyncExternalStore } from "react";
 import { post, refusalOf } from "../lib/api/client";
 import { LIMITS } from "../lib/api/limits.gen";
 import { navigate } from "../lib/backTrap";
+import type { MailLane } from "../lib/contract.gen/MailLane";
 import type { Copy } from "../lib/copy";
 
 export const VIRTUAL_FOLDERS = ["__snoozed__", "__muted__", "__waiting__", "__replylater__"] as const;
@@ -23,15 +24,16 @@ export type ListSource =
   | { kind: "folder"; account: string; folder: string }
   | { kind: "allInboxes" }
   | { kind: "across"; folder: VirtualFolder }
-  | { kind: "search"; q: string; account: string; lane?: Lane; thread?: string; asked?: string }     // thread: only this conversation of the account. asked: the sentence `q` was translated from
+  | { kind: "search"; q: string; account: string; lane?: MailLane; thread?: string; asked?: string }     // thread: only this conversation of the account. asked: the sentence `q` was translated from
   | { kind: "documents" }
   | ({ kind: "digest" } & DigestList);
 
 // Lists the digest answers rather than a folder holds: what needs you, what is safe to file, a topic from the brief.
 export type DigestList = { list: "needs" | "tidy" } | { list: "topic"; label: string };
 
-// Two built-in views read better as something other than rows. The query is the same either way.
-export type Lane = "feed" | "papertrail";
+// Two built-in views read better as something other than rows, each a lane of the core's.
+const LANES: readonly unknown[] = ["feed", "papertrail"] satisfies MailLane[];
+const isLane = (name: unknown): name is MailLane => LANES.includes(name);
 
 // What is open names a copy, by its key, folder and uid: a link kept from before a move or a renumber opens the copy it
 // named, or nothing, and never another message or another copy beside it. A conversation names the copy it opened on, and
@@ -89,7 +91,7 @@ function sourceFrom(s: unknown): ListSource | null | undefined {
     return list === "topic" && isText(label) ? { kind, list, label } : undefined;
   }
   if (kind !== "search" || !isText(q) || !isText(account)) return undefined;
-  return { kind, q, account, ...(lane === "feed" || lane === "papertrail" ? { lane } : {}), ...(isText(thread) && thread ? { thread } : {}), ...(isText(asked) && asked ? { asked } : {}) };
+  return { kind, q, account, ...(isLane(lane) ? { lane } : {}), ...(isText(thread) && thread ? { thread } : {}), ...(isText(asked) && asked ? { asked } : {}) };
 }
 
 function openedFrom(o: unknown): Opened | undefined {
@@ -227,7 +229,7 @@ export function parseRoute(pathname: string, search: string): Route {
   else if (parts[0] === "search") {
     const lane = q.get("lane");
     const thread = q.get("thread"), asked = q.get("asked");
-    source = { kind: "search", q: q.get("q") ?? "", account: q.get("account") ?? "", ...(lane === "feed" || lane === "papertrail" ? { lane } : {}), ...(thread ? { thread } : {}), ...(asked ? { asked } : {}) };
+    source = { kind: "search", q: q.get("q") ?? "", account: q.get("account") ?? "", ...(isLane(lane) ? { lane } : {}), ...(thread ? { thread } : {}), ...(asked ? { asked } : {}) };
   }
   else if (parts[0] === "brief" && (parts[1] === "needs" || parts[1] === "tidy")) source = { kind: "digest", list: parts[1] };
   else if (parts[0] === "brief" && parts[1] === "topic" && parts[2]) source = { kind: "digest", list: "topic", label: parts[2] };

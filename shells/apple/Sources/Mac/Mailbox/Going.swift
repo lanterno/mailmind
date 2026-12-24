@@ -309,7 +309,7 @@ extension Mailbox {
         }
         out.append(MailCommand(id: "undo", group: .commands, label: "Undo last action", hint: "⌘Z") { [weak self] in self?.undo() })
         for view in views {
-            let lane = Lane(view: view.id)
+            let lane = MailLane(view: view.id)
             out.append(MailCommand(id: "view:\(view.id)", group: .views, label: view.name + (lane == nil ? "" : " (lane)")) { [weak self] in
                 self?.app?.place = .search(Search(q: viewQuery(view), account: self?.searchAccount ?? "", lane: lane))
             })

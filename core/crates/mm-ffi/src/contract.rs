@@ -2,9 +2,9 @@
 //! written again here only for UniFFI to read, and held to it by the compiler.
 
 use mm_app::{
-    Addressee, Command, CommandDone, FilingVerb, FolderSync, LeftOut, MailConversation, MailFlag, MailList, MailTab,
-    MessageCopy, MessageKey, MessageRow, Moved, OpenedList, Refusal, RowName, RowRange, RowsShown, SnoozePreset,
-    SnoozeUntil, SnoozeWhen, TabCounts, ViewAnswer, ViewBatch,
+    Addressee, Command, CommandDone, FilingVerb, FolderSync, LeftOut, MailConversation, MailFlag, MailLane, MailList,
+    MailTab, MessageCopy, MessageKey, MessageRow, Moved, OpenedList, Refusal, RowName, RowRange, RowsShown,
+    SnoozePreset, SnoozeUntil, SnoozeWhen, TabCounts, ViewAnswer, ViewBatch,
 };
 
 // A message's durable name: a number, in every language.
@@ -78,12 +78,13 @@ pub enum MailList {
     ReplyLater {
         account: Option<String>,
     },
-    /// What a search finds, in the account named or in every one. A `lane`'s leaves out the Trash and Junk.
+    /// What a search finds, in the account named or in every one. A `lane`'s leaves out the Trash and Junk, and the
+    /// Feed's what is archived.
     Search {
         q: String,
         account: Option<String>,
         thread: Option<String>,
-        lane: bool,
+        lane: Option<MailLane>,
     },
     /// The brief's: what needs you, what is safe to file, and a topic by its label.
     NeedsYou,
@@ -99,6 +100,13 @@ pub enum MailTab {
     Everything,
     NeedsYou,
     Unread,
+}
+
+/// A search shown as a list of its own kind: the newsletters still to be read, or the receipts.
+#[uniffi::remote(Enum)]
+pub enum MailLane {
+    Feed,
+    Papertrail,
 }
 
 /// How many rows each of an Inbox's tabs holds.

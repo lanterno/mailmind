@@ -43,7 +43,8 @@ do. `api/openapi.json` names the contract's types on those six routes and leaves
 One rule, in every client:
 
 - **A list of mail is a view.** A folder, every account's Inbox, each Inbox tab, Snoozed, Muted, Waiting, Reply later, a
-  search, a lane and the brief's lists: `MailList` names them all.
+  search, a lane and the brief's lists: `MailList` names them all. A lane is a search asked for by its name
+  (`MailLane`), and what each leaves out is the core's to say (`mm_discovery::search::Lane`).
 - **A change to the mail a person has before them is a command.** Filing, moving, a mark, a snooze, muting, Reply later,
   a follow-up dismissed, Undo, and the tray's retry and discard: `Command` names them all.
 - **Everything else is a typed route** of `api/openapi.json` ([routing.md](routing.md)): a message's body, the

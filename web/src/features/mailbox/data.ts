@@ -42,8 +42,8 @@ const MARKED = { __snoozed__: "snoozed", __muted__: "muted", __waiting__: "waiti
 // Every list is held as the core's view: a real folder, or every account's Inbox (newest first, from what is stored: an
 // account that's away leaves the rest in place, and the sync pill and the account alert speak for it), held to an Inbox tab
 // where it is one; a view that isn't a folder, of one account or every one; a search, in every account or the one you're
-// on as `scope` says (always that one for a conversation's), a lane's leaving out the Trash and Junk; and the brief's
-// lists. Documents and the Screener list on their own, and nowhere to be lists nothing.
+// on as `scope` says (always that one for a conversation's), or a lane's; and the brief's lists. Documents and the Screener
+// list on their own, and nowhere to be lists nothing.
 export function heldListOf(source: ListSource | null, grouped: boolean, only: MailTab | null, scope: SearchScope = "all"): MailList | null {
   const tab = only ? { only } : {};
   switch (source?.kind) {
@@ -56,7 +56,7 @@ export function heldListOf(source: ListSource | null, grouped: boolean, only: Ma
       return { kind: MARKED[source.folder] };
     case "search": {
       const here = source.account && (source.thread || scope === "account") ? { account: source.account } : {};
-      return { kind: "search", q: source.q, ...here, ...(source.thread ? { thread: source.thread } : {}), lane: Boolean(source.lane) };
+      return { kind: "search", q: source.q, ...here, ...(source.thread ? { thread: source.thread } : {}), ...(source.lane ? { lane: source.lane } : {}) };
     }
     case "digest":
       return source.list === "topic" ? { kind: "topic", label: source.label } : { kind: source.list === "needs" ? "needs_you" : "safe_to_file" };

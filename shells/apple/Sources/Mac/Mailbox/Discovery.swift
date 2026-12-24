@@ -8,7 +8,7 @@ import Observation
 @MainActor
 @Observable
 final class LaneModel {
-    let lane: Lane
+    let lane: MailLane
     private(set) var hits: [MessageRow] = []
     private(set) var hasMore = false
     /// Set once the first read has come.
@@ -28,7 +28,7 @@ final class LaneModel {
     /// Hits a verb is taking away, from a person's click until the core has answered, as `MailListModel.leaving`.
     @ObservationIgnored private var leaving: Set<MailCopy> = []
 
-    init(_ lane: Lane, list: MailList, calls: any CoreCalls) {
+    init(_ lane: MailLane, list: MailList, calls: any CoreCalls) {
         self.lane = lane
         self.list = list
         self.calls = calls

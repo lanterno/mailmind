@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use mm_assistant::ports::{AskIndex, AskRow};
 use mm_discovery::ports::{
-    ContactMail, Facts, FolderRoles, Found, Recent, Recipient, SearchIndex, Searched, Sender, Tally, ViewsStore,
+    Apart, ContactMail, Facts, FolderRoles, Found, Recent, Recipient, SearchIndex, Searched, Sender, Tally, ViewsStore,
 };
 use mm_discovery::query::{Clause, Kind, QuerySpec, Value as Said};
 use mm_kernel::MessageCopy;
@@ -153,11 +153,12 @@ pub fn fits(c: &Connection, pk: i64, spec: &QuerySpec) -> rusqlite::Result<bool>
     }
 }
 
-/// SQL and parameters for: a row's folder plays one of `roles`.
+/// SQL and parameters for: the folder of the row `of`, by its table's name in the query, plays one of `playing`.
 fn in_folders_playing(
     c: &Connection,
     roles: &dyn FolderRoles,
     playing: &[&str],
+    of: &str,
 ) -> rusqlite::Result<(String, Vec<Sql>)> {
     let pairs: Vec<(String, String)> = c
         .prepare_cached("SELECT DISTINCT account, folder FROM messages")?
@@ -172,7 +173,7 @@ fn in_folders_playing(
     }
     let values = vec!["(?,?)"; pairs.len()].join(",");
     let params = pairs.into_iter().flat_map(|(a, f)| [Sql::Text(a), Sql::Text(f)]).collect();
-    Ok((format!("(m.account, m.folder) IN (VALUES {values})"), params))
+    Ok((format!("({of}.account, {of}.folder) IN (VALUES {values})"), params))
 }
 
 fn truth(r: &Row, column: &str) -> rusqlite::Result<bool> {
@@ -226,13 +227,13 @@ impl<'a> From<Option<&'a str>> for Within<'a> {
 }
 
 /// What a search asks of each copy, as SQL: what it matches in the index, if it matches words, and the rest as ` AND`
-/// clauses with their parameters. The copies in the folders playing the parts in `apart` are left out.
+/// clauses with their parameters.
 fn search_where(
     c: &Connection,
     spec: &QuerySpec,
     within: Within<'_>,
     thread: Option<&str>,
-    apart: &[&str],
+    apart: Apart,
     roles: &dyn FolderRoles,
 ) -> rusqlite::Result<(Option<String>, String, Vec<Sql>)> {
     let (matched, wheres, mut params) = to_sql(spec);
@@ -255,10 +256,20 @@ fn search_where(
         wheres.push("m.thread_id = ?".to_owned());
         params.push(Sql::Text(thread.to_owned()));
     }
-    if !apart.is_empty() {
-        let (in_apart, apart_params) = in_folders_playing(c, roles, apart)?;
+    if !apart.playing.is_empty() {
+        let (in_apart, apart_params) = in_folders_playing(c, roles, apart.playing, "m")?;
         wheres.push(format!("NOT {in_apart}"));
         params.extend(apart_params);
+    }
+    if apart.archived {
+        let (put_away, away_params) = in_folders_playing(c, roles, &["archive", "all"], "m")?;
+        // Proton lists what is archived under its labels too.
+        let (in_archive, archive_params) = in_folders_playing(c, roles, &["archive"], "a")?;
+        wheres.push(format!(
+            "(m.folder='INBOX' OR (m.kind<>'gmail' AND NOT {put_away} AND NOT EXISTS \
+             (SELECT 1 FROM messages a WHERE a.message_key=m.message_key AND {in_archive})))"
+        ));
+        params.extend(away_params.into_iter().chain(archive_params));
     }
     let where_sql: String = wheres.iter().map(|w| format!(" AND {w}")).collect();
     Ok((matched, where_sql, params))
@@ -275,12 +286,12 @@ fn order_in(
     spec: &QuerySpec,
     within: Within<'_>,
     thread: Option<&str>,
-    apart: &[&str],
+    apart: Apart,
     roles: &dyn FolderRoles,
     most: usize,
 ) -> rusqlite::Result<Vec<i64>> {
     let (matched, where_sql, params) = search_where(c, spec, within, thread, apart, roles)?;
-    let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"])?;
+    let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"], "m")?;
     let (sql, all): (String, Vec<Sql>) = match matched {
         Some(matched) => (
             format!(
@@ -329,7 +340,7 @@ pub(crate) fn rows_among(
     roles: &dyn FolderRoles,
 ) -> rusqlite::Result<Vec<i64>> {
     let most = offset.saturating_add(limit).saturating_add(1);
-    let mut found = order_in(c, spec, Within::Among(accounts), None, &[], roles, most)?;
+    let mut found = order_in(c, spec, Within::Among(accounts), None, Apart::default(), roles, most)?;
     Ok(found.split_off(offset.min(found.len())))
 }
 
@@ -386,7 +397,7 @@ impl SearchIndex for DiscoveryStore {
         spec: &QuerySpec,
         account: Option<&str>,
         thread: Option<&str>,
-        apart: &[&str],
+        apart: Apart,
         roles: &dyn FolderRoles,
     ) -> Result<Option<Vec<i64>>, Fault> {
         self.db.read(|c| Ok(order_in(c, spec, account.into(), thread, apart, roles, usize::MAX).ok()))
@@ -703,8 +714,8 @@ fn reach_in(
             params,
         ),
     };
-    let (not_apart, apart_params) = in_folders_playing(c, roles, apart)?;
-    let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"])?;
+    let (not_apart, apart_params) = in_folders_playing(c, roles, apart, "m")?;
+    let (in_all, in_all_params) = in_folders_playing(c, roles, &["all"], "m")?;
     let matched: i64 =
         c.prepare(&format!("SELECT COUNT(*) {base}"))?.query_row(params_from_iter(&base_params), |r| r.get(0))?;
     let reaching: Vec<Sql> = base_params.iter().cloned().chain(apart_params).collect();

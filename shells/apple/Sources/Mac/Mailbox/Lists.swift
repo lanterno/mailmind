@@ -10,8 +10,7 @@ enum Lists {
     /// The list a place shows: one account's folder, or every account's Inbox, as one row a conversation when grouped,
     /// held to `tab` where it is an Inbox and the window has the Inbox's tabs; a view that isn't a folder, of one
     /// account or every one; or a search, in every account or the one asked from as `scope` says (always that one for a
-    /// conversation's), a lane's leaving out the Trash and Junk. Nil for a place that isn't a list of mail (the
-    /// Document Hub, the desk's screens).
+    /// conversation's), or a lane's. Nil for a place that isn't a list of mail (the Document Hub, the desk's screens).
     static func held(_ place: Place, grouped: Bool, scope: API.SearchScope, tab: InboxTab?) -> MailList? {
         let only = place.isInbox ? tab?.only : nil
         switch place {
@@ -24,7 +23,7 @@ enum Lists {
         case .search(let search):
             let one = !search.account.isEmpty && (search.thread != nil || scope == .account)
             return .search(q: search.q, account: one ? search.account : nil, thread: search.thread,
-                           lane: search.lane != nil)
+                           lane: search.lane)
         case .documents, .desk:
             return nil
         }

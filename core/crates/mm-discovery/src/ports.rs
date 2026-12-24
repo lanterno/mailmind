@@ -48,14 +48,14 @@ pub trait FolderRoles: Send + Sync + fmt::Debug {
 pub trait SearchIndex: Send + Sync + fmt::Debug {
     /// Everything `spec` finds, in the order a list shows it, a message once however many folders hold it: the copy
     /// each shows, by its row number, which stays in the core, in the view that took it. None for a query the index
-    /// rejects. `roles` says which folders play All Mail, whose copy shows last, and which play the parts in `apart`,
-    /// whose copies it leaves out.
+    /// rejects. `roles` says which folders play All Mail, whose copy shows last, and which play the parts that `apart`
+    /// goes by.
     fn search_order(
         &self,
         spec: &QuerySpec,
         account: Option<&str>,
         thread: Option<&str>,
-        apart: &[&str],
+        apart: Apart,
         roles: &dyn FolderRoles,
     ) -> Result<Option<Vec<i64>>, Fault>;
     /// Each of `pks` as it stands now, in their order, where `spec` still finds it as it looks `at`: None for one it no
@@ -67,13 +67,22 @@ pub trait SearchIndex: Send + Sync + fmt::Debug {
     fn copies(&self, key: i64) -> Result<Vec<(i64, String, i64)>, Fault>;
 }
 
-/// Where a search looks: the one account, the one conversation, the parts whose folders it leaves out, and which
-/// folder plays which part.
+/// What a search leaves out by where a message is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Apart {
+    /// The copies in the folders playing these parts.
+    pub playing: &'static [&'static str],
+    /// What is archived, under whichever other label it is listed too: what is in the Archive or in All Mail and not in
+    /// the Inbox, and on Gmail, whose archive is the Inbox's label taken off, whatever isn't in the Inbox.
+    pub archived: bool,
+}
+
+/// Where a search looks: the one account, the one conversation, what it leaves out, and which folder plays which part.
 #[derive(Clone, Copy, Debug)]
 pub struct Searched<'a> {
     pub account: Option<&'a str>,
     pub thread: Option<&'a str>,
-    pub apart: &'a [&'a str],
+    pub apart: Apart,
     pub roles: &'a dyn FolderRoles,
 }
 

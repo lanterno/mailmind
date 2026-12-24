@@ -19,7 +19,7 @@ pub mod wire;
 
 pub use command::{Command, CommandDone, FilingVerb, MailFlag, SnoozePreset, SnoozeUntil, SnoozeWhen};
 pub use list::{
-    CloseView, FindRow, FolderSync, HearChange, LeftOut, MOST_SHOWN, MailList, MailTab, OpenList, OpenedList,
+    CloseView, FindRow, FolderSync, HearChange, LeftOut, MOST_SHOWN, MailLane, MailList, MailTab, OpenList, OpenedList,
     RowsShown, ShowRows, TabCounts, ViewAnswer,
 };
 pub use mm_kernel::{MailConversation, MessageCopy, MessageKey, Refusal, RowName};

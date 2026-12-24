@@ -283,7 +283,7 @@ private struct MeadowSearchHead: View {
 private struct MeadowLaneHead: View {
     let mailbox: Mailbox
     let search: Search
-    let lane: Lane
+    let lane: MailLane
     @Environment(\.meadow) private var meadow
 
     var body: some View {

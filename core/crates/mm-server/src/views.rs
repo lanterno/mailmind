@@ -29,11 +29,11 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use mm_app::{
-    CloseView, FindRow, FolderSync, HearChange, ListView, MailList, MailTab, MessageRow, OpenList, OpenedList,
-    RowSource, RowsShown, ShowRows, TabCounts, ViewAnswer,
+    CloseView, FindRow, FolderSync, HearChange, ListView, MailLane, MailList, MailTab, MessageRow, OpenList,
+    OpenedList, RowSource, RowsShown, ShowRows, TabCounts, ViewAnswer,
 };
 use mm_assistant::refusals::AiFailure;
-use mm_discovery::search::{self, Asked, Listed};
+use mm_discovery::search::{self, Asked, Lane, Listed};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_kernel::{MessageCopy, RowName};
 use mm_mailbox::digest::Brief;
@@ -172,11 +172,18 @@ fn take(app: &App, list: &MailList, keep: Option<&RowName>, was: Option<&[i64]>)
         MailList::Search { q, account, thread, lane } => {
             let q = mm_kernel::text::strip(q).to_owned();
             let thread = thread.clone().filter(|thread| !thread.is_empty());
-            found(app, Asked { q, account: account.clone(), thread, lane: *lane }, keep, was)
+            found(app, Asked { q, account: account.clone(), thread, lane: lane.map(lane_of) }, keep, was)
         }
         MailList::NeedsYou {} => whole(app.reading.digest.list(&Brief::NeedsYou)?, false),
         MailList::SafeToFile {} => whole(app.reading.digest.list(&Brief::SafeToFile)?, false),
         MailList::Topic { label } => whole(app.reading.digest.list(&topic(app, label)?)?, false),
+    }
+}
+
+fn lane_of(lane: MailLane) -> Lane {
+    match lane {
+        MailLane::Feed => Lane::Feed,
+        MailLane::Papertrail => Lane::Papertrail,
     }
 }
 

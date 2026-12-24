@@ -124,7 +124,7 @@ struct DocumentPlace {
     /// The account's name, and its colour's place among the accounts.
     var me: String
     var accountIndex: Int
-    var lane: Lane?
+    var lane: MailLane?
     var write: ((String) -> Void)?
     var allMail: ((String) -> Void)?
 
@@ -142,7 +142,7 @@ struct DocumentPlace {
         let index = mailbox?.colourPlace(of: copy.account) ?? 0
         let role = DocumentChip.role(of: copy.folder, rail: rail)
         let filed = rail.first { $0.name == copy.folder }.map(Words.role) ?? copy.folder
-        var lane: Lane?
+        var lane: MailLane?
         if case .search(let search)? = app?.place { lane = search.lane }
         return DocumentPlace(
             chips: DocumentChip.of(account: me, accountIndex: index, folder: copy.folder, rail: rail,

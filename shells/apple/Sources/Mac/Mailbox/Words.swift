@@ -163,7 +163,7 @@ enum Words {
     static let left = String(localized: "Nothing left here.")
 
     /// What an empty lane says: Feed is clear however it came to be; the paper trail has none yet, or none left.
-    static func emptyLane(_ lane: Lane?, emptied: Bool) -> String {
+    static func emptyLane(_ lane: MailLane?, emptied: Bool) -> String {
         lane == .feed ? feed : emptied ? left : receipts
     }
     static let noFile = String(localized: "No files match.")

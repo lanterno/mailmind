@@ -10,13 +10,26 @@ use mm_kernel::seams::Clock;
 use mm_kernel::zone::{self, Zone};
 use mm_kernel::{MessageCopy, relative, when};
 
-use crate::ports::{FolderRoles, Found, SearchIndex, Searched};
+use crate::ports::{Apart, FolderRoles, Found, SearchIndex, Searched};
 use crate::query::QuerySpec;
 
 pub const NO_SUBJECT: &str = "(no subject)";
-/// The folders a lane's list leaves out, by the part they play: a lane is the mail kept, as a folder's list is, and
-/// what was deleted or is junk isn't.
-pub const LANE_LEAVES_OUT: [&str; 2] = ["trash", "junk"];
+
+/// A search shown as a list of its own kind. It is of the mail kept, as a folder's list is: what was deleted or is junk
+/// isn't in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lane {
+    /// The newsletters still to be read: one archived is done with.
+    Feed,
+    /// The receipts, wherever they were put away.
+    Papertrail,
+}
+
+impl Lane {
+    fn apart(self) -> Apart {
+        Apart { playing: &["trash", "junk"], archived: self == Lane::Feed }
+    }
+}
 
 /// What a search asks.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -26,8 +39,13 @@ pub struct Asked {
     pub account: Option<String>,
     /// Only this conversation of `account`.
     pub thread: Option<String>,
-    /// A lane's list (Feed, Paper trail), which leaves out the Trash and Junk.
-    pub lane: bool,
+    pub lane: Option<Lane>,
+}
+
+impl Asked {
+    fn apart(&self) -> Apart {
+        self.lane.map_or_else(Apart::default, Lane::apart)
+    }
 }
 
 /// The wall-clock time `wall` in `zone`, in seconds since the epoch: how a search places a date written with no zone.
@@ -59,10 +77,9 @@ impl Search {
     /// each result shows, by its row number, which stays in the core. A query the index won't take is refused.
     pub fn order(&self, want: &Asked) -> Result<Vec<i64>, Failure> {
         let spec = QuerySpec::parse(&want.q, |wall| placed(&*self.zone, wall));
-        let apart: &[&str] = if want.lane { &LANE_LEAVES_OUT } else { &[] };
         Ok(self
             .index
-            .search_order(&spec, want.account.as_deref(), want.thread.as_deref(), apart, &*self.roles)?
+            .search_order(&spec, want.account.as_deref(), want.thread.as_deref(), want.apart(), &*self.roles)?
             .ok_or_else(|| Problem::refused("bad query"))?)
     }
 
@@ -83,16 +100,15 @@ impl Search {
     /// reader where the order holds it though `want` no longer finds it (`holding`), is read as it is.
     pub fn placed(&self, want: &Asked, pks: &[i64], open: Option<i64>) -> Result<Vec<Listed>, Failure> {
         let spec = QuerySpec::parse(&want.q, |wall| placed(&*self.zone, wall));
-        let apart: &[&str] = if want.lane { &LANE_LEAVES_OUT } else { &[] };
-        let at =
-            Searched { account: want.account.as_deref(), thread: want.thread.as_deref(), apart, roles: &*self.roles };
+        let (account, thread) = (want.account.as_deref(), want.thread.as_deref());
+        let at = Searched { account, thread, apart: want.apart(), roles: &*self.roles };
         let now = self.clock.now();
         let mut found = self.index.found(&spec, &at, pks)?.ok_or_else(|| Problem::refused("bad query"))?;
         if let Some(open) = open
             && let Some(place) = pks.iter().position(|pk| *pk == open)
             && let Some(row @ None) = found.get_mut(place)
         {
-            let anywhere = Searched { account: None, thread: None, apart: &[], roles: &*self.roles };
+            let anywhere = Searched { account: None, thread: None, apart: Apart::default(), roles: &*self.roles };
             *row = self.index.found(&QuerySpec::default(), &anywhere, &[open])?.and_then(|mut rows| rows.pop()?);
         }
         found

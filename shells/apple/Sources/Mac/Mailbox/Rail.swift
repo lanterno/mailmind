@@ -147,13 +147,13 @@ enum RailPlaces {
 
         out.append(RailEntry(id: "sep", kind: .separator, shown: .folded))
         out.append(RailEntry(id: "head:lanes", kind: .head(String(localized: "Lanes")), shown: .open))
-        let lanes = mailbox.views.filter { Lane(view: $0.id) != nil }
+        let lanes = mailbox.views.filter { MailLane(view: $0.id) != nil }
         for view in lanes {
             add("view:\(view.id)", viewItem(view, mailbox))
         }
         add("documents", RailItem(place: .documents, icon: .file, title: String(localized: "Documents")))
         // A person's views, each its own place open and all behind one button folded.
-        let views = mailbox.views.filter { Lane(view: $0.id) == nil }
+        let views = mailbox.views.filter { MailLane(view: $0.id) == nil }
         if !views.isEmpty {
             out.append(RailEntry(id: "head:views", kind: .head(String(localized: "Views")), shown: .open))
             for view in views {
@@ -266,7 +266,7 @@ enum RailPlaces {
 
     /// A saved search, from the account the window is on, as the page's views search. A person's own can be removed.
     private static func viewItem(_ view: API.ListedView, _ mailbox: Mailbox) -> RailItem {
-        let lane = Lane(view: view.id)
+        let lane = MailLane(view: view.id)
         let icon: MeadowIcon = switch lane {
         case .feed: .leaf
         case .papertrail: .receipt
