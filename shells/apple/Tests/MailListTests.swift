@@ -371,7 +371,7 @@ final class MailListTests: XCTestCase {
         let folder = Folder(count: 20), selection = Selection()
         let (third, fourth) = (MailCopy(Folder.row(3)), MailCopy(Folder.row(4)))
         let unread = MailList.folder(account: third.account, folder: "INBOX", grouped: false, only: .unread)
-        for named in [unread, .search(q: "is:unread", account: nil, thread: nil, lane: false)] {
+        for named in [unread, .search(q: "is:unread", account: nil, thread: nil, lane: nil)] {
             let from = folder.core.listCalls.count
             selection.copy = third
             let list = folder.list(named, selection: selection)

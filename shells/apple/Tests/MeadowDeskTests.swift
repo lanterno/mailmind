@@ -321,7 +321,7 @@ final class MeadowDeskTests: XCTestCase {
         await model.readLetter("hello@studio.example.test")
 
         let theirs = MailList.search(q: "from:\"hello@studio.example.test\"", account: "ada@example.test", thread: nil,
-                                     lane: false)
+                                     lane: nil)
         XCTAssertEqual(core.listCalls, [.open(theirs, shown: .rows(0, 1)), .close], "its first row, read once")
         XCTAssertEqual(model.letters["hello@studio.example.test"]??.subject, "Hello")
         XCTAssertEqual(ScreenerModel.quoted(#"a"b\c"#), #""a\"b\\c""#)

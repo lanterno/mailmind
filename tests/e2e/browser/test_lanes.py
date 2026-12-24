@@ -72,8 +72,7 @@ def test_a_card_opens_and_says_so(page, world):
 
 
 def test_archiving_a_card_files_it_and_undo_brings_it_back(page, world):
-    """A lane lists the archived copy too, once the server has it there. So the server holds the move until the test has
-    seen the card leave, and what Undo brings back is the Inbox's copy."""
+    """It leaves at once, and stays away once the server has it in the Archive. What Undo brings back is the Inbox's copy."""
     another_issue(world)
     lane(page, "feed")
     card = page.locator(".fr-card", has_text="five new patterns")
@@ -84,10 +83,12 @@ def test_archiving_a_card_files_it_and_undo_brings_it_back(page, world):
     expect(page.locator("#ufUndo")).to_be_visible()
     world.server.let_go()
     until(page, lambda: world.where(NEWS)["server"][0][1] != "INBOX", "it left the Inbox")
+    page.reload()
+    expect(page.locator(".fr-card")).to_have_count(1)
+    expect(card).to_have_count(0)
     page.keyboard.press("z")                     # whether the offer still stands or has run out by now
     until(page, lambda: world.where(NEWS)["server"][0][1] == "INBOX", "it came back")
     expect(page.locator('.fr-card[data-folder="INBOX"]', has_text="five new patterns")).to_have_count(1)
-    expect(card).to_have_count(1)                # and no archived one is left beside it
     clean(page)
 
 

@@ -670,35 +670,35 @@ describe("a search", () => {
   it("is the core's view, in every account by default, its rows marked by no day, as its order is its own", async () => {
     api.post.mockResolvedValue(found({ date: 1_793_491_200 }));
     const r = await searching({ kind: "search", q: "from:bo", account: A });
-    expect(posted()[0]).toEqual(asking({ kind: "search", q: "from:bo", lane: false }));
+    expect(posted()[0]).toEqual(asking({ kind: "search", q: "from:bo" }));
     expect(r.result.rows[0]).toMatchObject({ id: "1:10:INBOX", ts: null, at: 0 });
     expect(r.result.held).toMatchObject({ view: 1, total: 1 });
     expect(asked()).toEqual([]);
   });
-  it("asks for a lane's list as one, which leaves out the Trash and Junk, and a search of the same words as none", async () => {
+  it("asks for a lane's list as that lane's, and a search of the same words as none", async () => {
     api.post.mockResolvedValue(found());
     await searching({ kind: "search", q: "is:receipt", account: A, lane: "papertrail" });
-    expect(looked()).toEqual({ kind: "search", q: "is:receipt", lane: true });
+    expect(looked()).toEqual({ kind: "search", q: "is:receipt", lane: "papertrail" });
     api.post.mockClear();
     await searching({ kind: "search", q: "is:receipt", account: A });
-    expect(looked()).toEqual({ kind: "search", q: "is:receipt", lane: false });
+    expect(looked()).toEqual({ kind: "search", q: "is:receipt" });
   });
   it("looks only in the account you're on when that is what you chose", async () => {
     api.scope = "account";
     api.post.mockResolvedValue(found());
     await searching({ kind: "search", q: "bills", account: A });
-    expect(looked()).toEqual({ kind: "search", q: "bills", account: A, lane: false });
+    expect(looked()).toEqual({ kind: "search", q: "bills", account: A });
   });
   it("looks everywhere with no account in mind, whatever was chosen", async () => {
     api.scope = "account";
     api.post.mockResolvedValue(found());
     await searching({ kind: "search", q: "bills", account: "" });
-    expect(looked()).toEqual({ kind: "search", q: "bills", lane: false });
+    expect(looked()).toEqual({ kind: "search", q: "bills" });
   });
   it("is held to one conversation in its own account", async () => {
     api.post.mockResolvedValue(found());
     await searching({ kind: "search", q: "x", account: A, thread: "t 1" });
-    expect(looked()).toEqual({ kind: "search", q: "x", account: A, thread: "t 1", lane: false });
+    expect(looked()).toEqual({ kind: "search", q: "x", account: A, thread: "t 1" });
   });
   it("that the index can't read shows the server's words where its results would be", async () => {
     api.post.mockRejectedValue(new ApiError(400, { detail: "Unbalanced quote in the search" }));

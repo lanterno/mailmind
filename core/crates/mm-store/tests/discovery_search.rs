@@ -6,11 +6,12 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use mm_discovery::ports::{FolderRoles, SearchIndex};
+use mm_discovery::ports::{Apart, FolderRoles, SearchIndex, Searched};
 use mm_discovery::query::QuerySpec;
 use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_store::discovery::DiscoveryStore;
 use mm_store::{Database, DbKey};
+use rusqlite::Connection;
 
 #[derive(Debug)]
 struct Open;
@@ -73,18 +74,22 @@ INSERT INTO msg_fts (rowid, subject, from_name, from_addr, recipients, snippet, 
 ";
 
 fn store() -> (tempfile::TempDir, DiscoveryStore) {
+    store_of(|c| c.execute_batch(MAIL))
+}
+
+fn store_of(mail: impl FnOnce(&Connection) -> rusqlite::Result<()>) -> (tempfile::TempDir, DiscoveryStore) {
     let dir = tempfile::tempdir().unwrap();
     let database =
         Arc::new(Database::new(dir.path().join("mailmind.db"), DbKey::from_bytes([0x5e; 32]), Arc::new(Open)));
     database.ready(&Frozen).unwrap();
-    database.write(|c| c.execute_batch(MAIL)).unwrap();
+    database.write(mail).unwrap();
     (dir, DiscoveryStore::new(database, Arc::new(Frozen)))
 }
 
 /// Everything `q` finds, in the order a list shows it, by row number.
 fn order(store: &DiscoveryStore, q: &str) -> Vec<i64> {
     let spec = QuerySpec::parse_with(q, |_| None);
-    store.search_order(&spec, None, None, &[], &Roles).unwrap().unwrap()
+    store.search_order(&spec, None, None, Apart::default(), &Roles).unwrap().unwrap()
 }
 
 #[test]
@@ -104,4 +109,47 @@ fn a_search_for_words_lists_its_best_first_and_any_other_the_newest() {
     assert_eq!(order(&store, "quokka"), [10, 9, 8, 6, 5, 4, 1], "best first");
     assert_eq!(order(&store, "issue"), [9, 8, 6, 5, 4, 1, 10], "each as good, the newest first, and then the longest");
     assert_eq!(order(&store, "is:unread"), [10, 9, 8, 6, 5, 4, 1]);
+}
+
+/// What a search leaves out as archived, of one newsletter with a copy in each of `folders` of an account of this kind.
+fn listed(kind: &str, folders: &[&str]) -> Option<String> {
+    let (_dir, store) = store_of(|c| {
+        for (n, folder) in (1i64..).zip(folders) {
+            c.execute(
+                "INSERT INTO messages (pk, account, kind, folder, uid, from_addr, subject, ts, message_key) \
+                 VALUES (?1, 'ada@example.test', ?2, ?3, ?1, 'news@loom.example.test', 'Issue 1', 100, 1)",
+                rusqlite::params![n, kind, folder],
+            )?;
+        }
+        Ok(())
+    });
+    let apart = Apart { playing: &["trash", "junk"], archived: true };
+    let spec = QuerySpec::parse_with("is:unread", |_| None);
+    let order = store.search_order(&spec, None, None, apart, &Roles).unwrap().unwrap();
+    let at = Searched { account: None, thread: None, apart, roles: &Roles };
+    let all: Vec<i64> = (1..).take(folders.len()).collect();
+    let still: Vec<i64> = store.found(&spec, &at, &all).unwrap().unwrap().into_iter().flatten().map(|f| f.pk).collect();
+    assert!(order.len() <= 1 && order.iter().all(|pk| still.contains(pk)), "a window finds what the order holds");
+    assert_eq!(order.is_empty(), still.is_empty());
+    order.first().map(|pk| folders[usize::try_from(*pk).unwrap() - 1].to_owned())
+}
+
+#[test]
+fn what_is_archived_is_left_out_under_every_label_it_has() {
+    for (kind, folders, shown) in [
+        ("imap", &["INBOX"][..], Some("INBOX")),
+        ("imap", &["Archive"], None),
+        ("imap", &["Newsletters"], Some("Newsletters")),
+        ("imap", &["Trash"], None),
+        // Proton has all there is in All Mail, and lists a message under its labels, archived or not.
+        ("proton", &["[Gmail]/All Mail", "INBOX", "Labels/Loom"], Some("INBOX")),
+        ("proton", &["[Gmail]/All Mail", "Archive", "Labels/Loom"], None),
+        ("proton", &["[Gmail]/All Mail", "Folders/Loom"], Some("Folders/Loom")),
+        // Gmail's archive is the Inbox's label taken off, and the others stay.
+        ("gmail", &["[Gmail]/All Mail", "INBOX", "Loom"], Some("INBOX")),
+        ("gmail", &["[Gmail]/All Mail", "Loom"], None),
+        ("gmail", &["Loom"], None),
+    ] {
+        assert_eq!(listed(kind, folders).as_deref(), shown, "{kind} {folders:?}");
+    }
 }

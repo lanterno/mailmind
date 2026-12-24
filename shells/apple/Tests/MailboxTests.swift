@@ -132,7 +132,7 @@ final class MailboxPlacesTests: XCTestCase {
 
         let server = FakeCore(), receipts = Locked<[MessageRow]>([])
         server.lists { _ in FakeCore.Listed(receipts.value) }
-        let trail = MailList.search(q: "category:receipt", account: nil, thread: nil, lane: true)
+        let trail = MailList.search(q: "category:receipt", account: nil, thread: nil, lane: .papertrail)
         let none = LaneModel(.papertrail, list: trail, calls: server)
         none.refresh()
         await until { none.loaded }
@@ -166,8 +166,8 @@ final class MailboxPlacesTests: XCTestCase {
         let view = API.ListedView(builtin: true, dynamic: "last7", id: "__last7__", name: "Last 7 days", q: "__LAST7__")
         let now = ISO8601DateFormatter().date(from: "2026-11-15T12:00:00Z")!
         XCTAssertEqual(viewQuery(view, now: now), "after:2026-11-08")
-        XCTAssertEqual(Lane(view: "__lane_feed__"), .feed)
-        XCTAssertNil(Lane(view: "v1"))
+        XCTAssertEqual(MailLane(view: "__lane_feed__"), .feed)
+        XCTAssertNil(MailLane(view: "v1"))
     }
 
     func testATabIsHeldAsTheViewsOwnTab() {
@@ -306,15 +306,15 @@ final class MailboxListsTests: XCTestCase {
 
     func testASearchIsHeldInTheScopeItAsksAndAConversationsInItsAccount() {
         let mine = Search(q: "invoice", account: Fixture.ada)
-        let every = MailList.search(q: "invoice", account: nil, thread: nil, lane: false)
-        XCTAssertEqual(held(.search(mine)), .search(q: "invoice", account: Fixture.ada, thread: nil, lane: false))
+        let every = MailList.search(q: "invoice", account: nil, thread: nil, lane: nil)
+        XCTAssertEqual(held(.search(mine)), .search(q: "invoice", account: Fixture.ada, thread: nil, lane: nil))
         XCTAssertEqual(held(.search(mine), scope: .all), every)
         XCTAssertEqual(held(.search(Search(q: "invoice"))), every, "asked from no account: every one")
         XCTAssertEqual(held(.search(Search(q: "", account: Fixture.ada, thread: "t1")), scope: .all),
-                       .search(q: "", account: Fixture.ada, thread: "t1", lane: false))
+                       .search(q: "", account: Fixture.ada, thread: "t1", lane: nil))
         XCTAssertEqual(held(.search(Search(q: "category:receipt", lane: .papertrail))),
-                       .search(q: "category:receipt", account: nil, thread: nil, lane: true),
-                       "a lane's leaves out the Trash and Junk")
+                       .search(q: "category:receipt", account: nil, thread: nil, lane: .papertrail),
+                       "a lane is asked for by name")
         XCTAssertNil(held(.documents))
         XCTAssertNil(held(.desk(.brief)))
     }

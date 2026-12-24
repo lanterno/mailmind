@@ -125,7 +125,7 @@ fn a_list_made_by_what_a_person_did_with_their_mail_is_refused() {
         MailList::Inboxes { grouped: true, only: None },
         MailList::Inboxes { grouped: false, only: Some(MailTab::Unread) },
         MailList::Snoozed { account: None },
-        MailList::Search { q: "plan".to_owned(), account: None, thread: None, lane: false },
+        MailList::Search { q: "plan".to_owned(), account: None, thread: None, lane: None },
         MailList::NeedsYou {},
     ] {
         let refused = open(&session, list.clone()).err();

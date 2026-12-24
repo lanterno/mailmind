@@ -64,7 +64,7 @@ fn a_list_refuses_an_account_with_no_name_and_more_rows_than_a_screen_shows() {
     for list in [
         MailList::Folder { account: String::new(), folder: "INBOX".to_owned(), grouped: false, only: None },
         MailList::Waiting { account: none.clone() },
-        MailList::Search { q: "note".to_owned(), account: none, thread: None, lane: false },
+        MailList::Search { q: "note".to_owned(), account: none, thread: None, lane: None },
     ] {
         assert_eq!(kind(open(&w, list.clone())), Kind::Refused, "{list:?}");
     }

@@ -166,7 +166,7 @@ final class MeadowRailTests: XCTestCase {
         XCTAssertEqual(RailPlaces.current(view, in: entries, open: true), "view:v1")
 
         // With no views of a person's own, no button.
-        mailbox.views = mailbox.views.filter { Lane(view: $0.id) != nil }
+        mailbox.views = mailbox.views.filter { MailLane(view: $0.id) != nil }
         let lanes = RailPlaces.entries(mailbox, desk: DeskRail(brief: true))
         XCTAssertFalse(lanes.contains { $0.id == "views" })
     }

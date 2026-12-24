@@ -58,7 +58,7 @@ def calls(named=NOWHERE, account=w.ADA, said="Archive", *, view=1, group=None, r
         {"kind": "folder", **of, "folder": said, "grouped": True, "only": "unread"},
         {"kind": "inboxes", "grouped": True, "only": "unread"},
         *({"kind": kind, **of} for kind in ("snoozed", "muted", "waiting", "reply_later")),
-        {"kind": "search", "q": said, **of, "thread": said, "lane": False},
+        {"kind": "search", "q": said, **of, "thread": said, "lane": "feed"},
         {"kind": "needs_you"}, {"kind": "safe_to_file"}, {"kind": "topic", "label": said}]
     return [*(("/api/command", command) for command in commands),
             *(("/api/view/open", {"list": each, "keep": row, "shown": shown}) for each in lists),
@@ -71,8 +71,8 @@ def calls(named=NOWHERE, account=w.ADA, said="Archive", *, view=1, group=None, r
 # The fields a call may leave out, or give as null but for a flag: what a list is held to, the reader's row, a row's
 # conversation, an Undo's group.
 OPTIONAL = {"conversation", "group", "grouped", "keep", "lane", "only", "thread"}
-FLAGS = {"grouped", "lane"}         # false where left out, and never null
-CLOSED = {"command", "flag", "kind", "only", "preset", "verb"}
+FLAGS = {"grouped"}         # false where left out, and never null
+CLOSED = {"command", "flag", "kind", "only", "preset", "verb", "lane"}
 NATURAL = {"count", "first", "view"}
 
 

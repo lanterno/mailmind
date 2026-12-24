@@ -44,7 +44,7 @@ final class MobileMailboxTests: XCTestCase {
         XCTAssertEqual(Set(opened), [
             Self.inboxes, .folder(account: Fixture.ada, folder: "Archive", grouped: false, only: nil),
             .replyLater(account: Fixture.ada), .waiting(account: Fixture.ada), .snoozed(account: Fixture.ada),
-            .muted(account: Fixture.ada), .search(q: "receipts", account: nil, thread: nil, lane: false),
+            .muted(account: Fixture.ada), .search(q: "receipts", account: nil, thread: nil, lane: nil),
         ])
     }
 

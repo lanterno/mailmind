@@ -81,8 +81,8 @@ class Contract:
 
     def search(self, q, **held_to):
         """Every hit of a search, in every account unless `held_to` names one (`account`, and a `thread` of it), and as
-        a lane lists them with `lane`."""
-        return self.rows("search", q=q, **{"lane": False, **held_to})
+        a lane lists them with `lane` ("feed" or "papertrail")."""
+        return self.rows("search", q=q, **held_to)
 
     def row(self, account, folder, **by):
         """The row a folder lists of one message, by its `uid` there or its `key`."""

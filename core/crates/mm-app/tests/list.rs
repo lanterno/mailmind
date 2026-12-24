@@ -3,8 +3,8 @@
 #![allow(clippy::unwrap_used)]
 
 use mm_app::{
-    CloseView, FindRow, FolderSync, HearChange, LeftOut, MailConversation, MailList, MailTab, MessageCopy, MessageKey,
-    OpenList, OpenedList, RowName, RowsShown, ShowRows, TabCounts, ViewAnswer, ViewBatch,
+    CloseView, FindRow, FolderSync, HearChange, LeftOut, MailConversation, MailLane, MailList, MailTab, MessageCopy,
+    MessageKey, OpenList, OpenedList, RowName, RowsShown, ShowRows, TabCounts, ViewAnswer, ViewBatch,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -31,9 +31,15 @@ fn each_list_says_what_it_is_and_what_names_it() {
     both_ways(MailList::Waiting { account: None }, json!({"kind": "waiting"}));
     both_ways(MailList::ReplyLater { account: None }, json!({"kind": "reply_later"}));
     both_ways(
-        MailList::Search { q: "from:bo".to_owned(), account: Some(ada()), thread: Some("t1".to_owned()), lane: false },
-        json!({"kind": "search", "q": "from:bo", "account": "ada@example.test", "thread": "t1", "lane": false}),
+        MailList::Search { q: "from:bo".to_owned(), account: Some(ada()), thread: Some("t1".to_owned()), lane: None },
+        json!({"kind": "search", "q": "from:bo", "account": "ada@example.test", "thread": "t1"}),
     );
+    for (lane, name) in [(MailLane::Feed, "feed"), (MailLane::Papertrail, "papertrail")] {
+        both_ways(
+            MailList::Search { q: "is:receipt".to_owned(), account: None, thread: None, lane: Some(lane) },
+            json!({"kind": "search", "q": "is:receipt", "lane": name}),
+        );
+    }
     both_ways(MailList::NeedsYou {}, json!({"kind": "needs_you"}));
     both_ways(MailList::SafeToFile {}, json!({"kind": "safe_to_file"}));
     both_ways(MailList::Topic { label: "Invoices".to_owned() }, json!({"kind": "topic", "label": "Invoices"}));

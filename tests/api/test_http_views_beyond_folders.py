@@ -100,7 +100,7 @@ def quokkas(world, n):
 
 def test_a_message_a_search_finds_is_the_contracts_row(app, golden):
     golden.note("lunch, everywhere", app.search("lunch"))
-    golden.note("the Feed", app.search("is:newsletter", account=w.ADA, lane=True))
+    golden.note("the Feed", app.search("is:newsletter", account=w.ADA, lane="feed"))
 
 
 @pytest.mark.parametrize("q, account, fits", [
@@ -127,7 +127,7 @@ def test_a_search_sends_only_the_rows_a_shell_lacks(app, world):
 
 def test_a_window_holding_a_result_filed_off_is_not_found_until_the_search_hears_of_it(app, world):
     quokkas(world, 160)
-    held = HeldList(app, "search", q="quokka", account=w.ADA, lane=True, first=100, count=30)
+    held = HeldList(app, "search", q="quokka", account=w.ADA, lane="papertrail", first=100, count=30)
     gone = held.at[120]
     held.show(0, 20)
     assert app.file("trash", gone).status == 200
@@ -135,7 +135,7 @@ def test_a_window_holding_a_result_filed_off_is_not_found_until_the_search_hears
     assert app.post("/api/view/show", {"view": held.view, "shown": {"first": 100, "count": 30}}).status == 404
     batch = held.hear()                                                     # at the window asked last
     assert (batch["total"], batch["held_first"], batch["held_count"]) == (159, 50, 109)
-    new = app.search("quokka", account=w.ADA, lane=True)
+    new = app.search("quokka", account=w.ADA, lane="papertrail")
     assert held.holds(new) and gone["key"] not in keys(new)
 
 

@@ -63,7 +63,7 @@ describe("a list held as the core's view", () => {
   it("says what of the mail a person puts aside its list holds none of, as the core has it", async () => {
     const { openHeld } = await load(), leaves_out = { snoozed: true, muted: false };
     api.post.mockResolvedValueOnce(opened(1, batch(0, 3, [0, 3], 3), { leaves_out }));
-    expect((await openHeld({ kind: "search", q: "from:bo", lane: false }, null, TOP)).leavesOut).toEqual(leaves_out);
+    expect((await openHeld({ kind: "search", q: "from:bo" }, null, TOP)).leavesOut).toEqual(leaves_out);
   });
   it("keeps no row where there is no tab: every one is held", async () => {
     const { openHeld } = await load();
