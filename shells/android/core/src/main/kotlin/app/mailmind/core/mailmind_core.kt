@@ -5438,6 +5438,43 @@ public object FfiConverterTypeMailFlag: FfiConverterRustBuffer<MailFlag> {
 
 
 /**
+ * A search shown as a list of its own kind: the newsletters still to be read, or the receipts.
+ */
+
+enum class MailLane {
+    
+    FEED,
+    PAPERTRAIL;
+
+    
+
+
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeMailLane: FfiConverterRustBuffer<MailLane> {
+    override fun read(buf: ByteBuffer) = try {
+        MailLane.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: MailLane) = 4UL
+
+    override fun write(value: MailLane, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+/**
  * A list of mail a shell may show, which the core holds as a view.
  */
 sealed class MailList {
@@ -5510,13 +5547,14 @@ sealed class MailList {
     }
     
     /**
-     * What a search finds, in the account named or in every one. A `lane`'s leaves out the Trash and Junk.
+     * What a search finds, in the account named or in every one. A `lane`'s leaves out the Trash and Junk, and the
+     * Feed's what is archived.
      */
     data class Search(
         val `q`: kotlin.String, 
         val `account`: kotlin.String?, 
         val `thread`: kotlin.String?, 
-        val `lane`: kotlin.Boolean) : MailList()
+        val `lane`: app.mailmind.core.MailLane?) : MailList()
         
     {
         
@@ -5584,7 +5622,7 @@ public object FfiConverterTypeMailList : FfiConverterRustBuffer<MailList>{
                 FfiConverterString.read(buf),
                 FfiConverterOptionalString.read(buf),
                 FfiConverterOptionalString.read(buf),
-                FfiConverterBoolean.read(buf),
+                FfiConverterOptionalTypeMailLane.read(buf),
                 )
             8 -> MailList.NeedsYou
             9 -> MailList.SafeToFile
@@ -5649,7 +5687,7 @@ public object FfiConverterTypeMailList : FfiConverterRustBuffer<MailList>{
                 + FfiConverterString.allocationSize(value.`q`)
                 + FfiConverterOptionalString.allocationSize(value.`account`)
                 + FfiConverterOptionalString.allocationSize(value.`thread`)
-                + FfiConverterBoolean.allocationSize(value.`lane`)
+                + FfiConverterOptionalTypeMailLane.allocationSize(value.`lane`)
             )
         }
         is MailList.NeedsYou -> {
@@ -5714,7 +5752,7 @@ public object FfiConverterTypeMailList : FfiConverterRustBuffer<MailList>{
                 FfiConverterString.write(value.`q`, buf)
                 FfiConverterOptionalString.write(value.`account`, buf)
                 FfiConverterOptionalString.write(value.`thread`, buf)
-                FfiConverterBoolean.write(value.`lane`, buf)
+                FfiConverterOptionalTypeMailLane.write(value.`lane`, buf)
                 Unit
             }
             is MailList.NeedsYou -> {
@@ -6305,6 +6343,38 @@ public object FfiConverterOptionalTypeViewBatch: FfiConverterRustBuffer<ViewBatc
         } else {
             buf.put(1)
             FfiConverterTypeViewBatch.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeMailLane: FfiConverterRustBuffer<MailLane?> {
+    override fun read(buf: ByteBuffer): MailLane? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeMailLane.read(buf)
+    }
+
+    override fun allocationSize(value: MailLane?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeMailLane.allocationSize(value)
+        }
+    }
+
+    override fun write(value: MailLane?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeMailLane.write(value, buf)
         }
     }
 }

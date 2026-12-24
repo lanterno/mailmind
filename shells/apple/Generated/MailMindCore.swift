@@ -3552,6 +3552,75 @@ public func FfiConverterTypeMailFlag_lower(_ value: MailFlag) -> RustBuffer {
 
 
 /**
+ * A search shown as a list of its own kind: the newsletters still to be read, or the receipts.
+ */
+
+public enum MailLane: Equatable, Hashable {
+    
+    case feed
+    case papertrail
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MailLane: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMailLane: FfiConverterRustBuffer {
+    typealias SwiftType = MailLane
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MailLane {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .feed
+        
+        case 2: return .papertrail
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MailLane, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .feed:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .papertrail:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailLane_lift(_ buf: RustBuffer) throws -> MailLane {
+    return try FfiConverterTypeMailLane.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMailLane_lower(_ value: MailLane) -> RustBuffer {
+    return FfiConverterTypeMailLane.lower(value)
+}
+
+
+
+/**
  * A list of mail a shell may show, which the core holds as a view.
  */
 
@@ -3579,9 +3648,10 @@ public enum MailList: Equatable, Hashable {
     case replyLater(account: String?
     )
     /**
-     * What a search finds, in the account named or in every one. A `lane`'s leaves out the Trash and Junk.
+     * What a search finds, in the account named or in every one. A `lane`'s leaves out the Trash and Junk, and the
+     * Feed's what is archived.
      */
-    case search(q: String, account: String?, thread: String?, lane: Bool
+    case search(q: String, account: String?, thread: String?, lane: MailLane?
     )
     /**
      * The brief's: what needs you, what is safe to file, and a topic by its label.
@@ -3629,7 +3699,7 @@ public struct FfiConverterTypeMailList: FfiConverterRustBuffer {
         case 6: return .replyLater(account: try FfiConverterOptionString.read(from: &buf)
         )
         
-        case 7: return .search(q: try FfiConverterString.read(from: &buf), account: try FfiConverterOptionString.read(from: &buf), thread: try FfiConverterOptionString.read(from: &buf), lane: try FfiConverterBool.read(from: &buf)
+        case 7: return .search(q: try FfiConverterString.read(from: &buf), account: try FfiConverterOptionString.read(from: &buf), thread: try FfiConverterOptionString.read(from: &buf), lane: try FfiConverterOptionTypeMailLane.read(from: &buf)
         )
         
         case 8: return .needsYou
@@ -3686,7 +3756,7 @@ public struct FfiConverterTypeMailList: FfiConverterRustBuffer {
             FfiConverterString.write(q, into: &buf)
             FfiConverterOptionString.write(account, into: &buf)
             FfiConverterOptionString.write(thread, into: &buf)
-            FfiConverterBool.write(lane, into: &buf)
+            FfiConverterOptionTypeMailLane.write(lane, into: &buf)
             
         
         case .needsYou:
@@ -4343,6 +4413,30 @@ fileprivate struct FfiConverterOptionTypeViewBatch: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeViewBatch.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMailLane: FfiConverterRustBuffer {
+    typealias SwiftType = MailLane?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMailLane.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMailLane.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
