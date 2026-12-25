@@ -446,6 +446,22 @@ final class MeadowRowsTests: XCTestCase {
         XCTAssertTrue(controller.table.selectedRowIndexes.isEmpty)
     }
 
+    /// A click with ⌘ held, as AppKit sends it to the table.
+    func testAClickWithCommandHeldMarksItsRowAndOpensNothing() async throws {
+        let (app, list, controller) = try await table(brief: nil)
+        let window = shown(controller)
+        defer { window.close() }
+        let table = controller.table
+        let at = table.convert(NSPoint(x: 200, y: table.rect(ofRow: 1).maxY - 8), to: nil)
+        table.mouseDown(with: try XCTUnwrap(NSEvent.mouseEvent(
+            with: .leftMouseDown, location: at, modifierFlags: .command, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+        XCTAssertEqual(app.mailbox.marked, [MailCopy(try XCTUnwrap(list.row(at: 1)))])
+        XCTAssertTrue(app.mailbox.marking)
+        XCTAssertNil(app.selection.copy)
+        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 1))
+    }
+
     func testMarkedRowsShowTheirChecksAndTheRowOpenBesideThemShowsAsChosen() async throws {
         let (app, _, controller) = try await table(brief: nil)
         let window = shown(controller)
@@ -602,6 +618,47 @@ final class MeadowRowsTests: XCTestCase {
         XCTAssertEqual(table.rect(ofRow: 3).height, today, "today's third row now, under no head")
         XCTAssertEqual(table.rect(ofRow: 4).height, days, "the row that starts the days before")
         XCTAssertEqual(table.numberOfRows, total + 1)
+        withExtendedLifetime(app) {}
+    }
+
+    /// Mail that comes in above a list scrolled down moves no message on screen, one at a time or hundreds at once: the
+    /// row under a still pointer stays the same message's.
+    func testMailComingInAboveLeavesTheMessagesOnScreenWhereTheyStand() async throws {
+        let core = FakeCore(), above = Locked(0), now = Int64(Date().timeIntervalSince1970)
+        core.lists { _ in
+            let added = above.value
+            return FakeCore.Listed(total: 2_000 + added) { position in
+                position < added ? Fixture.row(500_000 + added - position, date: now)
+                    : Fixture.row(position - added + 1, date: now - Int64(position - added) * 3_600)
+            }
+        }
+        let list = MailListModel(Self.inbox, calls: core)
+        list.start()
+        await until { list.row(at: 0) != nil }
+        let app = MailApp()
+        let look = RowLook(inks: RowInks.of(.day, light: .day, highContrast: false), measure: RowMeasure(.comfortable),
+                           accounts: [Fixture.ada])
+        let controller = MailboxTableController(list: list, mailbox: app.mailbox, look: look, sections: true)
+        let window = shown(controller)
+        defer { window.close() }
+        let table = controller.table, clip = controller.scrollView.contentView
+        /// The first message on screen, and how far into its row the screen starts.
+        func top() -> (key: Int?, offset: CGFloat) {
+            table.layoutSubtreeIfNeeded()
+            let row = table.row(at: NSPoint(x: 1, y: clip.bounds.minY))
+            return (list.row(at: row).map { Int($0.key) }, clip.bounds.minY - table.rect(ofRow: row).minY)
+        }
+        clip.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: 400).minY + 10))
+        controller.scrollView.reflectScrolledClipView(clip)
+        await until { top().key != nil }
+        let stood = top()
+        for added in [1, 2, 700] {
+            above.value = added
+            list.refresh()
+            await until { list.total == 2_000 + added && top().key != nil }
+            XCTAssertEqual(top().key, stood.key, "\(added) came in")
+            XCTAssertEqual(top().offset, stood.offset, accuracy: 1, "\(added) came in")
+        }
         withExtendedLifetime(app) {}
     }
 

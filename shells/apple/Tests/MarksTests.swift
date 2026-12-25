@@ -137,6 +137,31 @@ final class MarksTests: XCTestCase {
         XCTAssertEqual(controller.table.selectedRowIndexes, IndexSet((0..<450).filter { world.list.row(at: $0) != nil }))
     }
 
+    /// ⌘ on a row marks it and opens nothing, after everything marked was let go of too; one still on its way far down
+    /// is marked as it comes, beside those marked before it.
+    func testACommandClickMarksAndNeverOpens() async throws {
+        let world = try await world(), mailbox = world.mailbox, controller = table(world)
+        controller.table.selectAll(nil)
+        await until { mailbox.unheld.isEmpty }
+        controller.keepLastChosen()
+        XCTAssertFalse(mailbox.hasTarget)
+
+        XCTAssertTrue(controller.commandClick(row: 2))
+        XCTAssertEqual(mailbox.marked, [MailCopy(rows[2])])
+        XCTAssertTrue(mailbox.marking)
+        world.gate.shut()
+        XCTAssertNil(world.list.row(at: 400))
+        XCTAssertTrue(controller.commandClick(row: 400))
+        world.gate.open()
+        await until { mailbox.marked.count == 2 }
+        XCTAssertEqual(mailbox.marks, [MailCopy(rows[2]), MailCopy(rows[400])])
+        XCTAssertNil(world.app.selection.copy, "nothing opened")
+
+        XCTAssertTrue(controller.commandClick(row: 2))
+        XCTAssertEqual(mailbox.marked, [MailCopy(rows[400])], "and again takes the mark off")
+        XCTAssertFalse(controller.commandClick(row: -1), "under the last row there is nothing to mark")
+    }
+
     /// ⌘ adds a row to the marks or takes one off, held or still coming, and those scrolled away stay.
     func testACommandClickKeepsTheMarksScrolledAway() async throws {
         let world = try await world(), mailbox = world.mailbox, controller = table(world), table = controller.table

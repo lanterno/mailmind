@@ -873,6 +873,48 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertNil(mailbox.toast?.undo)
     }
 
+    // MARK: Through a lane
+
+    /// j and k go through a lane's rows, and more are read at the last one read. From the paper trail across the window
+    /// j opens the first receipt of the month shown.
+    func testJAndKGoThroughALanesRows() async throws {
+        let hits = (1...250).map { Fixture.row($0, unread: $0 == 4, date: 1_793_000_000 - Int64($0) * 86_400) }
+        let server = Fixture.server(rows: hits, grouped: false)
+        server.lists { _ in FakeCore.Listed(hits) }
+        let app = await opened(server), mailbox = app.mailbox
+        mailbox.chose([])
+        app.place = .search(Search(q: "category:receipt", lane: .papertrail))
+        await until { mailbox.lane?.loaded == true }
+        let lane = try XCTUnwrap(mailbox.lane)
+        XCTAssertNil(app.list)
+        func open() -> Int? { app.selection.copy?.key }
+        mailbox.move(by: 1)
+        XCTAssertEqual(open(), 1)
+        mailbox.move(by: 1)
+        mailbox.move(by: 1)
+        XCTAssertEqual(open(), 3)
+        mailbox.move(by: -1)
+        XCTAssertEqual(open(), 2)
+        XCTAssertTrue(mailbox.moveUnread(by: 1))
+        XCTAssertEqual(open(), 4)
+
+        XCTAssertEqual(lane.hits.count, 200)
+        mailbox.chose([lane.hits[199]])
+        mailbox.move(by: 1)
+        await until { open() == 201 }
+        XCTAssertEqual(lane.hits.count, 250)
+        mailbox.chose([lane.hits[249]])
+        mailbox.move(by: 1)
+        XCTAssertEqual(open(), 250)
+        XCTAssertEqual(mailbox.toast?.text, "No more messages below")
+
+        app.open(nil)
+        let month = Ledger.yearMonth(lane.hits[90])
+        lane.month = month
+        mailbox.move(by: 1)
+        XCTAssertEqual(open(), Int(try XCTUnwrap(lane.hits.first { Ledger.yearMonth($0) == month }).key))
+    }
+
     func testEditUndoUndoesWhatTheMailboxDid() async throws {
         let server = Fixture.server(grouped: false)
         let app = await opened(server)
@@ -951,6 +993,35 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertFalse(undo.canUndo)
         XCTAssertTrue(mailbox.offered.isEmpty)
         withExtendedLifetime(next) {}
+    }
+
+    /// Two mail windows on the one mailbox: each one's Undo is of what was done in it, whichever did something last.
+    /// The toast shows in both, and its Undo takes back what it says.
+    func testEachWindowsUndoTakesBackWhatWasDoneInIt() async throws {
+        let server = Fixture.server(rows: (1...6).map { Fixture.row($0) }, grouped: false)
+        let app = await opened(server), mailbox = app.mailbox, top = UndoManager(), bottom = UndoManager()
+        for (window, verb) in [(top, FilingVerb.archive), (bottom, .trash), (top, .archive), (bottom, .trash)] {
+            window.groupsByEvent = false
+            mailbox.undoManager = window
+            window.beginUndoGrouping()
+            await mailbox.fileNow(verb, rows: [try XCTUnwrap(app.list?.row(at: 0))])
+            window.endUndoGrouping()
+        }
+        XCTAssertEqual([top.undoActionName, bottom.undoActionName], ["Archive", "Delete"])
+
+        mailbox.undoManager = top
+        mailbox.undo()
+        await until { server.commands.count == 5 }
+        XCTAssertEqual(server.commands.last, .undo(group: "command:4"), "the toast's, done in the other window")
+        await until { mailbox.toast?.text.hasSuffix("undone") == true }
+        mailbox.undo()
+        await until { server.commands.count == 6 }
+        XCTAssertEqual(server.commands.last, .undo(group: "command:3"), "none stands: this window's last")
+        top.undo()
+        await until { server.commands.count == 7 }
+        XCTAssertEqual(server.commands.last, .undo(group: "command:1"), "⌘Z goes on to the one before it here")
+        XCTAssertFalse(top.canUndo)
+        XCTAssertTrue(bottom.canUndo)
     }
 
     /// A mail server may refuse a filing before the core's answer to it was read: its Undo is never offered then.
