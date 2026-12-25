@@ -24,6 +24,11 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
     (`shells/desktop`). Whether it then shares `mcp serve`'s engine, rather than keep a second copy of the mail,
     is to be decided.
   - **Android**, if a foreground service proves able to hold it.
+- **Thousands of messages filed, or undone, in batches** · medium value · effort M ·
+  [#125](https://github.com/lanterno/mailmind/issues/125) — A command takes any number of messages, but the change queue
+  and its Undo ask the server for one at a time (`MailCommands::apply_one`, `take_back`), so an Undo of 3,000 took five
+  minutes on the Mac, and answers only at its end. A sweep's Undo already moves 200 at once
+  (`ServerOps::move_back_many`, through `Reverser::together`): take the queue's moves, and their way back, the same way.
 - **Maintenance the command line did** · low value · effort S · [#87](https://github.com/lanterno/mailmind/issues/87) — Nothing moves every account's
   password into the Keychain at once, says whether each credential resolves without a sync, or shows AI spending by
   day as a table. Decide which are wanted, as subcommands of `mailmind-server` (as `db compact` and `db rethread`
