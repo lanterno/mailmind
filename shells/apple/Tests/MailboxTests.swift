@@ -484,8 +484,8 @@ final class MailboxVerbsTests: XCTestCase {
     func testALinkInASentenceKeepsNoRoomAtItsSides() {
         func width(_ view: some View) -> CGFloat { NSHostingView(rootView: view.meadowLight(.day)).fittingSize.width }
         let words = width(Text("Everything").font(.meadow(.ui, 12.5, .bold)).underline())
-        let inline = width(Button("Everything") {}.buttonStyle(MeadowLinkStyle(inline: true)))
-        let alone = width(Button("Everything") {}.buttonStyle(MeadowLinkStyle()))
+        let inline = width(Button("Everything") {}.meadowLink(inline: true))
+        let alone = width(Button("Everything") {}.meadowLink())
         XCTAssertEqual(inline, words, accuracy: 0.5)
         XCTAssertEqual(alone, words + 8, accuracy: 0.5)
     }
