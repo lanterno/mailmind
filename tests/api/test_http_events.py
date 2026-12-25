@@ -304,6 +304,21 @@ def test_a_round_of_summaries_tells_the_open_tabs_how_many_landed(app, world, ai
     s.close()
 
 
+def test_an_undo_of_a_change_still_on_its_way_tells_what_counts_those(app, world):
+    """No server hears of one taken back before it landed, so nothing lands to say that it no longer waits."""
+    world.server.drop("SELECT", user=w.ADA)
+    assert app.file("archive", world.copy("ada-inbox-05-receipt.eml")).status == 200
+    app.settle()                                                               # its try, which finds no server
+    assert app.get("/api/pending").json["waiting"] == 1
+    s = Stream(app)
+    s.frame()
+    assert app.undo().status == 200
+    assert app.get("/api/pending").json["waiting"] == 0
+    heard = [s.event().split("\n")[1] for _ in range(2)]
+    s.close()
+    assert heard == ["event: undo-done", "event: commands-changed"]
+
+
 def test_an_undo_with_nothing_left_to_take_back_is_told_to_every_client(app, world):
     """Whichever client took it back, or dropped it from the tray, the rest offer it no more (`undo-gone`)."""
     copies = [world.copy(name) for name in ("ada-inbox-05-receipt.eml", "ada-inbox-04-ci.eml")]
