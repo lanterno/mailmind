@@ -257,7 +257,7 @@ describe("Undo", () => {
 
   it("offers again what stays to be tried again, so z asks for that and not what was done before it", async () => {
     offerUndo("Archived 3", "command:a");
-    vi.mocked(post).mockRejectedValueOnce(new ApiError(502, { detail: "couldn’t undo" }))
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(502, { detail: "Couldn’t undo: the mail server didn’t answer in time." }))
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(undone({ failed: 2 }))
       .mockRejectedValueOnce(new ApiError(404, { empty: true }));
@@ -277,7 +277,7 @@ describe("Undo", () => {
       .mockResolvedValueOnce(done({ undo_group: "command:b" })).mockResolvedValue(undone());
     const undoing = undo(qc);
     await fileRow(qc, "trash", alone(one), null);
-    no(new ApiError(502, { detail: "couldn’t undo" }));
+    no(new ApiError(502, { detail: "Couldn’t undo: the mail server didn’t answer in time." }));
     await undoing;
     expect(undoFloat.shown.get()).toMatchObject({ words: "Trashed" });
     await undo(qc);
@@ -307,7 +307,10 @@ describe("Undo", () => {
     vi.mocked(post).mockRejectedValueOnce(new ApiError(404, { empty: true }));
     await undo(qc);
     expect(toast).toHaveBeenLastCalledWith("Nothing to undo");
-    vi.mocked(post).mockRejectedValueOnce(new ApiError(502, { detail: "couldn’t undo" }));
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(502, { detail: "Couldn’t undo: the mail server didn’t answer in time." }));
+    await undo(qc);
+    expect(toast).toHaveBeenLastCalledWith("Couldn’t undo: the mail server didn’t answer in time.");
+    vi.mocked(post).mockRejectedValueOnce(new ApiError(500, { detail: "request failed" }));
     await undo(qc);
     expect(toast).toHaveBeenLastCalledWith("Couldn’t undo");
     expect(qc.removeQueries).not.toHaveBeenCalled();

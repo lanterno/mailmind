@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AI_OVER_HEADER, ApiError, refusalOf, request } from "./client";
+import { AI_OVER_HEADER, ApiError, refusalOf, saidOf, request } from "./client";
 
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -58,6 +58,11 @@ describe("request", () => {
     expect(refusalOf(new ApiError(404, { detail: "not found" }))?.detail).toBe("not found");
     expect(refusalOf(new ApiError(409, {}))).not.toBeNull();
     for (const e of [new ApiError(500, { detail: "send failed" }), new ApiError(502, {}), new Error("offline"), null]) expect(refusalOf(e)).toBeNull();
+  });
+
+  it("has the server's words for its no and for a mail server it couldn't reach, and none for a fault of its own", () => {
+    expect([404, 502, 500].map((status) => saidOf(new ApiError(status, { detail: "said" })))).toEqual(["said", "said", ""]);
+    expect(saidOf(new Error("offline"))).toBe("");
   });
 
   it("at the limit, a request nobody asked about gets the error", async () => {

@@ -779,7 +779,7 @@ final class MailboxVerbsTests: XCTestCase {
                     return FakeCore.wentWell(command, group: command.rows.first?.copy.key == 1 ? "first" : "second")
                 }
                 await gate.passes()
-                guard goes || group == "second" else { throw FakeCore.problem(502, "The mail server is away") }
+                guard goes || group == "second" else { throw FakeCore.problem(502, "Couldn’t undo: the mail server didn’t answer in time.") }
                 return FakeCore.wentWell(command)
             }
             mailbox.chose([try XCTUnwrap(app.list?.row(at: 0))])
@@ -793,9 +793,9 @@ final class MailboxVerbsTests: XCTestCase {
             undo.endUndoGrouping()
             let open = app.selection.copy
             gate.open()
-            await until { mailbox.toast?.text == (goes ? "Trashed" : "Couldn’t undo") && !mailbox.isAnswering }
+            await until { mailbox.toast?.text == (goes ? "Trashed" : "Couldn’t undo: the mail server didn’t answer in time.") && !mailbox.isAnswering }
             try await Task.sleep(for: .milliseconds(50))
-            XCTAssertEqual(mailbox.toast?.text, goes ? "Trashed" : "Couldn’t undo")
+            XCTAssertEqual(mailbox.toast?.text, goes ? "Trashed" : "Couldn’t undo: the mail server didn’t answer in time.")
             XCTAssertEqual(app.selection.copy, open, "goes: \(goes)")
             mailbox.undo()
             await until { server.commands.count == 4 }
@@ -857,12 +857,12 @@ final class MailboxVerbsTests: XCTestCase {
         let last = Undoable(name: "Delete", group: "command:2")
         XCTAssertEqual(mailbox.toast?.undo, last)
 
-        server.runs { _ in throw FakeCore.problem(502, "The mail server is away") }
+        server.runs { _ in throw FakeCore.problem(502, "Couldn’t undo: the mail server didn’t answer in time.") }
         for asked in 3...4 {
             mailbox.undo()
             await until { server.commands.count == asked && mailbox.toast != nil }
             XCTAssertEqual(server.commands.last, .undo(group: "command:2"))
-            XCTAssertEqual(mailbox.toast?.text, "Couldn’t undo")
+            XCTAssertEqual(mailbox.toast?.text, "Couldn’t undo: the mail server didn’t answer in time.")
             XCTAssertEqual(mailbox.toast?.undo, last, "offered again")
         }
 

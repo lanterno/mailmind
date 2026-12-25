@@ -227,10 +227,10 @@ final class MobileMailboxTests: XCTestCase {
         XCTAssertEqual(mailbox.notice?.undo, undo)
         XCTAssertEqual(mailbox.notice?.refused, true)
 
-        core.runs { _ in throw FakeCore.problem(502, "couldn’t undo") }
+        core.runs { _ in throw FakeCore.problem(502, "Couldn’t undo: the mail server didn’t answer in time.") }
         mailbox.notice = notice
         await mailbox.undo(notice)
-        XCTAssertEqual(mailbox.notice?.text, "Couldn’t undo")
+        XCTAssertEqual(mailbox.notice?.text, "Couldn’t undo: the mail server didn’t answer in time.")
         XCTAssertEqual(mailbox.notice?.undo, undo)
         XCTAssertEqual(mailbox.notice?.refused, true)
 
@@ -282,7 +282,7 @@ final class MobileMailboxTests: XCTestCase {
             core.runs { command in
                 guard case .undo = command else { return FakeCore.wentWell(command, group: "command:later") }
                 await gate.passes()
-                guard goes else { throw FakeCore.problem(502, "The mail server is away") }
+                guard goes else { throw FakeCore.problem(502, "Couldn’t undo: the mail server didn’t answer in time.") }
                 return FakeCore.wentWell(command)
             }
             let notice = MobileNotice("Archived", undo: Undoable(name: "Archive", group: "command:earlier"))
@@ -294,7 +294,7 @@ final class MobileMailboxTests: XCTestCase {
             await undoing.value
             XCTAssertEqual(mailbox.notice?.text, "Trashed")
             XCTAssertEqual(mailbox.notice?.undo, Undoable(name: "Delete", group: "command:later"))
-            XCTAssertEqual(mailbox.issue, goes ? nil : "Couldn’t undo")
+            XCTAssertEqual(mailbox.issue, goes ? nil : "Couldn’t undo: the mail server didn’t answer in time.")
         }
     }
 
@@ -328,7 +328,7 @@ final class MobileMailboxTests: XCTestCase {
         let mailbox = await window(core)
         core.runs { _ in
             await gate.passes()
-            throw FakeCore.problem(502, "The mail server is away")
+            throw FakeCore.problem(502, "Couldn’t undo: the mail server didn’t answer in time.")
         }
         let notice = MobileNotice("Archived", undo: Undoable(name: "Archive", group: "command:1"))
         mailbox.notice = notice
@@ -338,7 +338,7 @@ final class MobileMailboxTests: XCTestCase {
                                 data: #"{"given_back": {"op": "trash", "why": "refused"}}"#))
         gate.open()
         await undoing.value
-        XCTAssertEqual(mailbox.notice?.text, "Couldn’t undo")
+        XCTAssertEqual(mailbox.notice?.text, "Couldn’t undo: the mail server didn’t answer in time.")
         XCTAssertEqual(mailbox.notice?.undo, notice.undo)
         XCTAssertEqual(mailbox.issue, "Couldn’t delete — the server refused it")
     }

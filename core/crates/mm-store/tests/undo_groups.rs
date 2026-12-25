@@ -121,6 +121,7 @@ impl Reverser for Swept {
         match mid(entry) {
             "refused" => Err(READ_ONLY.into()),
             "unheard" => Err(NotReversed::Silence(Fault::new("Timeout"))),
+            "unreached" => Err(NotReversed::Unreached(Fault::new("ConnectionRefused"))),
             _ => Ok(went_back(entry)),
         }
     }
@@ -225,6 +226,18 @@ fn a_silent_server_is_asked_once_and_every_other_goes_on() {
     assert_eq!((done.reversed, done.failed), (1, 3));
     assert_eq!(asked.all(), ["gate ada@example.test", "one unheard", "gate bea@example.test", "one m2"]);
     assert_eq!(mids(&undo.entries().unwrap()[0]), ["m1", "m3", "unheard"]);
+}
+
+#[test]
+fn a_group_its_server_kept_from_going_back_says_why_and_waits_on_the_stack() {
+    for (stopped, why) in [("unheard", "didn\u{2019}t answer in time"), ("unreached", "couldn\u{2019}t be reached")] {
+        let dir = tempfile::tempdir().unwrap();
+        let (undo, _) = stack(dir.path(), &[child("move", "ada@example.test", stopped)]);
+        let Err(Failure::Problem(no)) = undo.undo_group("ug-1") else { panic!("{stopped}: it went back") };
+        assert_eq!(no.kind, Kind::Unreachable);
+        assert_eq!(no.said, format!("Couldn\u{2019}t undo: the mail server {why}. Try again in a moment."));
+        assert_eq!(undo.entries().unwrap().len(), 1);
+    }
 }
 
 #[test]

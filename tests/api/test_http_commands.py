@@ -300,7 +300,8 @@ def test_an_undo_its_server_stopped_says_so_and_can_be_asked_again(app, world):
     world.server.fail("LOGIN", user=w.ADA, times=None)
     world.server.end_connections(w.ADA)
     r = app.undo()
-    assert (r.status, r.json) == (502, problems.unreachable("couldn’t undo"))
+    assert (r.status, r.json) == (502, problems.unreachable(
+        "Couldn’t undo: the mail server couldn’t be reached. Try again in a moment."))
     world.server.clear_faults()
     done(app.undo(), count=1, undone="Archived")
     assert boxes(world, RECEIPT) == {"INBOX"}
