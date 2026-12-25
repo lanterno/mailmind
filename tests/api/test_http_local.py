@@ -161,6 +161,21 @@ def test_reply_later_records_when_the_thread_last_moved(app, world):
     assert row["last_msg_ts"] == client["ts"]
 
 
+def test_a_conversation_done_with_in_reply_later_isnt_waited_on_until_more_comes_in_it(app, world, ai):
+    app.work("assess")
+    name = "bea-inbox-02-security.eml"                      # the next test's: waited on once it is four days old
+    alert = world.row(name)
+    app.command("reply_later", world.copy(name), on=True)
+    app.clock.shift(timedelta(days=4))
+    app.command("reply_later", world.copy(name), on=False)
+    app.work("follow-ups")
+    assert app.rows("waiting", account=w.BEA) == app.rows("reply_later", account=w.BEA) == []
+    more = w.variant(name, Message_ID="<signin-again@bank.example.test>", Date="Mon, 02 Nov 2026 13:00:00 +0000")
+    world.deliver(w.BEA, "INBOX", f"In-Reply-To: {alert['message_id']}\r\n".encode() + more, flags=(r"\Seen",))
+    app.work("follow-ups")
+    assert [row["thread"] for row in app.rows("waiting", account=w.BEA)] == [alert["thread_id"]], "more came since"
+
+
 def test_a_received_nudge_stops_after_the_expiry_window(app, world, ai):
     app.work("assess")
     alert = world.row("bea-inbox-02-security.eml")          # in Bea's Inbox, read, unanswered, 31 Oct

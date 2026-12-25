@@ -1,6 +1,6 @@
 //! Attention's rules with no database: when a snooze wakes, how a person's task reads, and what a follow-up becomes.
 
-use mm_attention::followups::{self, FollowUp, dismissed, pinned, unpinning_ends, waiting_item};
+use mm_attention::followups::{self, FollowUp, dismissed, is_over, pinned, unpinned, waiting_item};
 use mm_attention::ports::{Copy, WaitingRow};
 use mm_attention::snoozing::{
     PRESETS, Restoration, Wakes, copy_named, in_window, preset_wakes, restorations, wake_time,
@@ -152,13 +152,18 @@ fn a_pin_supersedes_a_nudge_and_keeps_when_it_was_sent() {
 }
 
 #[test]
-fn a_dismissal_stays_and_unpinning_ends_only_a_pin() {
+fn a_dismissal_stays_and_a_pin_taken_off_is_done_with_as_the_thread_stands() {
     let gone = dismissed(Some(sent()), "now").expect("a row");
     assert_eq!((gone.state.as_str(), gone.resolved_at.as_deref()), (followups::DISMISSED, Some("now")));
+    assert!(!is_over(&gone), "nothing starts another on its thread");
     assert_eq!(dismissed(None, "now"), None);
-    assert!(!unpinning_ends(Some(&sent())));
-    assert!(unpinning_ends(Some(&pinned(None, None, "now"))));
-    assert!(!unpinning_ends(None));
+
+    let pin = pinned(Some(sent()), Some(500), "then");
+    assert!(!is_over(&pin));
+    let done = unpinned(Some(pin), Some(700), "now").expect("a row");
+    assert_eq!((done.last_msg_ts, done.resolved_at.as_deref()), (Some(700), Some("now")));
+    assert!(is_over(&done), "what is new on its thread may start another");
+    assert_eq!((unpinned(Some(sent()), Some(700), "now"), unpinned(None, None, "now")), (None, None), "only a pin");
 }
 
 #[test]
