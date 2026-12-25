@@ -118,15 +118,15 @@ fn tried_later(app: &App, accepting: Accepting) {
 }
 
 /// `group`'s things taken back, or with none the last thing done. One a server couldn't be asked about is on the stack
-/// again for another try, and `Undo` has logged why. A read-only process asks no server: what it would have reversed
-/// stays on the stack for a full run.
+/// again for another try, and `Undo` has logged why, and says it where nothing went back. A read-only process asks no
+/// server: what it would have reversed stays on the stack for a full run.
 fn undone(app: &App, group: Option<&str>) -> Result<CommandDone, Failure> {
     let done = match group {
         Some(group) => app.undo.undo_group(group),
         None => app.undo.undo_last(),
     };
     let Undone { label, reversed, failed, waiting_for_full_run } = done.map_err(|failure| match failure {
-        Failure::Fault(fault) if fault != READ_ONLY => Problem::new(Kind::Unreachable, "couldn\u{2019}t undo").into(),
+        Failure::Fault(fault) if fault != READ_ONLY => Problem::new(Kind::Unreachable, "Couldn\u{2019}t undo").into(),
         failure => failure,
     })?;
     Ok(CommandDone {

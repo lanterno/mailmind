@@ -44,17 +44,17 @@ pub struct Undone {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Stopped {
     refused: usize,
-    fault: Option<Fault>,
+    why: Option<NotReversed>,
 }
 
 impl Stopped {
-    /// `members` that didn't go back for `fault`: a read-only process's refusal is counted, and anything else logged.
-    fn by(&mut self, fault: Fault, members: usize) {
-        if fault == READ_ONLY {
+    /// `members` that didn't go back for `why`: a read-only process's refusal is counted, and anything else logged.
+    fn by(&mut self, why: NotReversed, members: usize) {
+        if why == NotReversed::Fault(READ_ONLY) {
             self.refused += members;
         } else {
-            log::warning(TAG, "a group member: %(why)s", &[(Field::Why, fault.class)], None);
-            self.fault = Some(fault);
+            log::warning(TAG, "a group member: %(why)s", &[(Field::Why, why.fault().class)], None);
+            self.why = Some(why);
         }
     }
 }
@@ -64,7 +64,16 @@ impl Stopped {
 pub enum NotReversed {
     /// Its account's server said nothing in all the time an answer is given, and would say as little to the next.
     Silence(Fault),
+    /// Its account's server couldn't be reached, or let no one in.
+    Unreached(Fault),
     Fault(Fault),
+}
+
+impl NotReversed {
+    fn fault(self) -> Fault {
+        let (NotReversed::Silence(fault) | NotReversed::Unreached(fault) | NotReversed::Fault(fault)) = self;
+        fault
+    }
 }
 
 impl From<Fault> for NotReversed {
@@ -206,6 +215,9 @@ pub struct Undo {
 }
 
 const COULDNT: &str = "couldn\u{2019}t undo \u{2014} the message may have moved";
+/// What an Undo says when nothing went back because its server said nothing, or couldn't be reached.
+const SILENT: &str = "Couldn\u{2019}t undo: the mail server didn\u{2019}t answer in time. Try again in a moment.";
+const UNREACHED: &str = "Couldn\u{2019}t undo: the mail server couldn\u{2019}t be reached. Try again in a moment.";
 
 impl Undo {
     pub fn new(
@@ -250,12 +262,12 @@ impl Undo {
     fn reverse_members(&self, newest_first: &[Value]) -> (Vec<bool>, Stopped) {
         let mut out = Vec::with_capacity(newest_first.len());
         let mut stopped = Stopped::default();
-        let mut silent: HashMap<&str, Fault> = HashMap::new();
+        let mut silent: HashMap<&str, NotReversed> = HashMap::new();
         let mut at = 0;
         while let Some(first) = newest_first.get(at) {
             let (kind, gate) = (kind_of(first), gate_of(first));
-            if let Some(fault) = gate.and_then(|account| silent.get(account)) {
-                stopped.by(*fault, 1);
+            if let Some(why) = gate.and_then(|account| silent.get(account)) {
+                stopped.by(*why, 1);
                 out.push(false);
                 at += 1;
                 continue;
@@ -272,11 +284,10 @@ impl Undo {
             match caught(|| self.on_gate(gate, reversal)).unwrap_or_else(|panic| Err(panic.into())) {
                 Ok(went) => out.extend((0..run).map(|k| went.get(k).copied().unwrap_or(false))),
                 Err(why) => {
-                    let (NotReversed::Silence(fault) | NotReversed::Fault(fault)) = why;
                     if let (NotReversed::Silence(_), Some(account)) = (why, gate) {
-                        silent.insert(account, fault);
+                        silent.insert(account, why);
                     }
-                    stopped.by(fault, run);
+                    stopped.by(why, run);
                     out.resize(at + run, false);
                 }
             }
@@ -286,9 +297,9 @@ impl Undo {
     }
 
     /// Take the last thing done off the stack and reverse it: what went back of it, and how much didn't. Nothing to
-    /// undo is NotFound (`empty`), and none of it going back a Conflict, or the fault that stopped it: `READ_ONLY`
-    /// where a read-only process would have to ask a server. What didn't go back is on the stack again, where it stood,
-    /// for another try.
+    /// undo is NotFound (`empty`), and none of it going back a Conflict; Unreachable, in words, where its server is why;
+    /// or the fault that stopped it: `READ_ONLY` where a read-only process would have to ask a server. What didn't go
+    /// back is on the stack again, where it stood, for another try.
     pub fn undo_last(&self) -> Result<Undone, Failure> {
         self.undo(None)
     }
@@ -330,9 +341,13 @@ impl Undo {
             return Err(match stopped {
                 // It asked no server: it stays to undo on a full run, and isn't an error.
                 Stopped { refused: 1.., .. } => READ_ONLY.into(),
-                Stopped { fault: Some(fault), .. } => {
-                    log::error(TAG, "error", &[], Some(fault.class));
-                    fault.into()
+                Stopped { why: Some(why), .. } => {
+                    log::error(TAG, "error", &[], Some(why.fault().class));
+                    match why {
+                        NotReversed::Silence(_) => Problem::new(Kind::Unreachable, SILENT).into(),
+                        NotReversed::Unreached(_) => Problem::new(Kind::Unreachable, UNREACHED).into(),
+                        NotReversed::Fault(fault) => fault.into(),
+                    }
                 }
                 _ => Problem::new(Kind::Conflict, COULDNT).into(),
             });

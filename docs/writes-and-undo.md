@@ -333,8 +333,8 @@
   can be undone (`Undo::undo_last`), whichever of a person's apps did it.
 - An Undo tries every child, newest first. Those it couldn't reverse (a refusal, not found, a failure) go back on the
   stack as a smaller group, and the answer counts both (`count`, `failed`). When none went back it is a
-  `Kind::Conflict`, or the 502 "couldn’t undo" where a server couldn't be asked, and with nothing to undo a
-  `Kind::NotFound` (`empty`). A reversal reports a server NO as not reversed (`MailCommands::take_back`,
+  `Kind::Conflict`, or a 502 whose words say that the mail server didn't answer or couldn't be reached, which every
+  client shows, and with nothing to undo a `Kind::NotFound` (`empty`). A reversal reports a server NO as not reversed (`MailCommands::take_back`,
   `ServerOps::move_back_many`), never as done. A group with nothing left to take back, by an Undo of all of it, a
   refusal or a Discard, is told to every client (`undo-gone`), and none offers its Undo any more. What goes back on the
   stack stands where it stood, as old as it was, with what was pushed under its group meanwhile beside it

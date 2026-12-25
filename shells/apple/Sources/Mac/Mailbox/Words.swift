@@ -124,9 +124,12 @@ enum Words {
         return "\(done.undone.flatMap { $0.isEmpty ? nil : $0 } ?? "Action") undone"
     }
 
-    /// Why an Undo took nothing back: read only's own words, that there is nothing to take back, or the core's reason.
+    /// Why an Undo took nothing back: read only's own words, that there is nothing to take back, or the core's reason,
+    /// a mail server it couldn't reach (502) among them.
     static func notUndone(_ error: any Error) -> String {
-        guard let problem = error as? Problem, problem.isRefusal else { return String(localized: "Couldn’t undo") }
+        guard let problem = error as? Problem, problem.isRefusal || problem.status == 502 else {
+            return String(localized: "Couldn’t undo")
+        }
         if problem.isReadOnly { return ReadOnlyWords.refused }
         if problem.more["empty"] == .bool(true) { return String(localized: "Nothing to undo") }
         return problem.detail ?? String(localized: "Couldn’t undo")

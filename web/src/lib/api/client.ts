@@ -50,6 +50,9 @@ export function refusalOf(e: unknown): ApiError | null {
   return e instanceof ApiError && e.status >= 400 && e.status < 500 ? e : null;
 }
 
+// What the server says of a failure it has words for: its no, or that a mail server it asked couldn't be reached (502).
+export const saidOf = (e: unknown): string => (refusalOf(e) ?? (e instanceof ApiError && e.status === 502 ? e : null))?.detail ?? "";
+
 export interface ApiOptions extends RequestInit {
   // At the daily AI limit: asked for a request a person started. Return true to send it again over the limit.
   // One the page makes on its own leaves this out and gets the 402 as an ApiError (overLimit).

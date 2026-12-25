@@ -804,12 +804,8 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
         dismissFeedback()
         change(Command.Undo(offer.group), on = threads, refused = {
             val nothingThere = it is MailProblem && it.status == 404
-            val away = it is MailProblem && it.status == 502
-            problem = when {
-                nothingThere -> "There is nothing to undo."
-                away -> "${offer.did} could not be undone.${offeredAgain(offer)}"
-                else -> words(it).also { offeredAgain(offer) }
-            }
+            // The core says why, a mail server that didn't answer among it.
+            problem = if (nothingThere) "There is nothing to undo." else words(it).also { offeredAgain(offer) }
             then()
         }) { done ->
             if (done.failed > 0u) {

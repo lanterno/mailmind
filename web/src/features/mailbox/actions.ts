@@ -3,7 +3,7 @@
 // again. Each verb is one of the core's commands (`Command`, posted to /api/command), whatever it is about: one row, a
 // conversation, or every row marked, each by its name (`RowName`).
 import type { QueryClient } from "@tanstack/react-query";
-import { post, refusalOf } from "../../lib/api/client";
+import { post, refusalOf, saidOf } from "../../lib/api/client";
 import type { GetAnswers } from "../../lib/api/types";
 import { currentRoute, go, type Route } from "../../app/route";
 import { createStore } from "../../lib/store";
@@ -271,7 +271,7 @@ export async function takeBack(qc: QueryClient, group?: string): Promise<boolean
   }, (e) => {
     const no = refusalOf(e);
     stays = !no?.problem["empty"];
-    toast(readOnlyOr(e, no?.problem["empty"] ? "Nothing to undo" : no?.detail || "Couldn’t undo"));
+    toast(readOnlyOr(e, no?.problem["empty"] ? "Nothing to undo" : saidOf(e) || "Couldn’t undo"));
   });
   return stays;
 }

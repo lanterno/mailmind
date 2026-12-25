@@ -30,7 +30,12 @@ fn text<'a>(entry: &'a Value, name: &str) -> &'a str {
 /// What its server said, or didn't, as Undo hears it.
 fn not_reversed(error: ServerError) -> NotReversed {
     let fault = Fault::new(error.class());
-    if error == ServerError::SILENCE { NotReversed::Silence(fault) } else { NotReversed::Fault(fault) }
+    match error {
+        // One still at what it was asked before is asked nothing more yet: the next would hear the same.
+        ServerError::SILENCE | ServerError::STILL_AT_IT => NotReversed::Silence(fault),
+        ServerError::Unreachable(_) => NotReversed::Unreached(fault),
+        ServerError::Refused(_) | ServerError::Failed(_) => NotReversed::Fault(fault),
+    }
 }
 
 impl Reversals {
