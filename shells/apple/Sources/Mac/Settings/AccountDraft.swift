@@ -7,6 +7,9 @@ import Foundation
 /// and outgoing servers typed. The server fills in what a type gives (Gmail's host and port, the Bridge's on this
 /// computer) and refuses what it won't keep.
 ///
+/// Where the provider takes no password and MailMind can sign in there (`signsIn`), none is asked for, and no server:
+/// the sign-in saves the account (`AccountSignIn`), and its name and signature are the form's to add (`named`).
+///
 /// A new account's password goes to the login Keychain, and nowhere else; an account that already reads it from
 /// 1Password or the environment keeps that, shown and not changed here.
 ///
@@ -194,7 +197,16 @@ struct AccountDraft: Equatable {
     /// a sign-in MailMind can't do yet).
     var note: String? { editing == nil ? found?.note : nil }
 
-    /// The page where the provider's password is made, shown where it is typed, once its settings are in the form.
+    /// The provider the account signs in with in the browser, in place of a password: the one the saved account is
+    /// signed in to with, or, for a new one, the preset's once its settings are in the form.
+    var signsIn: API.SignInWith? {
+        guard editing == nil else { return savedCredential?.with }
+        guard let found, found.preset != nil, found.preset == applied else { return nil }
+        return found.signIn
+    }
+
+    /// The page where the provider's password is made, shown where it is typed, once its settings are in the form; or
+    /// the one that helps with signing in.
     var link: API.Link? {
         guard editing == nil, let found, found.preset != nil, found.preset == applied else { return nil }
         return found.link
@@ -213,7 +225,9 @@ struct AccountDraft: Equatable {
         guard editing == nil, let found, let name = found.name, found.settings != nil, !unsupported else { return nil }
         let using = found.preset != nil && applied == found.preset
         if found.sure {
-            return using ? .fits(String(localized: "\(name) address: \(name)’s settings are filled in.")) : nil
+            // Nothing it filled in shows where the account signs in: its note says all there is.
+            guard using, signsIn == nil else { return nil }
+            return .fits(String(localized: "\(name) address: \(name)’s settings are filled in."))
         }
         let whose = String(localized: "\(name) takes \(found.domain ?? "")’s mail")
         if using { return .fits(String(localized: "\(whose): \(name)’s settings fit it.")) }
@@ -235,8 +249,9 @@ struct AccountDraft: Equatable {
         }
     }
 
-    /// Whether a password can be typed: always for a new account, and for one whose password is in the Keychain.
-    var typesPassword: Bool { type != .proton && source == .keychain }
+    /// Whether a password can be typed: for a new account, and for one whose password is in the Keychain, unless it
+    /// signs in with its provider.
+    var typesPassword: Bool { type != .proton && source == .keychain && signsIn == nil }
 
     /// Where an existing account reads its password from, when it isn't the Keychain: shown, not changed here.
     var keptElsewhere: String? {
@@ -265,7 +280,7 @@ struct AccountDraft: Equatable {
         if type == .proton {
             return savedKind == .proton ? nil : API.CredentialAsked(style: "proton_bridge")
         }
-        guard source == .keychain else { return nil }
+        guard typesPassword else { return nil }
         let typed = password.trimmed
         return typed.isEmpty ? nil : API.CredentialAsked(style: "keychain", value: typed)
     }
@@ -325,6 +340,12 @@ struct AccountDraft: Equatable {
                                signature: signature.trimmed, smtpHost: s.smtpHost, smtpPort: s.smtpPort,
                                smtpStarttls: s.smtpStarttls, starttls: s.starttls,
                                trash: editing == nil ? trash : nil, type: type.rawValue)
+    }
+
+    /// The name and signature a sign-in leaves to keep, once it saved the account: nil for a new one given neither.
+    var named: API.AccountBody? {
+        let named = API.AccountBody(alias: alias.trimmed, email: address, signature: signature.trimmed)
+        return editing == nil && named.alias == "" && named.signature == "" ? nil : named
     }
 
     /// What `/api/accounts/test` is asked: the form as it stands when it gives a credential; the account as it is
@@ -489,6 +510,7 @@ enum Tested: Equatable, Sendable {
         guard case .couldntLogIn(let out) = answer else { return nil }
         switch out.error {
         case "AUTHENTICATIONFAILED": return "AUTH"
+        case "sign in needed": return "AUTH"
         case "no password": return "NO_PASSWORD"
         case "connection refused", "host not found": return "NETWORK"
         case "timeout": return "TIMEOUT"
@@ -500,9 +522,9 @@ enum Tested: Equatable, Sendable {
     }
 
     /// The kinds of trouble the core's sentence for a test says in full (`login_words`): a password turned down or
-    /// missing, a server that didn't answer, a certificate, a secure connection, a port. Their plain words would say
-    /// the sentence again; a connection lost, or no outgoing server, has only the core's general sentence, so its
-    /// plain words say what it was.
+    /// missing, a sign-in that ended, a server that didn't answer, a certificate, a secure connection, a port. Their
+    /// plain words would say the sentence again; a connection lost, or no outgoing server, has only the core's general
+    /// sentence, so its plain words say what it was.
     static func saidInFull(_ detail: String?) -> Bool {
         guard let detail else { return false }
         let kind = detail.hasPrefix("SMTP ") ? String(detail.dropFirst("SMTP ".count)) : detail
@@ -510,8 +532,8 @@ enum Tested: Equatable, Sendable {
     }
 
     private static let inFull: Set<String> = [
-        "AUTHENTICATIONFAILED", "no password", "connection refused", "host not found", "timeout", "certificate changed",
-        "certificate not trusted", "no secure connection", "port must be 1–65535",
+        "AUTHENTICATIONFAILED", "no password", "sign in needed", "connection refused", "host not found", "timeout",
+        "certificate changed", "certificate not trusted", "no secure connection", "port must be 1–65535",
     ]
 
     /// A test's trouble of class `detail` (`connections::quiet`'s, the outgoing server's after "SMTP ") in plain
@@ -597,6 +619,8 @@ enum AccountFix: Equatable, Hashable, Sendable {
     case password
     /// An Other IMAP account's server, whose name or port may be wrong.
     case server
+    /// Its provider, signed in with again in the browser.
+    case signIn(API.SignInWith)
 
     /// The button's words.
     var button: String {
@@ -604,6 +628,7 @@ enum AccountFix: Equatable, Hashable, Sendable {
         case .appPassword: String(localized: "Enter App Password…")
         case .password: String(localized: "Change Password…")
         case .server: String(localized: "Edit Server…")
+        case .signIn: String(localized: "Sign In Again…")
         }
     }
 
@@ -612,10 +637,12 @@ enum AccountFix: Equatable, Hashable, Sendable {
     /// can't fix it: a Proton account's (its Bridge's password is kept in a card of its own), a password read from
     /// 1Password or the environment (changed there), a Gmail login Google wants signed in on the web or IMAP turned
     /// on for, and every other trouble. MailMind having no password at all (NO_PASSWORD) is fixed as a password turned
-    /// down is.
-    static func of(kind: String?, type: String?, error: String?, credential: String?, appPasswords: Bool)
-        -> AccountFix?
+    /// down is. An account signed in to with its provider (`signedIn`) has no password and no server of its own to
+    /// change: only its sign-in is ever fixed here.
+    static func of(kind: String?, type: String?, error: String?, credential: String?, appPasswords: Bool,
+                   signedIn: API.SignInWith? = nil) -> AccountFix?
     {
+        if let signedIn { return kind == "AUTH" ? .signIn(signedIn) : nil }
         switch (kind, type) {
         case ("NO_PASSWORD", "gmail"), ("NO_PASSWORD", "imap"):
             guard credential != "op", credential != "env" else { return nil }
@@ -637,7 +664,8 @@ enum AccountFix: Equatable, Hashable, Sendable {
     /// it (`/api/accounts/preset`, `provider(host:ask:)`): its page, when it is the provider whose server the account
     /// reads and one that takes a password at all.
     static func providerPage(_ found: API.PresetFound?, host: String?) -> API.Link? {
-        guard let found, found.supported, let preset = found.preset, preset != .proton, preset != .gmail,
+        guard let found, found.supported, found.signIn == nil,
+              let preset = found.preset, preset != .proton, preset != .gmail,
               let link = found.link, let theirs = found.settings?.host
         else { return nil }
         return theirs.caseInsensitiveCompare(host ?? "") == .orderedSame ? link : nil
@@ -652,6 +680,15 @@ enum AccountFix: Equatable, Hashable, Sendable {
     static func provider(host: String?, ask: (String) async -> API.PresetFound?) async -> API.PresetFound? {
         guard let host = host?.trimmed, !host.isEmpty else { return nil }
         return await ask(host)
+    }
+}
+
+extension API.SignInWith {
+    /// Its name as a person knows it.
+    var label: String {
+        switch self {
+        case .microsoft: "Microsoft"
+        }
     }
 }
 

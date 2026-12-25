@@ -24,7 +24,8 @@ It takes an Azure account with an active subscription, which can be a free one.
 The client id is no secret. Try it before it goes into the code:
 
 ```bash
-MAILMIND_MICROSOFT_CLIENT=<the client id> just run
+MAILMIND_MICROSOFT_CLIENT=<the client id> just run     # the page
+MAILMIND_MICROSOFT_CLIENT=<the client id> /Applications/MailMind.app/Contents/MacOS/MailMind     # the Mac app
 ```
 
 Then add an Outlook.com address in Settings. Its mail over IMAP is off until its owner turns it on, in Outlook.com's own

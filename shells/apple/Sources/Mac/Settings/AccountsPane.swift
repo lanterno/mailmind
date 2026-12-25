@@ -419,7 +419,8 @@ struct AccountDetail: View {
                             Text(verbatim: "\(row.host ?? ""):\(String(row.port))\(row.starttls ? " · STARTTLS" : "")")
                         }
                     }
-                    MeadowFact(String(localized: "Password"), last: !row.disabled && live == nil) {
+                    let kept = row.credential.with == nil ? String(localized: "Password") : String(localized: "Sign-in")
+                    MeadowFact(kept, last: !row.disabled && live == nil) {
                         CredentialWords(credential: row.credential)
                     }
                     if row.disabled {
@@ -492,16 +493,21 @@ struct AccountDetail: View {
                 testedKind = nil
             }
         }
-        .task(id: row.type == "imap" && Self.wantsPassword(standing) ? "\(email)\u{0}\(row.host ?? "")" : nil) {
+        .task(id: asksProvider ? "\(email)\u{0}\(row.host ?? "")" : nil) {
             // Only for a password turned down or none kept: the server says which provider's server the account
             // reads, as the core's test words find it. Asked again for each account the card shows, and for a server
             // changed, so it never shows another's provider.
             found = nil
-            guard row.type == "imap", Self.wantsPassword(standing), let core = status.core else { return }
+            guard asksProvider, let core = status.core else { return }
             found = await AccountFix.provider(host: row.host) { host in
                 try? await core.get(API.Get.AccountsPreset.self, ["host": host])
             }
         }
+    }
+
+    /// Whether the account's trouble is a password its provider may have a page for.
+    private var asksProvider: Bool {
+        row.type == "imap" && row.credential.with == nil && Self.wantsPassword(standing)
     }
 
     /// Whether a sync's trouble of `kind` is one a password typed again fixes: turned down, or none kept.
@@ -545,7 +551,7 @@ struct CardTestedWords: View {
     }
 }
 
-/// How an account's password is kept, never the password (`Credentials`).
+/// How an account's password is kept, never the password, or whom it signs in with (`Credentials`).
 struct CredentialWords: View {
     let credential: API.CredentialShown
     @Environment(\.meadow) private var meadow
@@ -562,6 +568,8 @@ struct CredentialWords: View {
     var body: some View {
         if let missing = Self.missing(credential) {
             Text(missing).foregroundStyle(meadow.ink3).fixedSize(horizontal: false, vertical: true)
+        } else if let provider = credential.with {
+            Text("Signed in with \(provider.label)")
         } else {
             switch credential.style {
             case "keychain": labelled(.lock, String(localized: "In the Keychain"))
@@ -678,7 +686,8 @@ struct HealthRow: View {
                 // that opens the sheet on what fixes it. The trouble's kind and class are Copy Diagnostics' to carry.
                 let account = status.accounts.first { $0.email == email }
                 let words = Self.words(kind: kind, error: record?.lastError, type: account?.type,
-                                       credential: account?.credential.style, providerPage: providerPage)
+                                       credential: account?.credential.style, providerPage: providerPage,
+                                       signedIn: account?.credential.with)
                 VStack(alignment: .leading, spacing: 8) {
                     warning(when.isEmpty ? String(localized: "Couldn’t sync")
                             : String(localized: "Couldn’t sync · \(when)"))
@@ -700,12 +709,13 @@ struct HealthRow: View {
     }
 
     /// What a sync's trouble of `kind` and class `error` says on the card of an account of `type` whose password is
-    /// kept as `credential`: its sentence, the page that helps, and the fix its button opens the sheet on.
-    static func words(kind: String, error: String?, type: String?, credential: String?, providerPage: API.Link?)
-        -> (text: String, link: API.Link?, fix: AccountFix?)
+    /// kept as `credential`, or which is signed in to with `signedIn`: its sentence, the page that helps, and the fix
+    /// its button opens the sheet on.
+    static func words(kind: String, error: String?, type: String?, credential: String?, providerPage: API.Link?,
+                      signedIn: API.SignInWith? = nil) -> (text: String, link: API.Link?, fix: AccountFix?)
     {
         let fix = AccountFix.of(kind: kind, type: type, error: error, credential: credential,
-                                appPasswords: providerPage != nil)
+                                appPasswords: providerPage != nil, signedIn: signedIn)
         return (StatusWords.syncProblem(kind, type: type, error: error, fix: fix),
                 StatusWords.syncHelp(kind, type: type, error: error, provider: providerPage), fix)
     }

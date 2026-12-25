@@ -1100,7 +1100,7 @@ set `MAILMIND_WARM_FOLDERS` decides over it.
   address instead, where the custom address's mail arrives too. Yahoo Japan (yahoo.co.jp) is another company's, with
   servers of its own: type them in as Other IMAP.
 - **Microsoft** (Outlook, Hotmail, Live, Microsoft 365) — not yet: these accounts need Microsoft's own sign-in, and
-  Settings says so before any password is asked. The page has it once `MAILMIND_MICROSOFT_CLIENT` names an app
+  Settings says so before any password is asked. It offers the sign-in once `MAILMIND_MICROSOFT_CLIENT` names an app
   registered with Microsoft, which [docs/microsoft.md](docs/microsoft.md) shows how to do.
 - **Proton** — install and run Proton Mail Bridge, then supply the Bridge
   password via `MAILMIND_PROTON_BRIDGE_PASS`, a 1Password item

@@ -8,7 +8,9 @@ import SwiftUI
 /// From the first run, the login is tested before the account is saved, and the sheet stays open with what to do when
 /// the test fails. A Proton account logs in with the Bridge's password, which only a saved account is tested with: the
 /// first run adds it, then tests it, and keeps the sheet open with what to do until Done when the test fails. An edit
-/// opened from the account's Sync card to fix its login is tested as it is saved too (`AccountSave`, #51).
+/// opened from the account's Sync card to fix its login is tested as it is saved too (`AccountSave`, #51). An account
+/// that signs in with its provider is asked for no server and no password: its row's button opens the provider's page
+/// in the browser, and the account is saved as the person comes back (`AccountSignIn`, #47).
 struct AccountForm: View {
     let status: AppStatus
     @State var draft: AccountDraft
@@ -19,6 +21,8 @@ struct AccountForm: View {
     /// A fix of the account's server kept, whose test then failed (#51): what was kept stays, so Cancel is Done, and
     /// Save keeps another try. A test of the sheet may open it so.
     @State var kept = false
+    /// The sign-in with the account's provider. A test of the sheet may open it on one under way.
+    @State var signIn = AccountSignIn()
     /// Done: the address saved, added or edited, or nil when the form was cancelled.
     let done: (String?) -> Void
 
@@ -74,9 +78,11 @@ struct AccountForm: View {
                 .accessibilityAddTraits(.isStaticText)
             }
             HStack(spacing: 8) {
-                Button("Test Connection") { Task { await test() } }
-                    .meadowButton(small: true)
-                    .disabled(choosingAdditionalProvider || tested == .running || draft.unsupported || (added == nil && draft.testsOnceAdded != nil))
+                if !savesBySigningIn {
+                    Button("Test Connection") { Task { await test() } }
+                        .meadowButton(small: true)
+                        .disabled(choosingAdditionalProvider || tested == .running || draft.unsupported || (added == nil && draft.testsOnceAdded != nil))
+                }
                 Spacer()
                 if let added {
                     Button("Done") { finish(added, adding: true) }
@@ -89,13 +95,15 @@ struct AccountForm: View {
                     }
                     .meadowButton()
                     .keyboardShortcut(.cancelAction)
-                    Button(saving ? (tested == .running ? "Testing…" : "Saving…")
-                                  : (draft.editing == nil ? "Add Account" : "Save")) {
-                        Task { await save() }
+                    if !savesBySigningIn {
+                        Button(saving ? (tested == .running ? "Testing…" : "Saving…")
+                                      : (draft.editing == nil ? "Add Account" : "Save")) {
+                            Task { await save() }
+                        }
+                        .meadowButton(.primary)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(choosingAdditionalProvider || saving || draft.unsupported)
                     }
-                    .meadowButton(.primary)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(choosingAdditionalProvider || saving || draft.unsupported)
                 }
             }
             .padding(.horizontal, 16)
@@ -106,7 +114,11 @@ struct AccountForm: View {
         .frame(minHeight: 540)
         .defaultFocus($focused, AccountFormField.fixing(draft.fixing))
         .onAppear { focusTheFix() }
-        .onChange(of: automaticQuery) { draft.found = nil }
+        .onChange(of: automaticQuery) {
+            draft.found = nil
+            signIn.stop(calls: status.core)
+        }
+        .onDisappear { signIn.stop(calls: status.core) }
         .task(id: automaticQuery) { await askPreset() }
         .background { ComposePaper() }
         .presentationBackground { ComposePaper() }
@@ -141,7 +153,7 @@ struct AccountForm: View {
                 if let taken = draft.alreadySetUp(among: known) { NoteWords(text: taken) }
             }
         }
-        if !draft.unsupported {
+        if !draft.unsupported, draft.signsIn == nil {
             if draft.editing != nil {
                 row("Type") {
                     MeadowSegmentedChoice(label: String(localized: "Type"),
@@ -159,7 +171,17 @@ struct AccountForm: View {
                 }
             }
         }
-        if !draft.unsupported {
+        if let provider = draft.signsIn {
+            row("Sign-in") {
+                if added == nil {
+                    SignInRow(signIn: signIn, provider: provider, again: draft.editing != nil, help: draft.link,
+                              begin: { Task { await beginSignIn(with: provider) } },
+                              stop: { signIn.stop(calls: status.core) })
+                } else {
+                    SettingHelp(String(localized: "Signed in with \(provider.label)."))
+                }
+            }
+        } else if !draft.unsupported {
             row(draft.type == .gentlemail ? "API key" : "Password") {
                 VStack(alignment: .leading, spacing: 8) {
                     if let own = draft.protonOwn {
@@ -196,6 +218,9 @@ struct AccountForm: View {
                 .accessibilityLabel("Signature")
         }
     }
+
+    /// Whether the account is saved by signing in, not by Save: a new one whose provider takes no password.
+    private var savesBySigningIn: Bool { draft.editing == nil && added == nil && draft.signsIn != nil }
 
     private var automaticQuery: String? { providerTab == "automatic" ? draft.presetQuery : nil }
 
@@ -379,6 +404,26 @@ struct AccountForm: View {
         }
     }
 
+    /// Sign in with the account's provider, in the browser. An account it saved that can't send keeps the sheet open on
+    /// what to do about it.
+    private func beginSignIn(with provider: API.SignInWith) async {
+        problem = ""
+        tested = nil
+        if let said = draft.alreadySetUp(among: known) {
+            problem = said
+            return
+        }
+        guard let core = status.core,
+              let saved = await signIn.run(provider, to: draft.address, calls: core)
+        else { return }
+        let adding = draft.editing == nil
+        let address = draft.address
+        await AccountSave(routes: .over(core, status: status)).signedIn(draft)
+        guard let but = saved.but else { return finish(address, adding: adding) }
+        tested = but
+        if adding { added = address } else { kept = true }
+    }
+
     /// The addresses MailMind has accounts for.
     private var known: [String] { status.accounts.compactMap(\.email) }
 
@@ -493,6 +538,26 @@ struct AccountSave {
         if fixing { await routes.retry(address) }
         return .kept
     }
+
+    /// What is left to do once a sign-in saved `draft`'s account (`AccountSignIn`), which tried it too: keep the name
+    /// and signature typed, and have an account signed in to again sync, which clears the trouble it had.
+    func signedIn(_ draft: AccountDraft) async {
+        let adding = draft.editing == nil
+        let short = StatusWords.short(draft.address)
+        var said = adding ? String(localized: "Added \(short)") : String(localized: "Signed in to \(short)")
+        if let named = draft.named {
+            do {
+                try await routes.keep(named, false)
+            } catch {
+                said = String(localized: """
+                    \(short) is signed in, but its alias and signature weren’t kept. Edit it to try again.
+                    """)
+            }
+        }
+        routes.say(said)
+        await routes.kept(draft.address, adding)
+        if !adding { await routes.retry(draft.address) }
+    }
 }
 
 /// The routes and the status the account sheet's Save goes through: the core's, or a test's in their place.
@@ -551,7 +616,7 @@ enum AccountFormField: Hashable {
         switch fix {
         case .appPassword?, .password?: .password
         case .server?: .server
-        case nil: nil
+        case .signIn?, nil: nil
         }
     }
 }

@@ -251,6 +251,11 @@ enum StatusWords {
         if bridgeSlow(kind, type: type) {
             return bridgeSlowWords
         }
+        if case .signIn(let provider)? = fix {
+            return String(localized: """
+                \(provider.label) wants you to sign in again. Until then, no mail comes and none goes.
+                """)
+        }
         switch (type, kind) {
         case ("proton", "NO_PASSWORD"):
             return String(localized: """
