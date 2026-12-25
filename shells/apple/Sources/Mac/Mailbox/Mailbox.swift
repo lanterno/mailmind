@@ -971,6 +971,13 @@ final class Mailbox {
         }
     }
 
+    /// Say `text` of something still under way until what came of it is said, but over nothing said meanwhile.
+    func sayUnderWay(_ text: String) {
+        guard toast == nil else { return }
+        toastNumber += 1
+        toast = Toast(text: text)
+    }
+
     func dismissToast() {
         toast = nil
     }

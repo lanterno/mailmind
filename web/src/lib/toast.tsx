@@ -14,6 +14,7 @@ export interface Shown {
 export interface FloatPlace {
   shown: Store<Shown | null>;
   show(words: ReactNode, speak?: string): void;
+  stands(words: ReactNode): void;    // until the next is shown, or it is cleared
   clear(): void;
 }
 
@@ -31,6 +32,10 @@ export function createFloat(life: number): FloatPlace {
       const now: Shown = { words, turn: ++turn, life, speak };
       shown.set(now);
       timer = setTimeout(() => shown.set({ ...now, over: true }), life);
+    },
+    stands(words) {
+      clearTimeout(timer);
+      shown.set({ words, turn: ++turn });
     },
     clear() {
       clearTimeout(timer);
@@ -66,6 +71,12 @@ const spoken = createStore("");
 
 export function toast(message: string) {
   told.show(message);
+  spoken.set(message);
+}
+
+// Something still under way, said until the toast that says how it went.
+export function toastUnderWay(message: string) {
+  told.stands(message);
   spoken.set(message);
 }
 

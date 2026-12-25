@@ -29,6 +29,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
+/** What is said of an Undo that has gone unanswered this long, until what came of it is. */
+private const val UNDOING = "Undoing…"
+private const val UNDOING_AFTER_MS = 1000L
+
 internal class MailModel(application: Application) : AndroidViewModel(application) {
     var ready by mutableStateOf(false)
         private set
@@ -802,12 +806,19 @@ internal class MailModel(application: Application) : AndroidViewModel(applicatio
      */
     private fun takeBack(offer: Undoable, then: () -> Unit = {}) {
         dismissFeedback()
+        // Thousands of messages take their server a while to put back: said once it has been at it a second.
+        val underWay = Runnable { if (notice == null && problem == null) notice = UNDOING }
+        ui.postDelayed(underWay, UNDOING_AFTER_MS)
         change(Command.Undo(offer.group), on = threads, refused = {
+            ui.removeCallbacks(underWay)
+            if (notice == UNDOING) notice = null
             val nothingThere = it is MailProblem && it.status == 404
             // The core says why, a mail server that didn't answer among it.
             problem = if (nothingThere) "There is nothing to undo." else words(it).also { offeredAgain(offer) }
             then()
         }) { done ->
+            ui.removeCallbacks(underWay)
+            if (notice == UNDOING) notice = null
             if (done.failed > 0u) {
                 problem = "${offer.did}: ${done.failed} could not be restored.${offeredAgain(offer)}"
             } else {

@@ -114,6 +114,9 @@ enum Words {
         done.rowsFailed > 0 ? ", \(done.rowsFailed) failed" : ""
     }
 
+    /// An Undo the core is still at.
+    static var undoing: String { String(localized: "Undoing…") }
+
     /// What an Undo came to. `again` says how to ask for what stayed once more, which read only's words leave out: it
     /// would only be refused.
     static func undone(_ done: CommandDone, again: String) -> String {

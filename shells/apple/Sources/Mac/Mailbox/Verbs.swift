@@ -207,7 +207,9 @@ extension Mailbox {
         // Another window's Edit ▸ Undo may hold one that isn't the last thing done.
         let back = undo == nil || undo?.group == reopens?.group ? reopens : nil, before = offers
         if back != nil { reopens = nil }
-        let answer = await calls.takeBack(undo, again: "press ⌘Z to try again"), isLast = offers == before
+        let answer = await calls.takeBack(undo, again: "press ⌘Z to try again",
+                                          underWay: { [weak self] in self?.sayUnderWay(Words.undoing) })
+        let isLast = offers == before
         // What was said meanwhile stands: a mail server's refusal, as nothing else says why its message is back, and an
         // Undo of what was done since.
         let stands = toast?.givenBack == true || (toast?.undo != nil && answer.undone)

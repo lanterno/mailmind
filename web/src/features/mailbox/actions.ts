@@ -10,7 +10,7 @@ import { createStore } from "../../lib/store";
 import { alone, copyId, type Copy } from "../../lib/copy";
 import type { Command, CommandDone, FilingVerb, MailFlag, RowName, SnoozeWhen } from "../../lib/contract";
 import { readOnlyOr, undoWaits } from "../../lib/readOnly";
-import { toast } from "../../lib/toast";
+import { toast, toastUnderWay } from "../../lib/toast";
 import { showAhead } from "./ahead";
 import { again, listsChanged } from "./data";
 import { isAnswering, lastRefused, offerAgain, takeOffer, verbAsked, withdrawOffer } from "./offers";
@@ -259,20 +259,28 @@ export function moveMarked(qc: QueryClient, to: string, label: string, rows: Row
   });
 }
 
+// How long an Undo goes unanswered before it is said to be under way: thousands of messages take their server a while.
+const UNDOING_MS = 1000;
+
 // Take back what `group` names, or with none the last thing done, whichever of a person's apps did it, and say what came of
 // it. Whether it is still there to take back: some of it stayed, or the core couldn't try.
 export async function takeBack(qc: QueryClient, group?: string): Promise<boolean> {
   let stays = false;
-  await ask(qc, { command: "undo", ...(group ? { group } : {}) }, ({ failed, undone, waiting_for_full_run: waiting }) => {
-    stays = failed > 0;
-    toast(!failed ? `${undone || "Action"} undone` : waiting ? undoWaits(failed, waiting) : `${failed} couldn’t be restored — press z to try again`);
-    // A move's Undo gives each copy a new uid, so a conversation held from before names copies that are gone.
-    qc.removeQueries({ queryKey: ["thread"] });
-  }, (e) => {
-    const no = refusalOf(e);
-    stays = !no?.problem["empty"];
-    toast(readOnlyOr(e, no?.problem["empty"] ? "Nothing to undo" : saidOf(e) || "Couldn’t undo"));
-  });
+  const underWay = setTimeout(() => toastUnderWay("Undoing…"), UNDOING_MS);
+  try {
+    await ask(qc, { command: "undo", ...(group ? { group } : {}) }, ({ failed, undone, waiting_for_full_run: waiting }) => {
+      stays = failed > 0;
+      toast(!failed ? `${undone || "Action"} undone` : waiting ? undoWaits(failed, waiting) : `${failed} couldn’t be restored — press z to try again`);
+      // A move's Undo gives each copy a new uid, so a conversation held from before names copies that are gone.
+      qc.removeQueries({ queryKey: ["thread"] });
+    }, (e) => {
+      const no = refusalOf(e);
+      stays = !no?.problem["empty"];
+      toast(readOnlyOr(e, no?.problem["empty"] ? "Nothing to undo" : saidOf(e) || "Couldn’t undo"));
+    });
+  } finally {
+    clearTimeout(underWay);
+  }
   return stays;
 }
 

@@ -270,7 +270,9 @@ and the AI provider you chose (Claude by default).
   gone. Its row in the list stays the one chosen, and what you are reading doesn't move.
 - **Bulk triage on demand.** Mark rows with `x` or the checkbox on each avatar, then archive,
   delete, read, unread, star, junk, snooze or mute the whole set. Archive, delete, junk, snooze
-  and mute go as **one** undo group; read, unread and star aren't on the undo stack.
+  and mute go as **one** undo group; read, unread and star aren't on the undo stack. Thousands filed at once,
+  and their Undo, reach the server 200 to a move, so they take seconds rather than minutes; an Undo still going
+  after a second says so, and the list fills as the mail comes back.
 - **Snooze, mute, reply-later and Waiting.** A numbered snooze preset popover, each preset saying when it wakes
   (plus a native date-time picker for custom times), with its own Snoozed folder; a reply-later
   stack; thread mute that silences future replies at ingest and drops the thread out of

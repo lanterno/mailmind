@@ -54,8 +54,15 @@ struct TakenBack: Equatable {
 
 extension CoreCalls {
     /// Take back what `undo` names, or with none the last thing done. `again` says how a person asks once more for what
-    /// stayed.
-    func takeBack(_ undo: Undoable?, again: String) async -> TakenBack {
+    /// stayed. `underWay` is called once the core has been at it a second, as thousands of messages take their server a
+    /// while to put back.
+    func takeBack(_ undo: Undoable?, again: String,
+                  underWay: @escaping @MainActor () -> Void = {}) async -> TakenBack {
+        let waiting = Task { @MainActor in
+            try? await AppSeams.clock.sleep(for: .seconds(1))
+            if !Task.isCancelled { underWay() }
+        }
+        defer { waiting.cancel() }
         do {
             let done = try await run(.undo(group: undo?.group))
             return TakenBack(words: Words.undone(done, again: again), undone: done.failed == 0 || done.count > 0,

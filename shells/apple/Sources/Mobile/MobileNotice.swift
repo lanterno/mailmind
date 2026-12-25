@@ -12,12 +12,21 @@ struct MobileNotice: Equatable {
     /// Something that didn't happen, or not wholly: a server's later no to a change, an Undo that left some. Said with
     /// a warning rather than a tick.
     var refused = false
+    /// An Undo still under way, which what came of it takes the place of.
+    var underWay = false
 
-    init(_ text: String, subject: String? = nil, undo: Undoable? = nil, refused: Bool = false) {
+    init(_ text: String, subject: String? = nil, undo: Undoable? = nil, refused: Bool = false, underWay: Bool = false) {
         self.text = text
         self.subject = subject
         self.undo = undo
         self.refused = refused
+        self.underWay = underWay
+    }
+
+    /// The symbol beside its words.
+    var symbol: String {
+        if refused { return "exclamationmark.triangle.fill" }
+        return underWay ? "arrow.uturn.backward.circle.fill" : "checkmark.circle.fill"
     }
 
     /// What an event from the core has the app say, if anything: a change answered at the tap that its server refused

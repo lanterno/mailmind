@@ -138,7 +138,9 @@ final class MobileMailbox {
     func undo(_ offered: MobileNotice) async {
         guard let calls, let undo = offered.undo, notice == offered else { return }
         notice = nil
-        let answer = await calls.takeBack(undo, again: "try Undo again")
+        let answer = await calls.takeBack(undo, again: "try Undo again", underWay: { [weak self] in
+            if let self, self.notice == nil { self.notice = MobileNotice(Words.undoing, underWay: true) }
+        })
         let said = MobileNotice(answer.words, undo: answer.stays ? undo : nil, refused: answer.stays || answer.refused)
         if notice?.undo != nil {
             // Something was filed meanwhile, whose own Undo stands.

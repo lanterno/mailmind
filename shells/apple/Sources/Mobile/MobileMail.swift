@@ -159,8 +159,8 @@ struct MobileMail: View {
         .safeAreaInset(edge: .bottom) {
             if let notice = mailbox.notice {
                 HStack {
-                    Image(systemName: notice.refused ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                        .foregroundStyle(notice.refused ? .orange : .green)
+                    Image(systemName: notice.symbol)
+                        .foregroundStyle(notice.refused ? .orange : notice.underWay ? .secondary : .green)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(notice.text).font(.subheadline)
                         if let subject = notice.subject {

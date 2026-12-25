@@ -98,6 +98,9 @@ its first batch, how the reading of its folder goes (`sync`), what of the mail a
   once the change is withdrawn ([writes-and-undo.md](writes-and-undo.md)).
 - A message a person opened is read, and a shell says so by itself (`opened`). Nobody asked for the mark, so where it
   isn't made nothing is said: not by the shell, and no `given_back` comes of it.
+- An Undo of thousands takes its mail server a while. A shell that has had no answer for a second says it is under way
+  ("Undoing…") until it says what came of it, and its lists fill meanwhile, as the core tells of each two hundred that
+  are back (`undo-done`).
 - What a shell offers to take back is the last thing done. An Undo asked for before that has been answered takes back
   that one, and nothing before it where the core said no. One that didn't go, or that left some, is offered again,
   unless something was done since, whose own Undo stays the one offered. The event `undo-gone` names a group with

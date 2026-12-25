@@ -515,7 +515,7 @@ struct MailboxToast: View {
     /// it doesn't know, a translation's among them, take the tick.
     static func icon(_ text: String, refused: Bool = false) -> MeadowIcon {
         if refused || text == ReadOnlyWords.refused { return .alert }
-        if text.hasSuffix(" undone") { return .undo }
+        if text.hasSuffix(" undone") || text == Words.undoing { return .undo }
         let starts: [(String, MeadowIcon)] = [
             ("Couldn’t", .alert), ("Too late", .alert), ("Nothing to", .alert), ("Archived", .archive), ("Trashed", .trash), ("Marked junk", .ban),
             ("Moved", .folder), ("Starred", .star), ("Unstarred", .star), ("Marked read", .mailOpen),
