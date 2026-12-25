@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, post } from "../../lib/api/client";
 import type { Command, CommandDone, RowName } from "../../lib/contract";
 import { alone, conversationOf, type Copy } from "../../lib/copy";
-import { OFFERS_MS, toast } from "../../lib/toast";
+import { OFFERS_MS, toast, toastUnderWay } from "../../lib/toast";
 import {
   armDwell, bulk, clearMarks, dismissFollowup, fileRow, givenBack, marked, markOpenedRead, moveMarked,
   moveRow, mute, readOnly, replyLater, replyLaterDone, setSeen, snooze, star, toggleMark, undo, undoGone, unmute,
@@ -17,7 +17,7 @@ import { offerUndo, takeOffer, undoFloat } from "./offers";
 import type { Row } from "./rows";
 
 vi.mock("../../lib/api/client", async (real) => ({ ...(await real<typeof import("../../lib/api/client")>()), post: vi.fn() }));
-vi.mock("../../lib/toast", async (real) => ({ ...(await real<typeof import("../../lib/toast")>()), toast: vi.fn() }));
+vi.mock("../../lib/toast", async (real) => ({ ...(await real<typeof import("../../lib/toast")>()), toast: vi.fn(), toastUnderWay: vi.fn() }));
 
 const A = "ada@example.test";
 const qc = { setQueryData: vi.fn(), invalidateQueries: vi.fn(), removeQueries: vi.fn(), isFetching: vi.fn(), getQueryCache: () => ({ findAll: () => [] }) } as unknown as QueryClient;
@@ -51,6 +51,7 @@ const reads = () => vi.mocked(qc.invalidateQueries).mock.calls.map(([filters]) =
 beforeEach(() => {
   vi.mocked(post).mockReset().mockResolvedValue(done());
   vi.mocked(toast).mockReset();
+  vi.mocked(toastUnderWay).mockReset();
   for (const called of [qc.setQueryData, qc.invalidateQueries, qc.removeQueries]) vi.mocked(called).mockReset();
   vi.mocked(qc.isFetching).mockReset().mockReturnValue(0);
   takeOffer();
@@ -173,6 +174,22 @@ describe("Undo", () => {
     vi.mocked(post).mockResolvedValueOnce({ ...undone(), undone: undefined } as unknown as CommandDone);
     await fileRow(qc, "archive", alone(one), null);
     expect(undoFloat.shown.get()).toBeNull();
+  });
+
+  it("is said to be under way once it has gone unanswered a while, as one of thousands does, until what came of it is said", async () => {
+    vi.mocked(post).mockResolvedValueOnce(undone());
+    await undo(qc);
+    vi.advanceTimersByTime(5000);
+    expect(toastUnderWay).not.toHaveBeenCalled();
+    const answer = inFlight(), undoing = undo(qc);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(toastUnderWay).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(toastUnderWay).toHaveBeenCalledExactlyOnceWith("Undoing…");
+    vi.mocked(toast).mockReset();
+    answer(undone({ count: 3000, undone: "Archived" }));
+    await undoing;
+    expect(toast).toHaveBeenCalledExactlyOnceWith("Archived undone");
   });
 
   it("takes back what stands offered, though another of a person's apps did something since, and then the last thing done", async () => {

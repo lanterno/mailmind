@@ -298,6 +298,31 @@ final class MobileMailboxTests: XCTestCase {
         }
     }
 
+    /// An Undo of thousands takes its server a while: that it is under way is said after a second, until what came of it.
+    func testALongUndoIsSaidToBeUnderWayUntilItIsAnswered() async {
+        let core = Fixture.server(rows: Self.rows), gate = Gate()
+        let mailbox = await window(core)
+        core.runs { command in
+            await gate.passes()
+            return FakeCore.wentWell(command)
+        }
+        let seams = TestSeams()
+        defer { seams.restore() }
+        let notice = MobileNotice("Archived", undo: Undoable(name: "Archive", group: "command:1"))
+        mailbox.notice = notice
+        let undoing = Task { await mailbox.undo(notice) }
+        await until { !core.commands.isEmpty && seams.clock.pending.contains { $0.setFor == .seconds(1) } }
+        XCTAssertNil(mailbox.notice)
+        await seams.clock.advance(by: .seconds(1))
+        await until { mailbox.notice != nil }
+        XCTAssertEqual(mailbox.notice?.text, "Undoing…")
+        XCTAssertEqual(mailbox.notice?.symbol, "arrow.uturn.backward.circle.fill")
+        gate.open()
+        await undoing.value
+        XCTAssertEqual(mailbox.notice?.text, "Archived undone")
+        XCTAssertEqual(mailbox.notice?.symbol, "checkmark.circle.fill")
+    }
+
     /// So does what a mail server refused, heard while the Undo is being answered: nothing else says why that message
     /// is back.
     func testARefusalHeardAsAnUndoIsAnsweredStands() async {

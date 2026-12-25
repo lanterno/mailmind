@@ -714,6 +714,30 @@ final class MailboxVerbsTests: XCTestCase {
         XCTAssertEqual(app.mailbox.toast?.text, "Nothing to undo")
     }
 
+    /// Thousands of messages take their server a while to put back: once the core has been at it a second, that is said,
+    /// and stands until what came of it is.
+    func testALongUndoIsSaidToBeUnderWayUntilItIsAnswered() async throws {
+        let server = Fixture.server(), gate = Gate()
+        let app = await opened(server), mailbox = app.mailbox
+        server.runs { command in
+            await gate.passes()
+            return FakeCore.wentWell(command)
+        }
+        let seams = TestSeams()
+        defer { seams.restore() }
+        let undoing = Task { await mailbox.undoNow() }
+        await until { !server.commands.isEmpty && seams.clock.pending.contains { $0.setFor == .seconds(1) } }
+        XCTAssertNil(mailbox.toast)
+        await seams.clock.advance(by: .seconds(1))
+        await until { mailbox.toast != nil }
+        XCTAssertEqual(mailbox.toast?.text, "Undoing…")
+        await seams.clock.advance(by: .seconds(30))
+        XCTAssertEqual(mailbox.toast?.text, "Undoing…", "it goes on")
+        gate.open()
+        await undoing.value
+        XCTAssertEqual(mailbox.toast?.text, "Archived undone")
+    }
+
     /// What a mail server refused is said while an Undo of something else is being answered, and stays: nothing else
     /// says why that message is back.
     func testARefusalHeardAsAnUndoIsAnsweredStandsOverItsWords() async throws {
