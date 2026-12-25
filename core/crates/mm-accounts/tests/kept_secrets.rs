@@ -15,6 +15,7 @@ use mm_accounts::connections::Connections;
 use mm_accounts::draft::Draft;
 use mm_accounts::one_password::OpReads;
 use mm_accounts::ports::{AccountChange, AccountEvents, ConfigFile, LoginProbe, LoginTrouble, OnePassword};
+use mm_accounts::presets::Settings;
 use mm_accounts::{Account, Directory};
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::ai_provider::AiProvider::Anthropic as Claude;
@@ -311,6 +312,14 @@ impl LoginProbe for Probe {
 
     fn draft_outgoing(&self, _draft: &Draft, _timeout: Duration) -> Result<(), LoginTrouble> {
         Ok(())
+    }
+
+    fn signed_in(&self, _: &str, _: &Settings, _: &Secret, _: Duration) -> Result<(), LoginTrouble> {
+        panic!("nobody signs in here")
+    }
+
+    fn signed_in_outgoing(&self, _: &str, _: &Settings, _: &Secret, _: Duration) -> Result<(), LoginTrouble> {
+        panic!("nobody signs in here")
     }
 }
 

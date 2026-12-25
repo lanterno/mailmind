@@ -12,6 +12,7 @@ use mm_accounts::connections::{Connections, GMAIL_REFUSED, quiet, quiet_for};
 use mm_accounts::draft::Draft;
 use mm_accounts::login_hold::refuses;
 use mm_accounts::ports::{AccountChange, AccountEvents, ConfigFile, LoginProbe, LoginTrouble};
+use mm_accounts::presets::Settings;
 use mm_accounts::{Account, Directory};
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Secret};
@@ -109,6 +110,14 @@ impl LoginProbe for Refusing {
 
     fn draft_outgoing(&self, _draft: &Draft, _timeout: Duration) -> Result<(), LoginTrouble> {
         unreachable!("the outgoing server is tried only once the IMAP server has let the account in")
+    }
+
+    fn signed_in(&self, _: &str, _: &Settings, _: &Secret, _: Duration) -> Result<(), LoginTrouble> {
+        panic!("nobody signs in here")
+    }
+
+    fn signed_in_outgoing(&self, _: &str, _: &Settings, _: &Secret, _: Duration) -> Result<(), LoginTrouble> {
+        panic!("nobody signs in here")
     }
 }
 

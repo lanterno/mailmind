@@ -31,6 +31,7 @@ fn ask_with(world: &World, more: &[(&str, &str)], words: &[&str]) -> (Result<(),
         sanitizer: Arc::new(mm_server::real::Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        sign_in: mm_server::account_tokens::SignInApps::default(),
         gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let args: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();

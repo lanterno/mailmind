@@ -54,7 +54,7 @@ def test_the_shells_account_types_and_credential_styles_are_the_documents(app):
     # What the desktop doesn't offer is the webmail's own, which only a sign-in writes (and GentleMail off macOS).
     assert set(enum("AccountType")) - set(shell["account_types"]) <= {"install", "gentlemail"}
     assert "install" not in shell["account_types"]
-    assert set(enum("CredentialStyle")) - set(shell["credential_styles"]) == {"session"}
+    assert set(enum("CredentialStyle")) - set(shell["credential_styles"]) == {"signed_in", "session"}
 
 
 @pytest.mark.parametrize("body, said", [

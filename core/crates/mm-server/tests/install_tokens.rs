@@ -171,7 +171,7 @@ fn callers_asking_at_once_make_one_refresh_and_share_its_token() {
     let asking: Vec<_> = (0..8)
         .map(|_| {
             let tokens = held.tokens.clone();
-            std::thread::spawn(move || tokens.access_token(ADA).unwrap().expose().to_owned())
+            std::thread::spawn(move || tokens.access_token(ADA, None).unwrap().expose().to_owned())
         })
         .collect();
     let given: Vec<String> = asking.into_iter().map(|asked| asked.join().unwrap()).collect();
@@ -213,13 +213,13 @@ fn the_rotated_refresh_token_is_sealed_before_its_access_token_is_handed_out() {
 #[test]
 fn a_refused_token_is_refreshed_at_the_next_ask() {
     let held = held();
-    assert_eq!(held.tokens.access_token(ADA).unwrap().expose(), "access-1");
+    assert_eq!(held.tokens.access_token(ADA, None).unwrap().expose(), "access-1");
     // Another address's refusal changes nothing.
     held.tokens.refused("bob@example.test");
-    assert_eq!(held.tokens.access_token(ADA).unwrap().expose(), "access-1");
+    assert_eq!(held.tokens.access_token(ADA, None).unwrap().expose(), "access-1");
     held.tokens.refused(ADA);
-    assert_eq!(held.tokens.access_token(ADA).unwrap().expose(), "access-2");
-    assert!(held.tokens.access_token("bob@example.test").is_err());
+    assert_eq!(held.tokens.access_token(ADA, None).unwrap().expose(), "access-2");
+    assert!(held.tokens.access_token("bob@example.test", None).is_err());
 }
 
 #[test]
@@ -375,6 +375,7 @@ fn mailbox_sending(imap: &Imap, smtp_port: u16) -> Mailbox {
         sanitizer: Arc::new(mm_server::real::Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        sign_in: mm_server::account_tokens::SignInApps::default(),
         gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let settings = Settings { home: home.path().to_path_buf() };
@@ -752,6 +753,7 @@ impl Installed {
             sanitizer: Arc::new(mm_server::real::Sanitizing),
             mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
             local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+            sign_in: mm_server::account_tokens::SignInApps::default(),
             gate_time: Arc::new(mm_server::gates::Monotonic),
         };
         let parts = PeopleParts {
@@ -815,12 +817,12 @@ fn a_grant_ended_as_a_login_refreshes_signs_the_person_out_and_closes_their_app(
     let id = installed.front.people().id(ISSUER, "2");
     let person = installed.front.people().get(&id).unwrap();
     let tokens = person.app.tokens.clone().unwrap();
-    assert_eq!(tokens.access_token(ADA).unwrap().expose(), "access-for-tests");
+    assert_eq!(tokens.access_token(ADA, None).unwrap().expose(), "access-for-tests");
     drop(person);
 
     installed.provider.route("/auth/token", 400, "{\"error\":\"invalid_grant\"}");
     installed.clock.shift(3600);
-    assert_eq!(refusal(tokens.access_token(ADA)), Some(SIGN_IN_NEEDED));
+    assert_eq!(refusal(tokens.access_token(ADA, None)), Some(SIGN_IN_NEEDED));
     assert!(installed.front.sessions().find(&ada).is_none(), "her session outlived her grant");
     let deadline = Instant::now() + Duration::from_secs(10);
     while installed.front.people().get(&id).is_some() {
@@ -851,7 +853,7 @@ fn a_sign_in_provisions_the_persons_mailbox_at_the_installs_mail_server() {
     let listed = person.app.directory.listed().unwrap();
     let entry = listed["accounts"].as_array().unwrap().iter().find(|a| a["email"] == ADA).unwrap();
     assert_eq!(entry["smtp_port"], json!(2465), "{entry}");
-    assert_eq!(person.app.tokens.clone().unwrap().access_token(ADA).unwrap().expose(), "access-for-tests");
+    assert_eq!(person.app.tokens.clone().unwrap().access_token(ADA, None).unwrap().expose(), "access-for-tests");
 }
 
 #[test]

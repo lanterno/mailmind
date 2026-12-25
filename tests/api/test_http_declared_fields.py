@@ -20,6 +20,7 @@ ALSO = {"/api/filters": {"verb": "create", "q": "from:lin@example.test", "id": N
         "/api/snippets": {"verb": "save", "trigger": "hi", "text": "Hello"},
         "/api/ai/key": {"provider": "anthropic", "key": "sk-ant-test-0000"},
         "/api/sender/images": {"address": "lin@example.test"},
+        "/api/accounts/sign-in/end": {"id": "x"},
         # One permission at least: the document asks for neither by name.
         "/api/programs/allow": {"drafts": True},
         # An address no account has, refused only as its host is judged, last: what is wrong with a field before is

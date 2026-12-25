@@ -52,6 +52,8 @@ WEBMAIL = {
                                                                          "host": "imap.example.test"}}),
     ("POST", "/api/accounts/edit"): refused(PROVISIONED_REFUSED, {"email": ADA, "credential": KEYCHAIN}),
     ("POST", "/api/accounts/delete"): refused(PROVISIONED_KEPT, {"email": ADA}),
+    ("GET", "/api/accounts/sign-in"): ALLOWED, ("POST", "/api/accounts/sign-in/end"): ALLOWED,
+    ("POST", "/api/accounts/sign-in"): refused(ONLY_PROVISIONED, {"with": "microsoft", "email": "new@example.test"}),
     ("POST", "/api/accounts/trust-cert"): ALLOWED,
     ("GET", "/api/accounts/bridge-password"): ALLOWED,
     ("POST", "/api/accounts/bridge-password"): refused(NO_BRIDGE, {"password": "a-password-0000"}),

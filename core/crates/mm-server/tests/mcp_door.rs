@@ -255,6 +255,7 @@ fn by_a_public_name_no_program_is_answered_and_a_persons_app_never_serves_it() {
         sanitizer: Arc::new(mm_server::real::Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        sign_in: mm_server::account_tokens::SignInApps::default(),
         gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let settings = Settings { home: world.home.path().to_path_buf() };

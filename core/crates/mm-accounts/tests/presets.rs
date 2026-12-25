@@ -122,7 +122,7 @@ fn any_other_domain_is_offered_nothing() {
         assert_eq!(
             presets.preset(Some("ada@acme.example.test")).unwrap(),
             json!({"ok": true, "domain": "acme.example.test", "preset": null, "sure": false, "name": null,
-                   "supported": true, "settings": null, "note": null, "link": null})
+                   "supported": true, "settings": null, "sign_in": null, "note": null, "link": null})
         );
     }
 }
@@ -213,6 +213,7 @@ fn icloud_says_its_servers_its_trash_and_where_its_app_specific_password_is_made
             "settings": {"type": "imap", "host": "imap.mail.me.com", "port": 993, "starttls": false,
                          "smtp_host": "smtp.mail.me.com", "smtp_port": 587, "smtp_starttls": true,
                          "trash": "Deleted Messages"},
+            "sign_in": null,
             "note": "iCloud Mail takes an app-specific password, not your Apple Account password: make one at \
                      account.apple.com, under Sign-In and Security, then paste it here.",
             "link": {"url": "https://account.apple.com", "words": "Make an app-specific password"},

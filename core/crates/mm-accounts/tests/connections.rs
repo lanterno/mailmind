@@ -10,6 +10,7 @@ use std::time::Duration;
 use mm_accounts::connections::{Connections, PROBE_TIMEOUT, Trusted, quiet};
 use mm_accounts::draft::{Draft, NotTried, throwaway_account};
 use mm_accounts::ports::{AccountChange, AccountEvents, AccountMail, ConfigFile, LoginProbe, LoginTrouble};
+use mm_accounts::presets::Settings;
 use mm_accounts::{Account, Directory};
 use mm_kernel::errors::{Failure, Fault, Problem};
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Secret};
@@ -110,6 +111,14 @@ impl LoginProbe for Probe {
         };
         self.asked.lock().unwrap().push((asked, timeout));
         self.outgoing.map_or(Ok(()), |class| Err(LoginTrouble(class)))
+    }
+
+    fn signed_in(&self, _: &str, _: &Settings, _: &Secret, _: Duration) -> Result<(), LoginTrouble> {
+        panic!("nobody signs in here")
+    }
+
+    fn signed_in_outgoing(&self, _: &str, _: &Settings, _: &Secret, _: Duration) -> Result<(), LoginTrouble> {
+        panic!("nobody signs in here")
     }
 }
 

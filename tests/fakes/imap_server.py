@@ -519,6 +519,8 @@ class Session:
             response = self.rfile.readline(1 << 20).decode("ascii", "replace").strip()
         named, token = bearer_response(mechanism, response)
         who = self.srv.tokens(token) if token else None
+        if named and named != who:
+            who = None                          # a token opens the mailbox of whom it was given to, and no other
         with self.srv.lock:
             acct = self.srv.accounts.get(who) if who else None
             self.srv.token_logins.append((mechanism, named, acct.user if acct else None))

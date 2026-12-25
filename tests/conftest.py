@@ -131,6 +131,17 @@ def dns(monkeypatch, _no_nameserver):
         yield fake
 
 
+@pytest.fixture
+def microsoft(monkeypatch, world):
+    """Microsoft's sign-in, a stand-in on loopback (fakes/microsoft_sign_in.py), and the world's mail servers its
+    accounts have their mail at, which take the tokens it gives. Without it the app offers no sign-in with Microsoft."""
+    from fakes.microsoft_sign_in import FakeMicrosoft
+    with FakeMicrosoft() as fake:
+        world.server.tokens = world.smtp.tokens = fake.holder
+        monkeypatch.setenv("MAILMIND_TEST_SIGN_IN", f"{fake.url};{world.server.port};{world.smtp.port}")
+        yield fake
+
+
 @pytest.fixture(autouse=True)
 def _no_local_ai(monkeypatch):
     """No server a test starts asks a model server running on this computer: the ones on this Mac are none, unless

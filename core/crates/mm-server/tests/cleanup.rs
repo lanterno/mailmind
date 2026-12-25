@@ -76,6 +76,7 @@ fn running(profile: &str) -> Running {
         sanitizer: Arc::new(mm_server::real::Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        sign_in: mm_server::account_tokens::SignInApps::default(),
         gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let dist = home.path().join("dist");

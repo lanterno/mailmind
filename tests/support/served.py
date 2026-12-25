@@ -278,13 +278,13 @@ def serving(request, world, dist, tmp_path_factory, now, guarded, extra=None):
     api/openapi.json gives its route and status (schema_document.py), and its tripwire guards `guarded` as well as the
     repo root.
     A test that asks for `ai` has the key in the server's environment before it starts, one that asks for `dns` the
-    fake nameserver's address, and one that asks for `local_ai` the fake model servers on this Mac. `extra` is more of
-    its environment: MAILMIND_PUBLIC_NAME, say.
+    fake nameserver's address, one that asks for `local_ai` the fake model servers on this Mac, and one that asks for
+    `microsoft` the fake sign-in's. `extra` is more of its environment: MAILMIND_PUBLIC_NAME, say.
 
     `now` and `guarded` come from the suite's conftest, which imports tests/conftest.py as pytest collects it: imported
     here, during a test, it would run again and clear the environment the session set up."""
     import time_machine
-    for named in ("ai", "dns", "local_ai"):
+    for named in ("ai", "dns", "local_ai", "microsoft"):
         if named in request.fixturenames:
             request.getfixturevalue(named)
     env = {**os.environ, "MAILMIND_HOME": str(world.dir), "MAILMIND_TEST_DIST": str(dist),

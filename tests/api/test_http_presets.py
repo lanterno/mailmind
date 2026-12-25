@@ -1,7 +1,9 @@
 """The preset an address's account takes, over HTTP (GET /api/accounts/preset), as Settings asks while the address is
-typed: a provider's for its own domains (Gmail's, iCloud's, Yahoo's, Microsoft's that MailMind can't log in to yet...),
-offered where the domain's MX records name a provider's mail servers, none for any other. The server asks the test's fake nameserver (the `dns` fixture), and no other: without it, none at all. Which
-domains and hosts count is core/crates/mm-accounts/tests/presets.rs's, and the lookup's core/crates/mm-net/tests/dns.rs's."""
+typed: a provider's for its own domains (Gmail's, iCloud's, Yahoo's, Microsoft's that takes a registered app...),
+offered where the domain's MX records name a provider's mail servers, none for any other. The server asks the test's
+fake nameserver (the `dns` fixture), and no other: without it, none at all. Which domains and hosts count is
+core/crates/mm-accounts/tests/presets.rs's, the lookup's core/crates/mm-net/tests/dns.rs's, and signing in with
+Microsoft test_http_account_sign_in.py's."""
 from urllib.parse import quote
 
 import pytest
@@ -24,7 +26,8 @@ def which(r):
     return {k: r.json[k] for k in ("ok", "domain", "preset", "sure")}
 
 
-NOTHING = {"name": None, "supported": True, "settings": None, "note": None, "link": None}
+NOTHING = {"name": None, "supported": True, "settings": None, "note": None, "link": None,
+           "sign_in": None}
 
 
 @pytest.mark.parametrize("email, domain", [("ada@gmail.com", "gmail.com"), ("Ada@GoogleMail.com", "googlemail.com")])
@@ -81,7 +84,7 @@ def test_icloud_takes_its_servers_its_trash_and_where_its_app_specific_password_
                      "smtp_host": "smtp.mail.me.com", "smtp_port": 587, "smtp_starttls": True, "trash": "Deleted Messages"},
         "note": "iCloud Mail takes an app-specific password, not your Apple Account password: make one at account.apple.com, "
                 "under Sign-In and Security, then paste it here.",
-        "link": {"url": "https://account.apple.com", "words": "Make an app-specific password"}})
+        "link": {"url": "https://account.apple.com", "words": "Make an app-specific password"}, "sign_in": None})
     assert dns.asked == []
 
 

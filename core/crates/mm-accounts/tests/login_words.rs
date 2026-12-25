@@ -44,7 +44,7 @@ fn a_refused_password_anywhere_else_says_to_check_it() {
 #[test]
 fn microsofts_accounts_hear_that_they_need_its_sign_in() {
     let said = said_of("AUTHENTICATIONFAILED", at("imap", Some("outlook.office365.com"), "ada@outlook.com"), false);
-    assert!(said.says.contains("Microsoft's own sign-in"), "{}", said.says);
+    assert_eq!(said.says, "Microsoft takes no password from other apps: sign in with Microsoft instead.");
 }
 
 #[test]

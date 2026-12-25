@@ -11,6 +11,7 @@ use mm_accounts::credential::{CredentialRef, Style, credential_from};
 use mm_accounts::directory::{InstallMail, LoginSecret, Pin, Provisioned};
 use mm_accounts::login_words::{Whose, said_for};
 use mm_accounts::ports::{AccessTokens, AccountChange, AccountEvents, ConfigFile, LoginTrouble};
+use mm_accounts::sign_in::SignInWith;
 use mm_accounts::{Directory, tls_pin};
 use mm_kernel::ai_provider::AiProvider;
 use mm_kernel::errors::{Failure, Fault};
@@ -79,7 +80,8 @@ struct Tokens {
 }
 
 impl AccessTokens for Tokens {
-    fn access_token(&self, email: &str) -> Result<Secret, Fault> {
+    fn access_token(&self, email: &str, with: Option<SignInWith>) -> Result<Secret, Fault> {
+        assert_eq!(with, None, "the install's own");
         if email == "gone@example.test" {
             return Err(Fault::new("SignInNeeded"));
         }
@@ -88,6 +90,10 @@ impl AccessTokens for Tokens {
 
     fn refused(&self, email: &str) {
         self.refused.lock().unwrap().push(email.to_owned());
+    }
+
+    fn let_go(&self, _email: &str) -> Result<(), Fault> {
+        panic!("the install's mailbox goes with its person")
     }
 }
 
