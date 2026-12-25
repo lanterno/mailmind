@@ -98,6 +98,11 @@ def test_a_connection_signed_in_to_is_edited_without_its_servers(page, app, micr
     row = dialog.locator(f'.set-row[data-email="{DEE}"]')
     expect(row.locator(".nm")).to_have_text("Dee at home")
     expect(row.locator(".set-cred")).to_have_text("signed in with Microsoft")
+    # Signing in again closes the form, and keeps what was typed in it.
+    row.get_by_role("button", name="Edit").click()
+    dialog.get_by_label("Alias (optional)").fill("Dee")
+    signs_in(page, dialog, "Sign in again")
+    expect(row.locator(".nm")).to_have_text("Dee")
 
 
 def test_a_connection_whose_sign_in_ended_is_signed_in_again_from_its_row(page, app, microsoft, mailbox):
