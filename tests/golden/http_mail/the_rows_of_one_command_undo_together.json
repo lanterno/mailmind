@@ -36,8 +36,7 @@
  {
   "note": "archive two: server writes",
   "value": [
-   "ada@example.test [INBOX] UID MOVE 5 \"Archive\"",
-   "ada@example.test [INBOX] UID MOVE 9 \"Archive\""
+   "ada@example.test [INBOX] UID MOVE 5,9 \"Archive\""
   ]
  },
  {
@@ -116,37 +115,11 @@
  {
   "note": "undo the two: server writes",
   "value": [
-   "ada@example.test [Archive] UID MOVE 3 \"INBOX\"",
-   "ada@example.test [Archive] UID MOVE 2 \"INBOX\""
+   "ada@example.test [Archive] UID MOVE 2,3 \"INBOX\""
   ]
  },
  {
   "note": "undo the two: where ada-inbox-05-receipt.eml is",
-  "value": {
-   "db": [
-    {
-     "account": "ada@example.test",
-     "answered": 0,
-     "draft": 0,
-     "flagged": 0,
-     "folder": "INBOX",
-     "is_junk": 0,
-     "seen": 0,
-     "uid": 14
-    }
-   ],
-   "server": [
-    [
-     "ada@example.test",
-     "INBOX",
-     14,
-     []
-    ]
-   ]
-  }
- },
- {
-  "note": "undo the two: where ada-inbox-09-rfc2047-folded.eml is",
   "value": {
    "db": [
     {
@@ -165,6 +138,31 @@
      "ada@example.test",
      "INBOX",
      13,
+     []
+    ]
+   ]
+  }
+ },
+ {
+  "note": "undo the two: where ada-inbox-09-rfc2047-folded.eml is",
+  "value": {
+   "db": [
+    {
+     "account": "ada@example.test",
+     "answered": 0,
+     "draft": 0,
+     "flagged": 0,
+     "folder": "INBOX",
+     "is_junk": 0,
+     "seen": 0,
+     "uid": 14
+    }
+   ],
+   "server": [
+    [
+     "ada@example.test",
+     "INBOX",
+     14,
      []
     ]
    ]

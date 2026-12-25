@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use queue_world::{ALL_MAIL as ALL, Doing, GMAIL, Trouble, World, number};
+use queue_world::{ALL_MAIL as ALL, Doing, GMAIL, Row, Trouble, World, number};
 
 const SPAM: &str = "[Gmail]/Spam";
 const TRASH: &str = "[Gmail]/Trash";
@@ -67,8 +67,15 @@ fn step(w: &World, rng: &mut Rng, group: usize, told: &mut Vec<String>) {
             if rng.below(4) == 0 {
                 w.server.meets(GMAIL, "LOGIN", Trouble::Lost);
             }
-            if let Some(accepted) = w.files(kind, row.pk, to, &group.to_string()) {
-                told.push(format!("   #{} {:?}", number(&accepted), w.tries(&accepted)));
+            // By itself, or with all its label lists.
+            let whole = rng.below(3) == 0;
+            let with =
+                |other: &&Row| other.pk == row.pk || whole && other.folder == row.folder && other.words != "forged";
+            let pks: Vec<i64> = shown.iter().filter(with).map(|row| row.pk).collect();
+            match &w.files_each(kind, &pks, to, &group.to_string())[..] {
+                [] => {}
+                [accepted] => told.push(format!("   #{} {:?}", number(accepted), w.tries(accepted))),
+                accepted => told.push(format!("   {:?}", w.tries_together(accepted))),
             }
         }
         6 | 7 => {

@@ -15,7 +15,7 @@ use mm_kernel::errors::{Failure, Fault};
 use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_mailbox::command::{Accepted, Command, Outcome};
 use mm_mailbox::command_ports::{self, MoveAccount, MoveAccounts, Tokens, Tx};
-use mm_mailbox::commands::{CommandParts, MailCommands, TakenBack};
+use mm_mailbox::commands::{CameTo, CommandParts, MailCommands, TakenBack, Told};
 use mm_mailbox::destination::Provider;
 use mm_mailbox::folders::Folders;
 use mm_mailbox::gates::{Gates, Priority, Refused, Wait, on_gate};
@@ -1058,10 +1058,17 @@ impl World {
     /// The message at `pk` filed as a person files it, `to` a folder for a move, its Undo under `group`: accepted, its
     /// try to come. None where it is on its way out already.
     pub fn files(&self, kind: &str, pk: i64, to: Option<&str>, group: &str) -> Option<Accepted> {
+        self.files_each(kind, &[pk], to, group).pop()
+    }
+
+    /// The same of the messages at `pks`, filed with one command.
+    pub fn files_each(&self, kind: &str, pks: &[i64], to: Option<&str>, group: &str) -> Vec<Accepted> {
         command_ports::write(&*self.database, |tx| {
-            let Some(accepted) = self.commands.accept_move_within(tx, kind, pk, None, to)? else { return Ok(None) };
-            undo::push(tx, &[accepted.reversal.clone().unwrap()], group, self.clock.now())?;
-            Ok(Some(accepted))
+            let accepts = |pk: &i64| self.commands.accept_move_within(tx, kind, *pk, None, to).transpose();
+            let accepted = pks.iter().filter_map(accepts).collect::<Result<Vec<_>, _>>()?;
+            let back: Vec<_> = accepted.iter().map(|one| one.reversal.clone().unwrap()).collect();
+            undo::push(tx, &back, group, self.clock.now())?;
+            Ok(accepted)
         })
         .unwrap()
     }
@@ -1088,6 +1095,17 @@ impl World {
     /// Its try after the answer.
     pub fn tries(&self, accepted: &Accepted) -> Outcome {
         self.commands.submit_after_answer(accepted, Duration::ZERO).unwrap()
+    }
+
+    /// The tries after the answer of moves alike, as `Filing::try_accepted` runs them: together, then each alone that
+    /// can't go so. What each came to, by its change.
+    pub fn tries_together(&self, accepted: &[Accepted]) -> CameTo {
+        let rows: Vec<&Command> = accepted.iter().filter_map(|one| one.claimed.as_ref()).collect();
+        let mut came_to = self.commands.submit_together(&rows, Told::Later, Duration::ZERO).unwrap();
+        for one in accepted {
+            came_to.entry(number(one)).or_insert_with(|| self.tries(one));
+        }
+        came_to
     }
 
     pub fn undone(&self, group: &str) -> Result<Undone, Failure> {

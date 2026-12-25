@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use mm_kernel::errors::Fault;
-use mm_mailbox::workers::{Kick, Lanes, Queue, Stop, drain, lanes, run_forever};
+use mm_mailbox::workers::{Kick, Lanes, Queue, Run, Stop, drain, lanes, run_forever};
 
 /// Long enough that a test which waits it out has gone wrong.
 const LONG: Duration = Duration::from_secs(30);
@@ -85,7 +85,7 @@ impl Queue for Counted {
         if self.failing.swap(0, Ordering::SeqCst) > 0 { Err(Fault::new("Failed")) } else { Ok(Lanes::new()) }
     }
 
-    fn take(&self, _id: i64) -> Result<(), Fault> {
+    fn take(&self, _run: &[i64]) -> Result<Run, Fault> {
         unreachable!("nothing is due")
     }
 }
@@ -193,7 +193,8 @@ impl Queue for Rows {
         Ok(lanes(self.due.lock().unwrap().clone()))
     }
 
-    fn take(&self, id: i64) -> Result<(), Fault> {
+    fn take(&self, run: &[i64]) -> Result<Run, Fault> {
+        let [id] = *run else { panic!("each goes alone here") };
         self.taking.lock().unwrap().push(id);
         let lane = self.due.lock().unwrap().iter().find(|(due, _)| *due == id).unwrap().1.clone();
         until(|| lane != "ada" || !self.held.load(Ordering::SeqCst));
@@ -202,7 +203,7 @@ impl Queue for Rows {
         match id {
             90 => panic!("a row that panics"),
             91 => Err(Fault::new("Failed")),
-            _ => Ok(()),
+            _ => Ok(Run::new()),
         }
     }
 }
@@ -261,4 +262,50 @@ fn a_pass_takes_every_lane_to_its_end_whatever_one_row_comes_to() {
     let mut taken = rows.taken();
     taken.sort_unstable();
     assert_eq!(taken, [1, 2, 90, 91]);
+}
+
+/// Runs of a lane, some of whose rows can't go with the others.
+#[derive(Debug, Default)]
+struct Runs {
+    due: Vec<Run>,
+    alone: Vec<i64>,
+    taken: Mutex<Vec<Run>>,
+}
+
+impl Queue for Runs {
+    fn tag(&self) -> &'static str {
+        "test"
+    }
+
+    fn kicked(&self) -> Arc<Kick> {
+        Arc::default()
+    }
+
+    fn recover(&self) -> Result<(), Fault> {
+        Ok(())
+    }
+
+    fn now(&self) -> i64 {
+        1_793_620_800
+    }
+
+    fn until_due(&self, _looked: i64) -> i64 {
+        3600
+    }
+
+    fn due(&self) -> Result<Lanes, Fault> {
+        Ok(Lanes::from([("ada".to_owned(), self.due.clone())]))
+    }
+
+    fn take(&self, run: &[i64]) -> Result<Run, Fault> {
+        self.taken.lock().unwrap().push(run.to_vec());
+        Ok(if run.len() > 1 { run.iter().filter(|id| self.alone.contains(id)).copied().collect() } else { Run::new() })
+    }
+}
+
+#[test]
+fn what_cant_go_with_its_run_goes_next_each_alone_and_then_the_rest() {
+    let runs = Runs { due: vec![vec![1, 2, 3, 4], vec![5]], alone: vec![2, 4], ..Runs::default() };
+    drain(&runs).unwrap();
+    assert_eq!(*runs.taken.lock().unwrap(), [vec![1, 2, 3, 4], vec![2], vec![4], vec![5]]);
 }

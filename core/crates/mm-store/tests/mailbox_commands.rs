@@ -66,7 +66,7 @@ fn new<'a>(key: &'a str, params: &'a serde_json::Value) -> NewCommand<'a> {
 
 /// The changes due at `now`, where a server that said nothing is left alone for a minute.
 fn due(store: &Database, now: i64) -> Vec<i64> {
-    command_ports::read(store, |tx| tx.due(now, 60)).unwrap().into_iter().map(|(id, _)| id).collect()
+    command_ports::read(store, |tx| tx.due(now, 60)).unwrap().into_iter().map(|row| row.id).collect()
 }
 
 #[test]

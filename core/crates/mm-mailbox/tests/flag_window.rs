@@ -126,7 +126,7 @@ impl SyncStore for World {
     fn set_uidvalidity(&self, _: &str, _: &str, _: u32) -> Result<(), Fault> {
         Ok(())
     }
-    fn store_copy(&self, _: &SyncAccount, _: &str, _: &Incoming) -> Result<Stored, Fault> {
+    fn store_copies(&self, _: &SyncAccount, _: &str, _: &[Incoming]) -> Result<Vec<Stored>, Fault> {
         unreachable!()
     }
     fn store_step(

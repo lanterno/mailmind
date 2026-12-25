@@ -100,6 +100,6 @@ fn a_move_the_worker_has_is_the_trays_and_tells_of_no_landing() {
     w.app.filing.try_accepted(accepting);
     assert_eq!(w.app.commands.list_open(50).unwrap()["waiting"], 3);
     let topics = heard(&mut tab);
-    assert_eq!(topics.iter().filter(|t| *t == "outbox").count(), 3, "{topics:?}");
+    assert_eq!(topics.iter().filter(|t| *t == "outbox").count(), 1, "once for them all: {topics:?}");
     assert!(!topics.iter().any(|t| t == "commands-changed"), "{topics:?}");
 }

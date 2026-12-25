@@ -36,8 +36,7 @@
  {
   "note": "archive the lunch conversation: server writes",
   "value": [
-   "ada@example.test [INBOX] UID MOVE 2 \"Archive\"",
-   "ada@example.test [INBOX] UID MOVE 1 \"Archive\""
+   "ada@example.test [INBOX] UID MOVE 1,2 \"Archive\""
   ]
  },
  {
@@ -52,14 +51,14 @@
      "folder": "Archive",
      "is_junk": 0,
      "seen": 1,
-     "uid": 3
+     "uid": 2
     }
    ],
    "server": [
     [
      "ada@example.test",
      "Archive",
-     3,
+     2,
      [
       "\\Answered",
       "\\Seen"
@@ -80,14 +79,14 @@
      "folder": "Archive",
      "is_junk": 0,
      "seen": 0,
-     "uid": 2
+     "uid": 3
     }
    ],
    "server": [
     [
      "ada@example.test",
      "Archive",
-     2,
+     3,
      []
     ]
    ]
@@ -146,8 +145,7 @@
  {
   "note": "undo the lunch conversation: server writes",
   "value": [
-   "ada@example.test [Archive] UID MOVE 3 \"INBOX\"",
-   "ada@example.test [Archive] UID MOVE 2 \"INBOX\""
+   "ada@example.test [Archive] UID MOVE 2,3 \"INBOX\""
   ]
  },
  {
@@ -267,8 +265,7 @@
  {
   "note": "trash the venue conversation: server writes",
   "value": [
-   "cy@example.test [INBOX] UID MOVE 2 \"[Gmail]/Trash\"",
-   "cy@example.test [INBOX] UID MOVE 1 \"[Gmail]/Trash\""
+   "cy@example.test [INBOX] UID MOVE 1,2 \"[Gmail]/Trash\""
   ]
  },
  {
@@ -283,14 +280,14 @@
      "folder": "[Gmail]/Trash",
      "is_junk": 0,
      "seen": 1,
-     "uid": 2
+     "uid": 1
     }
    ],
    "server": [
     [
      "cy@example.test",
      "[Gmail]/Trash",
-     2,
+     1,
      [
       "\\Answered",
       "\\Seen"
@@ -311,14 +308,14 @@
      "folder": "[Gmail]/Trash",
      "is_junk": 0,
      "seen": 0,
-     "uid": 1
+     "uid": 2
     }
    ],
    "server": [
     [
      "cy@example.test",
      "[Gmail]/Trash",
-     1,
+     2,
      []
     ]
    ]
@@ -385,8 +382,7 @@
  {
   "note": "undo the venue conversation: server writes",
   "value": [
-   "cy@example.test [[Gmail]/Trash] UID MOVE 2 \"INBOX\"",
-   "cy@example.test [[Gmail]/Trash] UID MOVE 1 \"INBOX\""
+   "cy@example.test [[Gmail]/Trash] UID MOVE 1,2 \"INBOX\""
   ]
  },
  {

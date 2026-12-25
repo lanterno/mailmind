@@ -603,8 +603,8 @@ fn an_undo_of_many_waits_for_a_silent_server_once() {
     assert_eq!(reversed(&w.undone("g")), 3);
 }
 
-/// A connection that drops costs the one it dropped on alone, as the next is asked on another; and one that never
-/// reached its server needs none.
+/// A connection that drops with many going back sends each back alone, on another; one that drops then costs the one it
+/// dropped on alone; and one that never reached its server needs none.
 #[test]
 fn an_undo_of_many_goes_on_past_a_dropped_connection() {
     let w = holding(&["MOVE", "UIDPLUS"], &[A, B, "<c@example.test>"]);
@@ -613,6 +613,7 @@ fn an_undo_of_many_goes_on_past_a_dropped_connection() {
     for words in ["INBOX 2", "INBOX 3"] {
         assert_eq!(w.tries(&w.file("archive", words, "g")), Outcome::Applied);
     }
+    w.server.meets(ADA, "MOVE", Trouble::Lost);
     w.server.meets(ADA, "MOVE", Trouble::Lost);
     let undone = w.undone("g").unwrap();
     assert_eq!((undone.reversed, undone.failed), (2, 1));

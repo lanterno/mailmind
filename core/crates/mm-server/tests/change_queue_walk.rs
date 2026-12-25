@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use mm_mailbox::command::Accepted;
+use mm_mailbox::command::{self, Accepted};
 use mm_mailbox::folder_changes::FolderStore;
 use mm_mailbox::workers::{Stop, run_forever};
 use queue_world::{ADA, BEA, Doing, FOLDERS, NOW, Row, Snapshot, Trouble, World, number};
@@ -73,9 +73,11 @@ struct Way {
     rng: Rng,
     wanted: BTreeMap<String, Wanted>,
     to_try: Vec<Accepted>,
-    /// Each move by its change, and the group its Undo is under: its message, and where it was.
+    /// Each move by its change: its message, and where it was.
     moves: BTreeMap<i64, (String, String)>,
-    undoable: Vec<i64>,
+    /// How many commands filed something, and what each can undo: the group its Undo is under, and its moves.
+    commands: usize,
+    undoable: Vec<(String, Vec<i64>)>,
     /// The message each mark is of, and the marks that took the place of one that may have been at the server.
     marks: BTreeMap<i64, String>,
     took_a_place: BTreeSet<i64>,
@@ -147,7 +149,7 @@ impl Walk {
     /// No one can say more of this message than that it is shown as its server has it, nor of its twin.
     fn unsure_of(&self, way: &mut Way, words: &str) {
         way.anywhere.insert(words.to_owned());
-        if self.twins && words != "INBOX 3" {
+        if self.twins && ["INBOX 1", "INBOX 2"].contains(&words) {
             way.anywhere.extend(["INBOX 1".to_owned(), "INBOX 2".to_owned()]);
         }
     }
@@ -165,31 +167,47 @@ impl Walk {
             return;
         }
         let folders = self.folders();
-        let (row, to) = {
+        let (row, to, all) = {
             let rng = &mut self.way().rng;
-            (rng.pick(&listed), rng.pick(&folders[1..]))
+            (rng.pick(&listed), rng.pick(&folders[1..]), rng.chance(40))
         };
         if row.folder == to {
             return;
+        }
+        // With one command, all of them its folder lists, each once.
+        let mut rows = vec![row];
+        for other in listed.into_iter().filter(|_| all) {
+            if other.folder == rows[0].folder && rows.iter().all(|row| row.words != other.words) {
+                rows.push(other);
+            }
         }
         let (kind, named) = match to {
             "Archive" => ("archive", None),
             "Trash" => ("trash", None),
             _ => ("move", Some(to)),
         };
-        let accepted = self.w.files(kind, row.pk, named, &self.way().moves.len().to_string()).unwrap();
-        let id = number(&accepted);
-        // Filed on from where a move has landed unheard, it isn't found any more by the marks asked of it before.
-        let landed_unheard = self.rows().iter().any(|other| other.words == row.words && other.pk != row.pk);
+        let group = {
+            let mut way = self.way();
+            way.commands += 1;
+            way.commands.to_string()
+        };
+        let pks: Vec<i64> = rows.iter().map(|row| row.pk).collect();
+        let accepted = self.w.files_each(kind, &pks, named, &group);
+        let ids: Vec<i64> = accepted.iter().map(number).collect();
+        assert_eq!(ids.len(), rows.len());
+        let shown = self.rows();
         let mut way = self.way();
-        if landed_unheard {
-            way.marked_anyhow.insert(row.words.clone());
+        for (id, row) in ids.iter().zip(rows) {
+            // Filed on from where a move has landed unheard, it isn't found any more by the marks asked of it before.
+            if shown.iter().any(|other| other.words == row.words && other.pk != row.pk) {
+                way.marked_anyhow.insert(row.words.clone());
+            }
+            way.told.push(format!("{how}#{id} {kind} '{}' of {}/{}, by {group}", row.words, row.folder, row.uid));
+            way.wanted.get_mut(&row.words).unwrap().folder = to.to_owned();
+            way.moves.insert(*id, (row.words, row.folder));
         }
-        way.told.push(format!("{how}#{id} {kind} '{}' of {}/{}", row.words, row.folder, row.uid));
-        way.wanted.get_mut(&row.words).unwrap().folder = to.to_owned();
-        way.moves.insert(id, (row.words, row.folder));
-        way.undoable.push(id);
-        way.to_try.push(accepted);
+        way.undoable.push((group, ids));
+        way.to_try.extend(accepted);
     }
 
     fn mark(&self, how: &str) {
@@ -373,7 +391,8 @@ impl Walk {
         changes.map(|said| format!("\n         {said}")).collect()
     }
 
-    fn try_one(&self) {
+    /// A try at one of those to come, or at it and those that go with it.
+    fn try_some(&self) {
         let accepted = {
             let mut way = self.way();
             let n = way.to_try.len();
@@ -381,12 +400,18 @@ impl Walk {
                 return;
             }
             let at = way.rng.below(n);
-            way.to_try.remove(at)
+            let id = number(&way.to_try[at]);
+            let alike = command::runs(way.to_try.iter().filter_map(|one| one.claimed.as_ref()));
+            let run = alike.into_iter().find(|run| run.contains(&id) && way.rng.chance(70)).unwrap_or(vec![id]);
+            way.to_try.extract_if(.., |one| run.contains(&number(one))).collect::<Vec<_>>()
         };
-        let id = number(&accepted);
-        self.tell(format!("try of #{id}"));
-        let came_to = self.w.tries(&accepted);
-        self.tell(format!("   -> #{id} {came_to:?}{}", self.asked()));
+        let ids: Vec<i64> = accepted.iter().map(number).collect();
+        self.tell(format!("try of {ids:?}"));
+        let came_to = match &accepted[..] {
+            [one] => format!("{:?}", self.w.tries(one)),
+            _ => format!("{:?}", self.w.tries_together(&accepted)),
+        };
+        self.tell(format!("   -> {ids:?} {came_to}{}", self.asked()));
     }
 
     fn pass(&self) {
@@ -395,36 +420,40 @@ impl Walk {
         self.tell(format!("   -> passed{}", self.asked()));
     }
 
-    /// Undo of a move: its number.
-    fn undo(&self) -> Option<i64> {
-        let id = {
+    /// Undo of what a command filed: its moves.
+    fn undo(&self) -> Vec<i64> {
+        let (group, ids) = {
             let mut way = self.way();
             let n = way.undoable.len();
             if n == 0 {
-                return None;
+                return Vec::new();
             }
             let at = if way.rng.chance(70) { n - 1 } else { way.rng.below(n) };
-            way.undoable[at]
+            way.undoable[at].clone()
         };
-        let group = self.way().moves.keys().position(|other| *other == id).unwrap().to_string();
-        self.tell(format!("undo of #{id}"));
+        self.tell(format!("undo of {ids:?}"));
         let undone = self.w.undone(&group);
         let asked = self.asked();
         let mut way = self.way();
-        let (words, from) = way.moves[&id].clone();
-        if undone.is_ok() {
-            way.undoable.retain(|other| *other != id);
-            if way.moves.iter().any(|(other, (moved, _))| *other > id && *moved == words) {
-                // Filed again since, or as this was at the server: that may still be to come, or done and stand.
+        let whole = undone.as_ref().is_ok_and(|undone| undone.failed == 0);
+        if whole {
+            way.undoable.retain(|(other, _)| *other != group);
+        }
+        for id in &ids {
+            let (words, from) = way.moves[id].clone();
+            if whole {
+                if way.moves.iter().any(|(other, (moved, _))| other > id && *moved == words) {
+                    // Filed again since, or as this was at the server: that may still be to come, or done and stand.
+                    self.unsure_of(&mut way, &words);
+                }
+                way.wanted.get_mut(&words).unwrap().folder = from;
+            } else {
+                // It may have gone back all the same, its answer lost: what is asked of the row it left meets nothing.
                 self.unsure_of(&mut way, &words);
             }
-            way.wanted.get_mut(&words).unwrap().folder = from;
-        } else {
-            // It may have gone back all the same, its answer lost: what is asked of the row it left meets nothing.
-            self.unsure_of(&mut way, &words);
         }
         way.told.push(format!("   -> {undone:?}{asked}"));
-        Some(id)
+        ids
     }
 
     /// Discard of a change: its number.
@@ -454,7 +483,7 @@ impl Walk {
     /// and an Undo is no more to be had.
     fn cut_short(&self, id: i64) {
         let mut way = self.way();
-        way.undoable.retain(|other| *other != id);
+        way.undoable.retain(|(_, ids)| !ids.contains(&id));
         match way.moves.get(&id).cloned() {
             Some((words, _)) => self.unsure_of(&mut way, &words),
             None => {
@@ -548,7 +577,7 @@ impl Walk {
         self.way().between = 0;
         self.tell("settling".to_owned());
         while !self.way().to_try.is_empty() {
-            self.try_one();
+            self.try_some();
         }
         for _ in 0..10 {
             self.w.later(1000);
@@ -629,7 +658,7 @@ impl Walk {
         match step {
             0..=2 => self.file(""),
             3..=6 => self.mark(""),
-            7..=10 => drop(self.may_end_in(|| self.try_one())),
+            7..=10 => drop(self.may_end_in(|| self.try_some())),
             11 | 12 => drop(self.may_end_in(|| self.pass())),
             13 | 16 if self.renames && self.way().rng.chance(40) => self.rename(),
             13 | 14 => self.trouble(),
@@ -637,11 +666,10 @@ impl Walk {
             15 => self.sync(""),
             16 => self.time(),
             17..=19 => {
-                let mut of = None;
-                let ended = self.may_end_in(|| of = if step == 19 { self.discard() } else { self.undo() });
-                if let (true, Some(id)) = (ended, of) {
-                    self.cut_short(id);
-                }
+                let mut of = Vec::new();
+                let discards = || self.discard().into_iter().collect();
+                let ended = self.may_end_in(|| of = if step == 19 { discards() } else { self.undo() });
+                of.into_iter().filter(|_| ended).for_each(|id| self.cut_short(id));
             }
             _ => self.other_client(""),
         }
@@ -665,7 +693,7 @@ fn walk(seed: u64) -> (Broke, String) {
     // Of a folder numbered afresh no UID says which of two messages under one Message-ID is which, nor what another
     // client did.
     let (twins, another_client) = (twins && !renumbers, another_client && !renumbers);
-    let mids: &[&str] = if twins { &["<a@x>", "<a@x>", "<b@x>"] } else { &["<a@x>", "<b@x>"] };
+    let mids: &[&str] = if twins { &["<a@x>", "<a@x>", "<b@x>", "<c@x>"] } else { &["<a@x>", "<b@x>", "<c@x>"] };
     let told = vec![format!("the server offers {offers:?}, the Inbox holds {mids:?}, and {read:?} were read before")];
     let w = World::new(&offers);
     w.server.holds(ADA, "INBOX", mids);
@@ -679,6 +707,7 @@ fn walk(seed: u64) -> (Broke, String) {
         wanted: (1..=mids.len()).map(wanted).collect(),
         to_try: Vec::new(),
         moves: BTreeMap::new(),
+        commands: 0,
         undoable: Vec::new(),
         marks: BTreeMap::new(),
         took_a_place: BTreeSet::new(),

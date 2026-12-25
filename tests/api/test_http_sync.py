@@ -270,20 +270,26 @@ def test_an_accounts_first_sync_reads_a_smaller_opening_of_mail_past_sixty_days_
     assert {uid: r["body_fetched"] for uid, r in stored.items()} == {old: 0, recent: 1, html: 1}
 
 
-def test_older_mail_undo_brings_back_is_read_as_far_as_recent_mail(app, world):
+@pytest.mark.parametrize("row_stays", [True, False])
+def test_older_mail_undo_brings_back_is_read_as_far_as_recent_mail(app, world, row_stays):
+    """Where no row of it is left here to go back with it, as after its folder was numbered afresh. A row that is has its
+    text still, and only its headers and flags are read."""
     uid = world.deliver(w.ADA, "INBOX", dated("<ada-old-plans@example.test>", OLD, "The old plans, attached.", 30))
     assert row(uid)["body_fetched"] == 0
     key = row(uid)["message_key"]
     assert app.file("archive", {"key": key, "folder": "INBOX", "uid": uid}).status == 200
     app.settle()
     app.work("commands")
+    if not row_stays:
+        with app.stopped(), store.write() as c:
+            c.execute("DELETE FROM messages WHERE account=? AND folder='Archive' AND message_key=?", (w.ADA, key))
     since = world.mark()
     assert app.undo().status == 200
     app.work("commands")
-    assert [asked for _, asked in openings_read(world, since, w.ADA)] == [65536]
+    assert [asked for _, asked in openings_read(world, since, w.ADA)] == ([] if row_stays else [65536])
     [back] = rows("SELECT snippet, body_fetched FROM messages WHERE account=? AND folder='INBOX' AND message_key=?",
                   w.ADA, key)
-    assert back == {"snippet": "The old plans, attached.", "body_fetched": 1}
+    assert back == {"snippet": "The old plans, attached.", "body_fetched": 0 if row_stays else 1}
 
 
 NEWSLETTER = "ada-inbox-03-newsletter.eml"      # from news@loom.example.test

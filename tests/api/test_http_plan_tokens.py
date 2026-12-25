@@ -49,6 +49,11 @@ def at_once(post):
     return answers
 
 
+def moved(world, since):
+    """Every UID each MOVE since then named, once for each time."""
+    return [uid for said in moves(world, since) for uid in said.split(" ")[4].split(",")]
+
+
 def moves(world, since):
     return [x for x in world.writes(since) if " UID MOVE " in x or " UID COPY " in x]
 
@@ -76,7 +81,7 @@ def test_confirms_sent_together_carry_a_plan_out_once(app, world, ai):
     app.work("commands")                                       # whatever it queued rather than carried out at once
     assert folders_of(world, LUNCH_END) == ["Archive"]
     # Each message the plan named left its inbox once: none was filed twice, and none was left.
-    assert len(moves(world, since)) == plan["count"]
+    assert len(moved(world, since)) == plan["count"]
 
 
 def test_a_plan_confirmed_is_gone_for_good(app, world, ai):
@@ -106,7 +111,7 @@ def test_a_message_filed_since_the_preview_has_gone_but_for_a_mark_which_follows
     world.server.let_go()
     app.settle()
     app.work("commands")
-    assert len(moves(world, since)) == (plan["count"] if verb == "archive" else 1)
+    assert len(moved(world, since)) == (plan["count"] if verb == "archive" else 1)
     [(_, box, _, flags)] = world.where(LUNCH_END)["server"]
     assert box == "Archive" and (mark is None or mark in flags)
     assert app.undo(archived).status == 200
@@ -133,7 +138,9 @@ def test_a_plan_does_to_each_message_what_its_verb_says(app, world, ai, verb, ch
     uids = [row["uid"] for row in app.search(FROM_LIN)]
     done = app.post("/api/ai/do-confirm", {"plan": plan["plan"]}).json
     app.settle()
-    assert sorted(world.writes(since)) == sorted(f"{w.ADA} [INBOX] {change.format(uid)}" for uid in uids)
+    # Moves alike go in one, a mark is one message's.
+    each = [",".join(str(uid) for uid in sorted(uids))] if "MOVE" in change else uids
+    assert sorted(world.writes(since)) == sorted(f"{w.ADA} [INBOX] {change.format(uid)}" for uid in each)
     assert (done["count"], done["gone"], done["undo_group"] is not None) == (plan["count"], 0, undone)
 
 

@@ -325,9 +325,11 @@ fn filing_counting_yields(w: &World) -> (Filing, Arc<Yields>) {
     (filing, gates)
 }
 
-#[test]
-fn rows_filed_together_yield_once_before_their_first_try_and_none_after() {
+/// Five rows filed with one command on a server that offers `offers`, and tried: how long each turn of the gate left it
+/// to others first.
+fn yields_of_five(offers: &[&'static str]) -> Vec<Duration> {
     let imap = stand_in::Imap::start();
+    imap.held().offers = offers.to_vec();
     imap.add(ADA, "INBOX", (1..=5).map(|uid| (uid, note(uid))));
     imap.add(ADA, "Archive", []);
     let w = world(imap, &[ADA], &[]);
@@ -341,11 +343,17 @@ fn rows_filed_together_yield_once_before_their_first_try_and_none_after() {
     filing.try_accepted(accepting);
     let took = started.elapsed();
     assert_eq!(w.imap.ids_in(ADA, "Archive").len(), 5);
+    assert!(took >= MailCommands::YIELD, "the gate held the first try back: {took:?}");
+    std::mem::take(&mut *gates.asked.lock().unwrap())
+}
+
+#[test]
+fn rows_filed_together_yield_once_before_their_first_try_and_none_after() {
+    assert_eq!(yields_of_five(&["MOVE", "UIDPLUS"]), [MailCommands::YIELD], "they go in one");
     let none = Duration::ZERO;
     assert_eq!(
-        *gates.asked.lock().unwrap(),
-        [MailCommands::YIELD, none, none, none, none],
-        "the first try yielded, and the rest went straight after it"
+        yields_of_five(&[]),
+        [MailCommands::YIELD, none, none, none, none, none],
+        "and where they can't, the first yielded, and each goes straight after it"
     );
-    assert!(took >= MailCommands::YIELD, "the gate held the first try back: {took:?}");
 }

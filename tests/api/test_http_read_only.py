@@ -16,6 +16,7 @@ SCAM = "ada-inbox-12-scam.eml"
 NEWSLETTER = "ada-inbox-03-newsletter.eml"
 CI = "ada-inbox-04-ci.eml"
 LUNCH = "ada-inbox-02-lunch-confirm.eml"
+PROMO = "ada-trash-01-promo.eml"
 INVITE = "ada-inbox-06-outlook-invite.eml"
 LOOM = "news@loom.example.test"
 AT_SIX = int(datetime(2026, 11, 2, 18, 0, tzinfo=timezone.utc).timestamp())
@@ -199,12 +200,12 @@ def test_an_undo_that_would_reach_a_server_is_refused_and_waits_for_a_full_run(a
 
 
 def test_a_group_only_partly_undone_says_how_many_wait_for_a_full_run(app, world):
-    """Two messages archived as one by a full run, whose server was slow to take the first: that one an Undo would ask
-    the server for, and the other, left to the worker and never tried, goes back here. The answer says one went back and
-    one waits for a full run, which an Undo here would only be refused again for (#61)."""
+    """Two messages of two folders archived as one by a full run, whose server was slow to take the first: that one an
+    Undo would ask the server for, and the other, left to the worker and never tried, goes back here. The answer says one
+    went back and one waits for a full run, which an Undo here would only be refused again for (#61)."""
     world.server.hold("UID MOVE", user=w.ADA)
     try:
-        assert app.file("archive", world.copy(RECEIPT), world.copy(NEWSLETTER)).json["count"] == 2
+        assert app.file("archive", world.copy(RECEIPT), world.copy(PROMO)).json["count"] == 2
         assert world.server.held()
         app.clock.shift(timedelta(minutes=1))
     finally:
@@ -212,12 +213,13 @@ def test_a_group_only_partly_undone_says_how_many_wait_for_a_full_run(app, world
     app.settle()
     assert app.get("/api/pending").json["waiting"] == 1
     read_only(app)
-    assert world.key(NEWSLETTER) not in [k for k, *_ in inbox(app)]
+    trash = lambda: [r["key"] for r in app.folder(w.ADA, "Trash")]
+    assert world.key(PROMO) not in trash()
     since = world.mark()
     r = app.undo()
     assert r.status == 200, r.json
     assert (r.json["count"], r.json["failed"], r.json["waiting_for_full_run"]) == (1, 1, 1)
-    assert world.key(NEWSLETTER) in [k for k, *_ in inbox(app)] and world.writes(since) == []
+    assert world.key(PROMO) in trash() and world.writes(since) == []
     again = app.undo()
     assert (again.status, again.json) == (409, REFUSED)
 
