@@ -156,7 +156,6 @@ struct ReadRow: View {
     var mine: Set<String> = []
     let open: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -194,9 +193,7 @@ struct ReadRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 12)
+        .meadowRinged(radius: 12)
         .onHover { hovering = $0 }
     }
 }

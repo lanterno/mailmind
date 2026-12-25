@@ -941,7 +941,6 @@ struct MeadowToastButton: View {
     let action: () -> Void
     @Environment(\.meadowToast) private var colours
     @Environment(\.meadowLight) private var light
-    @FocusState private var focused: Bool
 
     var body: some View {
         let colours = colours ?? MeadowToastColours(light)
@@ -969,9 +968,7 @@ struct MeadowToastButton: View {
         }
         .buttonStyle(.plain)
         .fixedSize()
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 10)
+        .meadowRinged(radius: 10)
         .accessibilityLabel(Text(title))
     }
 }

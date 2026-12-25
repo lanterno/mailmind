@@ -270,36 +270,6 @@ struct PaneDocument<Aside: View, Main: View>: View {
 /// The document's own coordinates, where the aside finds the row it stands in.
 private let documentSpace = "pane-document"
 
-/// A button that reads as a link (`.linkbtn`): underlined words in the primary's ink, paper under them on a hover.
-struct ReaderLinkStyle: ButtonStyle {
-    var size: CGFloat = 12.5
-
-    func makeBody(configuration: Configuration) -> some View {
-        ReaderLink(label: configuration.label, size: size)
-    }
-}
-
-private struct ReaderLink: View {
-    let label: ButtonStyleConfiguration.Label
-    let size: CGFloat
-    @Environment(\.meadow) private var meadow
-    @Environment(\.isFocused) private var focused
-    @State private var hovering = false
-
-    var body: some View {
-        label
-            .font(.meadow(.ui, size, .bold))
-            .underline(true, color: meadow.primaryInk)
-            .foregroundStyle(meadow.primaryInk)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .background(hovering ? meadow.paper3 : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
-            .meadowFocusRing(focused)
-    }
-}
-
 /// The aside beside the message, held `PaneLayout.held` below the pane's top while the message scrolls past it.
 private struct HeldAside<Content: View>: View {
     let scroll: DocumentScroll

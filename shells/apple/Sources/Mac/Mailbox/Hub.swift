@@ -190,7 +190,6 @@ private struct HubPill: View {
     let on: Bool
     let action: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: action) {
@@ -206,9 +205,7 @@ private struct HubPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 14)
+        .meadowRinged(radius: 14)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
@@ -702,7 +699,6 @@ private struct LedgerRow: View {
     let mailbox: Mailbox
     let line: Ledger.Line
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -736,9 +732,7 @@ private struct LedgerRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 8)
+        .meadowRinged(radius: 8)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the receipt")
@@ -750,7 +744,6 @@ private struct LedgerLine: View {
     let mailbox: Mailbox
     let line: Ledger.Line
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -785,9 +778,7 @@ private struct LedgerLine: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 12)
+        .meadowRinged(radius: 12)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the receipt")

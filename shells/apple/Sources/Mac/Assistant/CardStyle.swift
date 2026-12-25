@@ -186,40 +186,6 @@ struct DeskThinking: View {
     }
 }
 
-/// A run of quiet words with a link-like button in it (`.linkbtn`): the primary's ink, underlined.
-struct DeskLinkButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        DeskLinkBody(label: configuration.label)
-    }
-}
-
-private struct DeskLinkBody: View {
-    let label: ButtonStyleConfiguration.Label
-    @Environment(\.meadow) private var meadow
-    @Environment(\.isFocused) private var focused
-    @State private var hovering = false
-
-    var body: some View {
-        label
-            .font(.meadow(.ui, 12.5, .bold))
-            .foregroundStyle(meadow.primaryInk)
-            .underline(true, color: meadow.primaryInk)
-            .padding(.horizontal, 4)
-            .padding(.vertical, 2)
-            .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? meadow.paper3 : .clear))
-            .contentShape(Rectangle())
-            .meadowFocusRing(focused)
-            .onHover { hovering = $0 }
-    }
-}
-
-extension View {
-    /// A button that reads as a link in a line of words (`.linkbtn`).
-    func deskLink() -> some View {
-        buttonStyle(DeskLinkButtonStyle()).focusEffectDisabled()
-    }
-}
-
 /// A title that is a button (`.need h3 button`): plain words in ink that underline under the pointer, with the focus
 /// ring when the keyboard is on it.
 struct DeskTitleButtonStyle: ButtonStyle {
@@ -230,14 +196,12 @@ struct DeskTitleButtonStyle: ButtonStyle {
 
 private struct DeskTitleBody: View {
     let label: ButtonStyleConfiguration.Label
-    @Environment(\.isFocused) private var focused
     @State private var hovering = false
 
     var body: some View {
         label
             .underline(hovering)
             .contentShape(Rectangle())
-            .meadowFocusRing(focused, radius: 4)
             .onHover { hovering = $0 }
     }
 }
@@ -245,7 +209,7 @@ private struct DeskTitleBody: View {
 extension View {
     /// A title that opens what it names.
     func deskTitle() -> some View {
-        buttonStyle(DeskTitleButtonStyle()).focusEffectDisabled()
+        buttonStyle(DeskTitleButtonStyle()).meadowRinged(radius: 4)
     }
 }
 

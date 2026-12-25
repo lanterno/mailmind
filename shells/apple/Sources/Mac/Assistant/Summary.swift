@@ -160,7 +160,6 @@ private struct SummaryLine: View {
     let text: String
     let open: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: open) {
@@ -181,9 +180,7 @@ private struct SummaryLine: View {
             .contentShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused)
+        .meadowRinged()
         .help("Show the whole summary")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("MailMind summary")
@@ -393,8 +390,7 @@ private struct SummaryFoot: View {
 
     private var again: some View {
         Button("Not quite right?", action: rerun)
-            .buttonStyle(ReaderLinkStyle())
-            .focusEffectDisabled()
+            .meadowLink()
             .help(help)
     }
 }
@@ -424,8 +420,7 @@ private struct SummaryFailed: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button("Retry", action: retry)
-                .buttonStyle(ReaderLinkStyle())
-                .focusEffectDisabled()
+                .meadowLink()
         }
     }
 }

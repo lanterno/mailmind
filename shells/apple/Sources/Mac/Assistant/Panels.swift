@@ -426,12 +426,12 @@ struct ReviewSheet: View {
                 Text("Today’s AI limit is reached, so your review isn’t written.")
                     .font(.meadow(.ui, 13.5))
                     .foregroundStyle(meadow.ink2)
-                Button("Write it") { Task { await model.again() } }.deskLink()
+                Button("Write it") { Task { await model.again() } }.meadowLink()
             }
         case .failed(let why):
             HStack(spacing: 8) {
                 Text(why).font(.meadow(.ui, 13.5)).foregroundStyle(meadow.rust)
-                Button("Retry") { Task { await model.again() } }.deskLink()
+                Button("Retry") { Task { await model.again() } }.meadowLink()
             }
         case .written(let review):
             ReviewBody(review: review, open: openAndClose, again: { Task { await model.again() } })
@@ -524,7 +524,7 @@ struct ReviewBody: View {
             if review.cached { Text("· cached") }
             if review.stale {
                 Text("· mail changed —").foregroundStyle(meadow.sunInk)
-                Button("refresh", action: again).deskLink()
+                Button("refresh", action: again).meadowLink()
             }
         }
         .font(.meadow(.ui, 12))

@@ -156,7 +156,6 @@ private struct MessageDetailsButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
 
     var body: some View {
         Button {
@@ -175,9 +174,7 @@ private struct MessageDetailsButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused)
+        .meadowRinged()
         .accessibilityLabel("Message details")
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
         .help("Full addresses, date and receiving account")
@@ -293,8 +290,7 @@ struct TrustLine: View {
         -> some View
     {
         Button(title, action: action)
-            .buttonStyle(ReaderLinkStyle(size: 12))
-            .focusEffectDisabled()
+            .meadowLink(size: 12)
             .help(help)
             .accessibilityHint(help)
     }

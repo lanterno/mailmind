@@ -160,7 +160,7 @@ private struct ClosedReply: View {
                     }
                 }
                 .buttonStyle(ReplyLineStyle())
-                .focusEffectDisabled()
+                .meadowRinged(radius: 10)
                 .frame(minWidth: 200)
                 .accessibilityLabel(words.placeholder)
                 .accessibilityHint("Opens a reply here")
@@ -200,7 +200,6 @@ private struct ReplyLineStyle: ButtonStyle {
 private struct ReplyLine: View {
     let label: ButtonStyleConfiguration.Label
     @Environment(\.meadow) private var meadow
-    @Environment(\.isFocused) private var focused
     @State private var hovering = false
 
     var body: some View {
@@ -211,7 +210,6 @@ private struct ReplyLine: View {
             .background(hovering ? meadow.paper3 : meadow.paper2, in: RoundedRectangle(cornerRadius: 10))
             .contentShape(RoundedRectangle(cornerRadius: 10))
             .onHover { hovering = $0 }
-            .meadowFocusRing(focused, radius: 10)
     }
 }
 

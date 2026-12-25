@@ -162,7 +162,7 @@ private struct ReadingSet<Value: Hashable>: View {
                         Text(option.label).font(option.look)
                     }
                     .buttonStyle(SegmentStyle(on: option.value == chosen))
-                    .focusEffectDisabled()
+                    .meadowRinged(radius: 8)
                     .accessibilityLabel(option.name ?? option.label)
                     .accessibilityAddTraits(option.value == chosen ? .isSelected : [])
                 }
@@ -192,7 +192,6 @@ private struct Segment: View {
     let label: ButtonStyleConfiguration.Label
     let on: Bool
     @Environment(\.meadow) private var meadow
-    @Environment(\.isFocused) private var focused
     @Environment(\.isEnabled) private var enabled
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -214,7 +213,6 @@ private struct Segment: View {
             .opacity(enabled ? 1 : 0.45)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: on)
             .onHover { hovering = $0 && enabled }
-            .meadowFocusRing(focused, radius: 8)
     }
 }
 #endif

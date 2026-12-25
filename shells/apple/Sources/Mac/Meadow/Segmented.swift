@@ -51,7 +51,6 @@ private struct MeadowSegment: View {
     let indicator: Namespace.ID
     let choose: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -76,9 +75,7 @@ private struct MeadowSegment: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 8)
+        .meadowRinged(radius: 8)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }

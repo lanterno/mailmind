@@ -141,7 +141,7 @@ struct SuggestionCard: View {
             DeskCard {
                 HStack(alignment: .firstTextBaseline) {
                     Text(why).foregroundStyle(meadow.rust)
-                    Button("Retry") { Task { await cards.find(in: copy) } }.deskLink()
+                    Button("Retry") { Task { await cards.find(in: copy) } }.meadowLink()
                 }
                 .font(.meadow(.ui, 13.5))
             }

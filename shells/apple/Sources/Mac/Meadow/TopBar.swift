@@ -104,7 +104,6 @@ struct MeadowTopBar: View {
 struct MeadowBrand: View {
     let action: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: action) {
@@ -120,9 +119,7 @@ struct MeadowBrand: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 10)
+        .meadowRinged(radius: 10)
         .accessibilityLabel("MailMind — today’s brief")
     }
 }

@@ -480,7 +480,7 @@ private struct GateVisitor: View {
                 Button("Read it whole") {
                     open(MailCopy(letter))
                 }
-                .deskLink()
+                .meadowLink()
             }
         }
         .font(.meadow(.ui, 12.5))
@@ -500,18 +500,18 @@ private struct GateVisitor: View {
                     decideLabel(.check, "Let in", key: "Y")
                 }
                 .buttonStyle(GateButtonStyle(kind: .primary))
-                .focusEffectDisabled()
+                .meadowRinged(radius: 10)
                 .focused(focus, equals: .letIn)
                 Button { Task { await model.decide(sender.fromAddr, .block) } } label: {
                     decideLabel(.ban, "Screen out", key: "N")
                 }
                 .buttonStyle(GateButtonStyle(kind: .standard))
-                .focusEffectDisabled()
+                .meadowRinged(radius: 10)
                 Button { model.putOff(sender.fromAddr) } label: {
                     decideLabel(.clock, "Decide later", key: nil)
                 }
                 .buttonStyle(GateButtonStyle(kind: .quiet))
-                .focusEffectDisabled()
+                .meadowRinged(radius: 10)
             }
             Text("Your choice becomes a rule for \(sender.fromAddr). Change it any time in Curate › Rules.")
                 .font(.meadow(.ui, 12.5))
@@ -599,7 +599,6 @@ private struct GateButtonBody: View {
     let label: ButtonStyleConfiguration.Label
     let pressed: Bool
     @Environment(\.meadow) private var meadow
-    @Environment(\.isFocused) private var focused
     @State private var hovering = false
 
     var body: some View {
@@ -623,7 +622,6 @@ private struct GateButtonBody: View {
             }
             .contentShape(shape)
             .offset(y: pressed ? 1 : 0)
-            .meadowFocusRing(focused, radius: 10)
             .onHover { hovering = $0 }
     }
 
@@ -659,7 +657,6 @@ private struct GateQueueRow: View {
     let account: Color
     let choose: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -688,9 +685,7 @@ private struct GateQueueRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 10)
+        .meadowRinged(radius: 10)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(current ? .isSelected : [])
     }

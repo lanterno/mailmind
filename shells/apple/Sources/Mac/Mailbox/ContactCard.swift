@@ -186,7 +186,6 @@ private struct ContactMailRow: View {
     let open: () -> Void
     @Environment(\.meadow) private var meadow
     @State private var hovering = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: open) {
@@ -208,9 +207,7 @@ private struct ContactMailRow: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, -8)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 8)
+        .meadowRinged(radius: 8)
         .onHover { hovering = $0 }
     }
 }

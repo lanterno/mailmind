@@ -164,7 +164,7 @@ struct OfflineNote: View {
                         .foregroundStyle(meadow.ink2)
                         .fixedSize(horizontal: false, vertical: true)
                     Button("Try again") { Task { for one in bad { await status.retry(one) } } }
-                        .buttonStyle(MeadowLinkStyle())
+                        .meadowLink()
                         .padding(.leading, -4)
                         .help("Sync \(mailbox.name(of: first)) again")
                 }
@@ -198,25 +198,6 @@ struct OfflineNote: View {
     }
 }
 
-/// A link's button (`.linkbtn`): the primary's ink, bold, underlined.
-struct MeadowLinkStyle: ButtonStyle {
-    /// In the run of a sentence, with no room of its own at its sides, so the words around it sit as they would by a
-    /// word: "in Everything.", not "in Everything ."
-    var inline = false
-    @Environment(\.meadow) private var meadow
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.meadow(.ui, 12.5, .bold))
-            .underline()
-            .foregroundStyle(meadow.primaryInk)
-            .padding(.horizontal, inline ? 0 : 4)
-            .padding(.vertical, 2)
-            .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(Rectangle())
-    }
-}
-
 /// What the list says when it has no rows to show, in the page's words (`.lempty`): a line in the display face, and
 /// under it what to do.
 struct EmptyList: View {
@@ -242,7 +223,7 @@ struct EmptyList: View {
                 said(mailbox.tab == .needs ? (mailbox.summarizing ? AIWords.reading : Words.needsYou) : Words.unread) {
                     HStack(spacing: 0) {
                         Text("Everything else is in ")
-                        Button("Everything") { mailbox.tab = .all }.buttonStyle(MeadowLinkStyle(inline: true))
+                        Button("Everything") { mailbox.tab = .all }.meadowLink(inline: true)
                         Text(".")
                     }
                 }
@@ -250,7 +231,7 @@ struct EmptyList: View {
                 said("Reading this folder for the first time…") { ProgressView().controlSize(.small) }
             } else if facts.sync == .failed {
                 said("Couldn’t sync this folder.") {
-                    Button("Retry") { list.retry() }.buttonStyle(MeadowLinkStyle())
+                    Button("Retry") { list.retry() }.meadowLink()
                 }
             } else {
                 said(searching ? Words.matches : Words.list) { EmptyView() }
@@ -277,7 +258,7 @@ struct EmptyList: View {
         said(title) {
             VStack(spacing: 6) {
                 Text(why)
-                Button("Retry") { list.retry() }.buttonStyle(MeadowLinkStyle())
+                Button("Retry") { list.retry() }.meadowLink()
             }
         }
     }

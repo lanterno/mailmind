@@ -288,15 +288,13 @@ struct InviteAnswers: View {
         case .queued(let queued, _):
             said(words(queued), in: meadow.moss)
             Button("Undo") { Task { await replies.undo(copy) } }
-                .buttonStyle(ReaderLinkStyle())
-                .focusEffectDisabled()
+                .meadowLink()
         case .sent(let queued):
             said(words(queued), in: meadow.moss)
         case .taken:
             said(String(localized: "RSVP not sent"), in: meadow.ink3)
             Button("Answer again") { replies.again(copy) }
-                .buttonStyle(ReaderLinkStyle())
-                .focusEffectDisabled()
+                .meadowLink()
         }
     }
 

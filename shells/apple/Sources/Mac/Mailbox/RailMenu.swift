@@ -26,7 +26,6 @@ struct RailAccountButton: View {
     @State private var menu = RailMenuModel()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         let account = place?.account
@@ -59,9 +58,7 @@ struct RailAccountButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 12)
+        .meadowRinged(radius: 12)
         .onHover { hovering = $0 }
         .background {
             MeadowPopoverAnchor(shown: $menuOpen, keys: { menu.key($0) }) {

@@ -347,7 +347,6 @@ private struct RailFold: View {
     let toggle: () -> Void
     @Environment(\.meadow) private var meadow
     @State private var hovering = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: toggle) {
@@ -364,9 +363,7 @@ private struct RailFold: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 10)
+        .meadowRinged(radius: 10)
         .onHover { hovering = $0 }
         .accessibilityValue(Text(open ? "Shown" : "Hidden"))
     }

@@ -202,7 +202,6 @@ private struct SourceRow: View {
     let reading: Bool
     let open: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -246,9 +245,7 @@ private struct SourceRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 10)
+        .meadowRinged(radius: 10)
         .onHover { hovering = $0 }
         .help(source.account)
         .accessibilityHint("Opens the message")

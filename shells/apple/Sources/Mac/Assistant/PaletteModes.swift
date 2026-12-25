@@ -158,7 +158,6 @@ struct AskCite: View {
     let open: () -> Void
     @Environment(\.meadow) private var meadow
     @State private var hovering = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         let who = source.from.flatMap { $0.isEmpty ? nil : $0 } ?? Self.short(source.account)
@@ -186,9 +185,7 @@ struct AskCite: View {
             .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 10)
+        .meadowRinged(radius: 10)
         .onHover { hovering = $0 }
         .accessibilityHint("Opens the message")
     }

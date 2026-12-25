@@ -154,12 +154,12 @@ private struct AttachmentCard: View {
                         .monospacedDigit()
                     Button("Open", action: open)
                         .buttonStyle(AttachmentWordStyle())
-                        .focusEffectDisabled()
+                        .meadowRinged(radius: 4)
                         .help("Quick Look \(file.filename)")
                     Text(verbatim: " · ")
                     Button("Download", action: save)
                         .buttonStyle(AttachmentWordStyle())
-                        .focusEffectDisabled()
+                        .meadowRinged(radius: 4)
                         .help("Save \(file.filename)…")
                         .accessibilityLabel("Save \(file.filename)")
                     if busy {
@@ -201,7 +201,6 @@ private struct AttachmentWordStyle: ButtonStyle {
 private struct AttachmentWord: View {
     let label: ButtonStyleConfiguration.Label
     @Environment(\.meadow) private var meadow
-    @Environment(\.isFocused) private var focused
     @State private var hovering = false
 
     var body: some View {
@@ -210,7 +209,6 @@ private struct AttachmentWord: View {
             .foregroundStyle(hovering ? meadow.ink : meadow.ink3)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
-            .meadowFocusRing(focused, radius: 4)
     }
 }
 #endif

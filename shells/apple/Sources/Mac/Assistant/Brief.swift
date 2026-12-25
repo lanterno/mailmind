@@ -253,7 +253,7 @@ struct BriefScreen: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(words)
             Button(button) { Task { await model.write(again: false) } }
-                .deskLink()
+                .meadowLink()
         }
         .font(.meadow(.ui, 15))
         .foregroundStyle(meadow.ink3)
@@ -295,7 +295,7 @@ struct BriefScreen: View {
                 .foregroundStyle(meadow.ink)
                 .accessibilityAddTraits(.isHeader)
             if inTopic {
-                Button("Show what needs you") { topic = nil }.deskLink()
+                Button("Show what needs you") { topic = nil }.meadowLink()
             }
             Spacer(minLength: 0)
             if let note {
@@ -363,7 +363,7 @@ struct BriefScreen: View {
                 }
                 if reads.count > shown.count {
                     Button("Show all \(reads.count)") { showAllReads = true }
-                        .deskLink()
+                        .meadowLink()
                         .padding(.top, 6)
                 }
             }
@@ -567,7 +567,6 @@ struct BriefTallyButton: View {
     var fills = false
     let action: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -596,9 +595,7 @@ struct BriefTallyButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 18)
+        .meadowRinged(radius: 18)
         .onHover { hovering = $0 }
         .help(tally.goes == .needs ? String(localized: "List them") : "")
     }
@@ -619,7 +616,6 @@ struct BriefTopic: View {
     let on: Bool
     let action: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -638,9 +634,7 @@ struct BriefTopic: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 13)
+        .meadowRinged(radius: 13)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(on ? .isSelected : [])
         .help(label)

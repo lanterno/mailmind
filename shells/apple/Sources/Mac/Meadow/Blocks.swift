@@ -161,6 +161,37 @@ extension View {
     }
 }
 
+/// What a person reaches with Tab, ringed as Meadow rings it, in place of the system's ring, while it has the keyboard.
+/// It says so itself: a button style's environment (`isFocused`) never says it of a button that Tab reached.
+private struct MeadowRinged: ViewModifier {
+    let radius: CGFloat
+    @FocusState private var focused: Bool
+    @Namespace private var place
+    @Environment(\.revealsFocused) private var reveals
+
+    func body(content: Content) -> some View {
+        content
+            .focused($focused)
+            .focusEffectDisabled()
+            .meadowFocusRing(focused, radius: radius)
+            .background { if reveals != nil { Color.clear.id(place) } }
+            .onChange(of: focused) { if focused { reveals?(place) } }
+    }
+}
+
+extension View {
+    /// Draw Meadow's focus ring around this while it has the keyboard, in place of the system's, and bring it into
+    /// sight on a page that scrolls.
+    func meadowRinged(radius: CGFloat = 6) -> some View {
+        modifier(MeadowRinged(radius: radius))
+    }
+}
+
+extension EnvironmentValues {
+    /// Brings what has the keyboard into sight, by the name of its place, on a page that scrolls (`SettingsPage`).
+    @Entry var revealsFocused: (@MainActor (Namespace.ID) -> Void)?
+}
+
 // MARK: Buttons
 
 /// Meadow's buttons (`.btn`), every kind the mockup has: the plain one on raised paper, primary (indigo), quiet (no
@@ -184,8 +215,6 @@ struct MeadowButtonStyle: ButtonStyle {
     var width: CGFloat?
     /// The side flat against a neighbour, in a split button.
     var joined: HorizontalEdge?
-    /// Whether the button has the keyboard, which `meadowButton` reads from the button itself.
-    var focused = false
 
     func makeBody(configuration: Configuration) -> some View {
         MeadowButtonBody(style: self, label: configuration.label, isPressed: configuration.isPressed)
@@ -245,7 +274,6 @@ private struct MeadowButtonBody: View {
             .scaleEffect(isPressed && !still ? 0.98 : 1)
             .brightness(isPressed ? -0.045 : 0)
             .opacity(enabled ? 1 : 0.45)
-            .meadowFocusRing(style.focused)
             .onHover { hovering = $0 && enabled }
             .animation(still ? nil : .easeOut(duration: 0.12), value: hovering)
             .animation(still ? nil : .easeOut(duration: 0.11), value: isPressed)
@@ -280,35 +308,6 @@ private struct MeadowButtonBody: View {
     }
 }
 
-/// A button in `style`, with Meadow's focus ring in place of the system's. Whether it has the keyboard is the button's
-/// own to say: a style's environment never says it of a button Tab reached. A page that scrolls brings it into sight.
-private struct MeadowButtonLook: ViewModifier {
-    let style: MeadowButtonStyle
-    @FocusState private var focused: Bool
-    @Namespace private var place
-    @Environment(\.revealsFocused) private var reveals
-
-    func body(content: Content) -> some View {
-        content
-            .buttonStyle(look)
-            .focused($focused)
-            .focusEffectDisabled()
-            .background { if reveals != nil { Color.clear.id(place) } }
-            .onChange(of: focused) { if focused { reveals?(place) } }
-    }
-
-    private var look: MeadowButtonStyle {
-        var look = style
-        look.focused = focused
-        return look
-    }
-}
-
-extension EnvironmentValues {
-    /// Brings what has the keyboard into sight, by the name of its place, on a page that scrolls (`SettingsPage`).
-    @Entry var revealsFocused: (@MainActor (Namespace.ID) -> Void)?
-}
-
 extension View {
     /// Style a button as one of Meadow's, with its own focus ring in place of the system's.
     func meadowButton(_ kind: MeadowButtonStyle.Kind = .standard, del: Bool = false, small: Bool = false,
@@ -317,7 +316,7 @@ extension View {
     }
 
     func meadowButton(style: MeadowButtonStyle) -> some View {
-        modifier(MeadowButtonLook(style: style))
+        buttonStyle(style).meadowRinged()
     }
 
     /// A button there for its key alone: drawn nowhere, said to no one, and passed over by Tab, which would stop on it
@@ -327,6 +326,45 @@ extension View {
             .opacity(0)
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
+    }
+}
+
+/// A button that reads as a link (`.linkbtn`): bold underlined words in the primary's ink, paper under them on a hover.
+private struct MeadowLinkStyle: ButtonStyle {
+    let size: CGFloat
+    let inline: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        MeadowLinkBody(style: self, label: configuration.label, isPressed: configuration.isPressed)
+    }
+}
+
+private struct MeadowLinkBody: View {
+    let style: MeadowLinkStyle
+    let label: ButtonStyleConfiguration.Label
+    let isPressed: Bool
+    @Environment(\.meadow) private var meadow
+    @State private var hovering = false
+
+    var body: some View {
+        label
+            .font(.meadow(.ui, style.size, .bold))
+            .underline(true, color: meadow.primaryInk)
+            .foregroundStyle(meadow.primaryInk)
+            .padding(.horizontal, style.inline ? 0 : 4)
+            .padding(.vertical, 2)
+            .background(hovering ? meadow.paper3 : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .opacity(isPressed ? 0.7 : 1)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    /// A button that reads as a link. `inline` is for one in the run of a sentence, with no room of its own at its
+    /// sides, so the words around it sit as they would by a word: "in Everything.", not "in Everything ."
+    func meadowLink(size: CGFloat = 12.5, inline: Bool = false) -> some View {
+        buttonStyle(MeadowLinkStyle(size: size, inline: inline)).meadowRinged()
     }
 }
 
@@ -548,7 +586,6 @@ private struct MeadowTabButton<Value: Hashable>: View {
     let chosen: Bool
     let choose: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -575,9 +612,7 @@ private struct MeadowTabButton<Value: Hashable>: View {
             }
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused)
+        .meadowRinged()
         .onHover { hovering = $0 }
         .accessibilityAddTraits(chosen ? [.isSelected] : [])
     }

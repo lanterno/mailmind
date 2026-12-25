@@ -58,8 +58,7 @@ struct UpNext: View {
                             .foregroundStyle(meadow.ink2)
                         if inInbox && mailbox.tab == .needs {
                             Button("Go to Everything") { mailbox.tab = .all }
-                                .buttonStyle(ReaderLinkStyle(size: 13))
-                                .focusEffectDisabled()
+                                .meadowLink(size: 13)
                         }
                     }
                 } else {
@@ -124,7 +123,6 @@ private struct NextRow: View {
     let gist: String
     let open: () -> Void
     @Environment(\.meadow) private var meadow
-    @Environment(\.isFocused) private var focused
     @State private var hovering = false
 
     private var named: RowWords.Who { RowWords.who(row, mine: mine) }
@@ -158,8 +156,7 @@ private struct NextRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 12))
         }
         .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 12)
+        .meadowRinged(radius: 12)
         .onHover { hovering = $0 }
         .accessibilityLabel("Next: \(who), \(row.subject)")
     }

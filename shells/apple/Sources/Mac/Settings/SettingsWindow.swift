@@ -179,7 +179,6 @@ private struct SettingsPlace: View {
     let current: Bool
     let choose: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -206,9 +205,7 @@ private struct SettingsPlace: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 10)
+        .meadowRinged(radius: 10)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(current ? .isSelected : [])
     }

@@ -49,7 +49,7 @@ struct BriefSide: View {
                     }
                 }
                 if let seeAll = BriefWords.seeAllWaiting(listed: waiting.count, held: model.waitingCount) {
-                    Button(seeAll) { actions.goToStack(.waiting) }.deskLink()
+                    Button(seeAll) { actions.goToStack(.waiting) }.meadowLink()
                 }
             }
         }
@@ -64,7 +64,7 @@ struct BriefSide: View {
             let month = Ledger.monthOnly(summary.yearMonth)
             DeskSideCard(title: String(localized: "Paper trail · \(month)"), icon: .receipt) {
                 if let paperTrail = actions.paperTrail {
-                    Button("Open", action: paperTrail).deskLink()
+                    Button("Open", action: paperTrail).meadowLink()
                 }
             } content: {
                 Text(Ledger.money(summary.currency, summary.total))
@@ -98,7 +98,7 @@ struct BriefSide: View {
                 }
                 let all = open.count + mail.count
                 if all > lines.count(where: { !$0.done }) {
-                    Button("See all \(all)", action: actions.commitments).deskLink()
+                    Button("See all \(all)", action: actions.commitments).meadowLink()
                 }
             }
         }
@@ -112,7 +112,6 @@ private struct WaitingLine: View {
     let now: Date
     let open: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
     @State private var hovering = false
 
     var body: some View {
@@ -140,9 +139,7 @@ private struct WaitingLine: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 8)
+        .meadowRinged(radius: 8)
         .onHover { hovering = $0 }
     }
 }
@@ -269,7 +266,6 @@ struct DeskCheckbox: View {
     let label: String
     let action: () -> Void
     @Environment(\.meadow) private var meadow
-    @FocusState private var focused: Bool
 
     var body: some View {
         Button(action: action) {
@@ -287,9 +283,7 @@ struct DeskCheckbox: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 4)
+        .meadowRinged(radius: 4)
         .help(label)
         .accessibilityLabel(Text(label))
         .accessibilityAddTraits(on ? .isSelected : [])

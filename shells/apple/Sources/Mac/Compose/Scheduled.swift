@@ -92,12 +92,10 @@ struct ScheduledLine: View {
                 .truncationMode(.tail)
             Spacer(minLength: 8)
             Button("Cancel Send") { run { await Composing.shared.cancelScheduled(item) } }
-                .buttonStyle(ReaderLinkStyle(size: 12))
-                .focusEffectDisabled()
+                .meadowLink(size: 12)
                 .help("Keep it in Drafts, unsent")
             Button("Edit") { run { await Composing.shared.editScheduled(item, copy: copy) } }
-                .buttonStyle(ReaderLinkStyle(size: 12))
-                .focusEffectDisabled()
+                .meadowLink(size: 12)
                 .help("Cancel the send and open the message to change it")
         }
         .disabled(busy)

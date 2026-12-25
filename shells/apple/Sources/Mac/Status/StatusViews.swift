@@ -8,7 +8,6 @@ struct StatusPill: View {
     @State private var open = false
     @State private var hovering = false
     @State private var menu = MeadowMenuModel()
-    @FocusState private var focused: Bool
     @Environment(\.meadow) private var meadow
     @Environment(\.openSettings) private var openSettings
 
@@ -30,9 +29,7 @@ struct StatusPill: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .focused($focused)
-        .focusEffectDisabled()
-        .meadowFocusRing(focused, radius: 17)
+        .meadowRinged(radius: 17)
         .onHover { hovering = $0 }
         .help("Sync, checks against the server, and tidying up")
         .accessibilityLabel("Sync status: \(pill.text)")
