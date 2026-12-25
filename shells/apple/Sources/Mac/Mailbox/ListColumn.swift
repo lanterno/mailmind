@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftUI
 
 /// The list column: the place's head (its name, the Inbox's tabs, a search's scope, a lane's, the rows marked), its
@@ -26,7 +27,15 @@ struct MailboxColumn: View {
         }
         .focusedSceneValue(\.mailbox, mailbox)
         .onAppear { mailbox.undoManager = undoManager }
-        .onChange(of: undoManager) { _, now in mailbox.undoManager = now }
+        .onChange(of: undoManager) { was, now in
+            // A window that closes loses its own, which isn't the one in front's.
+            if now != nil || mailbox.undoManager === was { mailbox.undoManager = now }
+        }
+        // Every mail window has the one mailbox, and an Edit ▸ Undo of its own, about what was done in it.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            guard let undoManager, (note.object as? NSWindow)?.undoManager === undoManager else { return }
+            mailbox.undoManager = undoManager
+        }
     }
 
     @ViewBuilder private var content: some View {

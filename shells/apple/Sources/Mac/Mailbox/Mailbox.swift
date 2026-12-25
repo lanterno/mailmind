@@ -13,7 +13,8 @@ final class Mailbox {
     @ObservationIgnored weak var app: MailApp?
     /// What answers in the app's core's place: a test's.
     @ObservationIgnored var standIn: (any CoreCalls)?
-    /// The window's, where Edit ▸ Undo reaches what the mailbox did.
+    /// The mail window's in front (`MailboxColumn`), whose Edit ▸ Undo reaches what the mailbox did there: each window
+    /// has one of its own.
     @ObservationIgnored weak var undoManager: UndoManager?
 
     // The sidebar, as /api/digest, /api/folders, /api/folders/across, /api/labels and /api/views say.

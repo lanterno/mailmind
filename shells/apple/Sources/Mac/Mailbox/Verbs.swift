@@ -179,16 +179,20 @@ extension Mailbox {
 
     // MARK: Undo
 
-    /// Undo the last thing done (`undo`): through Edit ▸ Undo when the window holds it there, so the two stay one; else
-    /// what the toast offers, or with none standing the last thing done, whichever of a person's apps did it. What is
-    /// still being answered is taken back once it has been, and nothing before it where it was refused.
+    /// Undo what the toast offers, or with none standing the last thing done in the window in front, else the last
+    /// thing done, whichever of a person's apps did it (`undo`): through Edit ▸ Undo where that window holds it there
+    /// next, so the two stay one. What is still being answered is taken back once it has been, and nothing before it
+    /// where it was refused.
     func undo() {
         if isAnswering {
             Task { if await !allAnswered() { undo() } }
-        } else if let undoManager, undoManager.canUndo, undoManager.undoActionName == offered.last?.undo.name {
+            return
+        }
+        let standing = toast?.undo
+        if let undoManager, undoManager.canUndo, let here = offered.last(where: { $0.manager === undoManager })?.undo,
+           undoManager.undoActionName == here.name, standing == nil || standing == here {
             undoManager.undo()
         } else {
-            let standing = toast?.undo
             Task { await undoNow(standing) }
         }
     }
