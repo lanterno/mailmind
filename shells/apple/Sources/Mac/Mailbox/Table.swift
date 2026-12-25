@@ -529,10 +529,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     func press(_ target: RowTarget, row: Int) {
         guard let mailbox, let position = position(row), let mail = list.row(at: position) else { return }
         switch target {
-        case .check:
-            // As x marks the row open, and the table shows the marks the mailbox now holds.
-            mailbox.toggleMark(mail)
-            follow(mailbox.marks, scroll: false)
+        case .check: toggleMark(mail)
         case .act(.file): mailbox.file(.archive, rows: [mail])
         case .act(.delete): mailbox.file(.trash, rows: [mail])
         case .act(.snooze):
@@ -540,6 +537,26 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
             mailbox.snoozes?([mail])
         case .act(.restore), .act(.toInbox): mailbox.restore([mail])
         }
+    }
+
+    /// Mark `mail`, or take its mark off, as x does the row open; the table shows the marks the mailbox now holds.
+    private func toggleMark(_ mail: MessageRow) {
+        guard let mailbox else { return }
+        mailbox.toggleMark(mail)
+        follow(mailbox.marks, scroll: false)
+    }
+
+    /// ⌘ held on a click marks the row, as its check box does and its tip says: with nothing marked it is marked
+    /// alone, and nothing opens. A row still on its way is marked once it has come. Whether it was a message's row.
+    func commandClick(row: Int) -> Bool {
+        guard row >= 0, let position = position(row) else { return false }
+        if let mail = list.row(at: position) {
+            toggleMark(mail)
+        } else {
+            let reading = list.reading([position])
+            Task { if let mail = await reading.value.first { toggleMark(mail) } }
+        }
+        return true
     }
 
     /// Where the clock of the first of `copies`' rows that the list shows stands in the window.
@@ -840,6 +857,12 @@ final class MailboxTableView: NSTableView {
         // The day's head over a row chooses nothing.
         if let (_, cell) = mailCell(at: point), cell.inHead(convert(point, to: cell)) { return }
         if event.modifierFlags.intersection([.command, .shift]).isEmpty, beginPress(at: point) {
+            window?.makeFirstResponder(self)
+            return
+        }
+        // The table would choose a row ⌘-clicked with nothing marked, and it would open.
+        if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
+           controller?.commandClick(row: row(at: point)) == true {
             window?.makeFirstResponder(self)
             return
         }
