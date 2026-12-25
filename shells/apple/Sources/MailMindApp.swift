@@ -14,6 +14,9 @@ struct MailMindApp: App {
         #if os(macOS)
         // Quick Look's copies of attachments, decrypted: what a crash left, now, and what is still open, at quit.
         PreviewFiles.sweepNowAndAtQuit()
+        // No window has tabs: each draws its own top bar where macOS would put the tab bar over it, and a second mail
+        // window, which only its + made, shows the place and the message the first one does.
+        NSWindow.allowsAutomaticWindowTabbing = false
         // Which window is key, heard from the first: the menus act on it.
         _ = KeyWindow.shared
         #endif
