@@ -253,8 +253,12 @@ enum ProgramsWords {
         return program.trash ? String(localized: "Reads \(accounts), and the Trash") : String(localized: "Reads \(accounts)")
     }
 
+    /// When it last asked, which the core keeps for 30 days: one let in since then that never asked hasn't yet.
     static func asked(_ program: API.AProgram, now: Date) -> String {
-        guard let last = program.lastAsked else { return String(localized: "Hasn’t asked in the last 30 days") }
+        guard let last = program.lastAsked else {
+            let new = Moment.parse(program.created).map { now.timeIntervalSince($0) < 30 * 86_400 } ?? false
+            return new ? String(localized: "Hasn’t asked yet") : String(localized: "Hasn’t asked in the last 30 days")
+        }
         return String(localized: "Last asked \(StatusWords.ago(last, now: now))")
     }
 
