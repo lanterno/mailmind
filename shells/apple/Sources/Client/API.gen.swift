@@ -273,6 +273,10 @@ extension API {
             case trash
             case type
         }
+
+        /// The keys it names, and those it requires, which a union's decoding goes by.
+        static let named: Set<String> = ["alias", "credential", "defaults_applied", "disabled", "email", "host", "port", "signature", "smtp_host", "smtp_port", "smtp_starttls", "starttls", "trash", "type"]
+        static let required: Set<String> = ["alias", "credential", "defaults_applied", "disabled", "email", "host", "port", "signature", "smtp_host", "smtp_port", "smtp_starttls", "starttls", "trash", "type"]
     }
 
     /// `AccountHealth.as_row`. Of an error, the class's name and its kind, never what it said.
@@ -1349,6 +1353,7 @@ extension API {
     /// or a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json
     /// holds itself, which MailMind never uses (`credential::masked_of`): `set` is false.
     /// A webmail person's provisioned mailbox shows `session`, always set.
+    /// An account signed in to with its provider shows `signed_in`, always set, and the provider (`with`).
     public struct CredentialShown: Codable, Hashable, Sendable {
         public var inFile: Bool?
         public var item: String?
@@ -1356,14 +1361,16 @@ extension API {
         public var set: Bool
         public var style: String?
         public var `var`: String?
+        public var `with`: SignInWith?
 
-        public init(inFile: Bool? = nil, item: String? = nil, ref: CredentialShownRef? = nil, set: Bool, style: String? = nil, `var`: String? = nil) {
+        public init(inFile: Bool? = nil, item: String? = nil, ref: CredentialShownRef? = nil, set: Bool, style: String? = nil, `var`: String? = nil, `with`: SignInWith? = nil) {
             self.inFile = inFile
             self.item = item
             self.ref = ref
             self.set = set
             self.style = style
             self.`var` = `var`
+            self.`with` = `with`
         }
 
         enum CodingKeys: String, CodingKey {
@@ -1373,17 +1380,20 @@ extension API {
             case set
             case style
             case `var`
+            case `with`
         }
     }
 
     /// How an account logs in (`credential::Style`): a password kept in the Keychain (`keychain`), a 1Password reference
-    /// (`op`), an environment variable's name (`env`), the Proton Bridge's password (`proton_bridge`), or `session`, a
-    /// webmail person's sign-in to the install's mailbox, which no request may write.
+    /// (`op`), an environment variable's name (`env`), the Proton Bridge's password (`proton_bridge`), a
+    /// sign-in with the account's provider in the browser (`signed_in`), or `session`, a webmail person's sign-in to the
+    /// install's mailbox: neither of the last two may a request write.
     public enum CredentialStyle: String, Codable, Hashable, Sendable, CaseIterable {
         case keychain
         case op
         case env
         case protonBridge = "proton_bridge"
+        case signedIn = "signed_in"
         case session
     }
 
@@ -3872,8 +3882,9 @@ extension API {
     /// `Presets.preset`: a provider's preset for an address at one of its own domains, `sure`, which the form chooses; for
     /// one whose domain's mail servers are a provider's, offered (`sure` false); none for any other. `domain` is the
     /// address's, in lower case, or None when it names none a lookup could ask about. `name` is the provider's; `settings`
-    /// what its account is saved as, None where MailMind can't log in to it yet (`supported` false); `note` what the form
-    /// says before the password, and `link` where that password is made. Asked with a `host` (`Presets.preset_at`), the
+    /// what its account is saved as, None where MailMind can't log in to it yet (`supported` false); `sign_in` the
+    /// provider the account signs in with in the browser, in place of a password; `note` what the form says before either, and
+    /// `link` where a password is made or what else helps. Asked with a `host` (`Presets.preset_at`), the
     /// provider whose IMAP server it is comes first, `sure`, as a test's words find it; else the address's, as above.
     public struct PresetFound: Codable, Hashable, Sendable {
         public var domain: String?
@@ -3883,10 +3894,11 @@ extension API {
         public var ok: Bool
         public var preset: Preset?
         public var settings: PresetSettings?
+        public var signIn: SignInWith?
         public var supported: Bool
         public var sure: Bool
 
-        public init(domain: String? = nil, link: Link? = nil, name: String? = nil, note: String? = nil, ok: Bool, preset: Preset? = nil, settings: PresetSettings? = nil, supported: Bool, sure: Bool) {
+        public init(domain: String? = nil, link: Link? = nil, name: String? = nil, note: String? = nil, ok: Bool, preset: Preset? = nil, settings: PresetSettings? = nil, signIn: SignInWith? = nil, supported: Bool, sure: Bool) {
             self.domain = domain
             self.link = link
             self.name = name
@@ -3894,8 +3906,22 @@ extension API {
             self.ok = ok
             self.preset = preset
             self.settings = settings
+            self.signIn = signIn
             self.supported = supported
             self.sure = sure
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case domain
+            case link
+            case name
+            case note
+            case ok
+            case preset
+            case settings
+            case signIn = "sign_in"
+            case supported
+            case sure
         }
     }
 
@@ -5087,6 +5113,79 @@ extension API {
             case signedIn = "signed_in"
             case stalwartAdminUrl = "stalwart_admin_url"
         }
+    }
+
+    /// A sign-in begun: its number, and the provider's page, which the person's browser is to open on this machine, as its
+    /// answer comes back here.
+    public struct SignInBegun: Codable, Hashable, Sendable {
+        public var id: String
+        public var ok: Bool
+        public var url: String
+
+        public init(id: String, ok: Bool, url: String) {
+            self.id = id
+            self.ok = ok
+            self.url = url
+        }
+    }
+
+    /// Sign in to an account with its provider, in the browser: the provider, and the address to sign in to.
+    public struct SignInBody: Codable, Hashable, Sendable {
+        public var email: String
+        public var `with`: SignInWith
+
+        public init(email: String, `with`: SignInWith) {
+            self.email = email
+            self.`with` = `with`
+        }
+    }
+
+    /// A sign-in given up, or over already.
+    public struct SignInEnded: Codable, Hashable, Sendable {
+        public var ok: Bool
+
+        public init(ok: Bool) {
+            self.ok = ok
+        }
+    }
+
+    /// A sign-in, by the number it began with.
+    public struct SignInNamed: Codable, Hashable, Sendable {
+        public var id: String
+
+        public init(id: String) {
+            self.id = id
+        }
+    }
+
+    /// How a sign-in stands: `waiting` for the browser, `checking` that the mailbox lets the person in, `done` with the account
+    /// as it is saved, or `failed`. `says` is why it failed, or, of one that is done, that the account can't send; `link` is
+    /// where a person may go next.
+    public struct SignInStands: Codable, Hashable, Sendable {
+        public var account: AccountRow?
+        public var link: Link?
+        public var ok: Bool
+        public var says: String?
+        public var state: SignInState
+
+        public init(account: AccountRow? = nil, link: Link? = nil, ok: Bool, says: String? = nil, state: SignInState) {
+            self.account = account
+            self.link = link
+            self.ok = ok
+            self.says = says
+            self.state = state
+        }
+    }
+
+    public enum SignInState: String, Codable, Hashable, Sendable, CaseIterable {
+        case waiting
+        case checking
+        case done
+        case failed
+    }
+
+    public enum SignInWith: String, Codable, Hashable, Sendable, CaseIterable {
+        case microsoft
     }
 
     /// Who is signed in to a webmail install: the address they signed in with.
@@ -6497,6 +6596,8 @@ extension API {
         public enum AccountsBridgePassword {}
         /// GET /api/accounts/preset
         public enum AccountsPreset {}
+        /// GET /api/accounts/sign-in
+        public enum AccountsSignIn {}
         /// GET /api/admin/people
         public enum AdminPeople {}
         /// GET /api/ai/draft-ahead
@@ -6612,6 +6713,10 @@ extension API {
         public enum AccountsDelete {}
         /// POST /api/accounts/edit
         public enum AccountsEdit {}
+        /// POST /api/accounts/sign-in
+        public enum AccountsSignIn {}
+        /// POST /api/accounts/sign-in/end
+        public enum AccountsSignInEnd {}
         /// POST /api/accounts/test
         public enum AccountsTest {}
         /// POST /api/accounts/trust-cert
@@ -6769,6 +6874,11 @@ extension API.Get.AccountsBridgePassword: GetRoute {
 extension API.Get.AccountsPreset: GetRoute {
     public static let path = "/api/accounts/preset"
     public typealias Answer = API.PresetFound
+}
+
+extension API.Get.AccountsSignIn: GetRoute {
+    public static let path = "/api/accounts/sign-in"
+    public typealias Answer = API.SignInStands
 }
 
 extension API.Get.AdminPeople: GetRoute {
@@ -7054,6 +7164,18 @@ extension API.Post.AccountsEdit: PostRoute {
     public static let path = "/api/accounts/edit"
     public typealias Answer = API.Saved
     public typealias Body = API.AccountBody
+}
+
+extension API.Post.AccountsSignIn: PostRoute {
+    public static let path = "/api/accounts/sign-in"
+    public typealias Answer = API.SignInBegun
+    public typealias Body = API.SignInBody
+}
+
+extension API.Post.AccountsSignInEnd: PostRoute {
+    public static let path = "/api/accounts/sign-in/end"
+    public typealias Answer = API.SignInEnded
+    public typealias Body = API.SignInNamed
 }
 
 extension API.Post.AccountsTest: PostRoute {

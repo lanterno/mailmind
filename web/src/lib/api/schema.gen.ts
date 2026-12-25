@@ -206,6 +206,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/accounts/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sign In Stands */
+        get: operations["sign_in_stands_api_accounts_sign_in_get"];
+        put?: never;
+        /** Sign In */
+        post: operations["sign_in_api_accounts_sign_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/accounts/sign-in/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign In End */
+        post: operations["sign_in_end_api_accounts_sign_in_end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/accounts/test": {
         parameters: {
             query?: never;
@@ -3234,6 +3269,7 @@ export interface components {
          *     or a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json
          *     holds itself, which MailMind never uses (`credential::masked_of`): `set` is false.
          *     A webmail person's provisioned mailbox shows `session`, always set.
+         *     An account signed in to with its provider shows `signed_in`, always set, and the provider (`with`).
          */
         CredentialShown: {
             /** In File */
@@ -3248,15 +3284,17 @@ export interface components {
             style: string | null;
             /** Var */
             var?: string | null;
+            with?: components["schemas"]["SignInWith"];
         };
         /**
          * CredentialStyle
          * @description How an account logs in (`credential::Style`): a password kept in the Keychain (`keychain`), a 1Password reference
-         *     (`op`), an environment variable's name (`env`), the Proton Bridge's password (`proton_bridge`), or `session`, a
-         *     webmail person's sign-in to the install's mailbox, which no request may write.
+         *     (`op`), an environment variable's name (`env`), the Proton Bridge's password (`proton_bridge`), a
+         *     sign-in with the account's provider in the browser (`signed_in`), or `session`, a webmail person's sign-in to the
+         *     install's mailbox: neither of the last two may a request write.
          * @enum {string}
          */
-        CredentialStyle: "keychain" | "op" | "env" | "proton_bridge" | "session";
+        CredentialStyle: "keychain" | "op" | "env" | "proton_bridge" | "signed_in" | "session";
         /**
          * DayCost
          * @description `Gateway.usage`: a local day's calls and what they cost, in all and by feature.
@@ -5117,8 +5155,9 @@ export interface components {
          * @description `Presets.preset`: a provider's preset for an address at one of its own domains, `sure`, which the form chooses; for
          *     one whose domain's mail servers are a provider's, offered (`sure` false); none for any other. `domain` is the
          *     address's, in lower case, or None when it names none a lookup could ask about. `name` is the provider's; `settings`
-         *     what its account is saved as, None where MailMind can't log in to it yet (`supported` false); `note` what the form
-         *     says before the password, and `link` where that password is made. Asked with a `host` (`Presets.preset_at`), the
+         *     what its account is saved as, None where MailMind can't log in to it yet (`supported` false); `sign_in` the
+         *     provider the account signs in with in the browser, in place of a password; `note` what the form says before either, and
+         *     `link` where a password is made or what else helps. Asked with a `host` (`Presets.preset_at`), the
          *     provider whose IMAP server it is comes first, `sure`, as a test's words find it; else the address's, as above.
          */
         PresetFound: {
@@ -5136,6 +5175,7 @@ export interface components {
             ok: true;
             preset: components["schemas"]["Preset"] | null;
             settings: components["schemas"]["PresetSettings"] | null;
+            sign_in: components["schemas"]["SignInWith"] | null;
             /** Supported */
             supported: boolean;
             /** Sure */
@@ -5966,6 +6006,72 @@ export interface components {
             /** Stalwart Admin Url */
             stalwart_admin_url: string | null;
         };
+        /**
+         * SignInBegun
+         * @description A sign-in begun: its number, and the provider's page, which the person's browser is to open on this machine, as its
+         *     answer comes back here.
+         */
+        SignInBegun: {
+            /** Id */
+            id: string;
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Url */
+            url: string;
+        };
+        /**
+         * SignInBody
+         * @description Sign in to an account with its provider, in the browser: the provider, and the address to sign in to.
+         */
+        SignInBody: {
+            /** Email */
+            email: string;
+            with: components["schemas"]["SignInWith"];
+        };
+        /**
+         * SignInEnded
+         * @description A sign-in given up, or over already.
+         */
+        SignInEnded: {
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+        };
+        /**
+         * SignInNamed
+         * @description A sign-in, by the number it began with.
+         */
+        SignInNamed: {
+            /** Id */
+            id: string;
+        };
+        /**
+         * SignInStands
+         * @description How a sign-in stands: `waiting` for the browser, `checking` that the mailbox lets the person in, `done` with the account
+         *     as it is saved, or `failed`. `says` is why it failed, or, of one that is done, that the account can't send; `link` is
+         *     where a person may go next.
+         */
+        SignInStands: {
+            account: components["schemas"]["AccountRow"] | null;
+            link: components["schemas"]["Link"] | null;
+            /**
+             * Ok
+             * @constant
+             */
+            ok: true;
+            /** Says */
+            says: string | null;
+            state: components["schemas"]["SignInState"];
+        };
+        /** @enum {string} */
+        SignInState: "waiting" | "checking" | "done" | "failed";
+        /** @enum {string} */
+        SignInWith: "microsoft";
         /**
          * SignedIn
          * @description Who is signed in to a webmail install: the address they signed in with.
@@ -7948,6 +8054,373 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PresetFound"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Payment Required */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    sign_in_stands_api_accounts_sign_in_get: {
+        parameters: {
+            query: {
+                id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInStands"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Payment Required */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    sign_in_api_accounts_sign_in_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInBegun"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Payment Required */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Locked */
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Failure"];
+                };
+            };
+        };
+    };
+    sign_in_end_api_accounts_sign_in_end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInNamed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInEnded"];
                 };
             };
             /** @description Bad Request */
