@@ -140,9 +140,9 @@ def test_a_plan_does_to_each_message_what_its_verb_says(app, world, ai, verb, ch
 @pytest.mark.parametrize("preset, wakes", [
     ("tomorrow", "wakes tomorrow 8:00 AM"), ("weekend", "wakes Sat 8:00 AM"), ("next_week", "wakes Nov 9")])
 def test_a_plan_that_snoozes_waits_until_its_preset_and_one_undo_takes_it_back(app, ai, preset, wakes):
-    plan = preview(app, ai, "snooze", snooze_preset=preset)
+    plan, conversations = preview(app, ai, "snooze", snooze_preset=preset), {row["thread"] for row in app.search(FROM_LIN)}
     done = app.post("/api/ai/do-confirm", {"plan": plan["plan"]}).json
-    assert [row["when"] for row in app.rows("snoozed")] == [wakes] * plan["count"] and done["count"] == plan["count"]
+    assert [row["when"] for row in app.rows("snoozed")] == [wakes] * len(conversations) and done["count"] == plan["count"]
     assert app.undo(done["undo_group"]).status == 200 and app.rows("snoozed") == []
 
 

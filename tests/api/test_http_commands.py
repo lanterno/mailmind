@@ -6,6 +6,7 @@ A row is a message alone or the conversation it stands for, and one command take
 server names the group an Undo takes back. Each test says what changed on the mail server and in the lists, and the
 last ones what a command is refused for."""
 import json
+from urllib.parse import quote
 
 import pytest
 
@@ -178,6 +179,9 @@ def test_a_conversation_is_snoozed_whole_in_every_folder_and_wakes_whole(app, wo
     r = app.snooze(world.whole(CY_THREAD[1]), until="2026-11-03T08:00:00")
     done(r, count=3, until=1793692800)                                      # the reply in Sent among them
     assert not {world.key(name) for name in CY_THREAD} & set(keys(app.folder(w.CY)))
+    [row] = app.rows("snoozed")                                             # one row, by the last they wrote
+    assert (row["key"], row["count"], row["whole"]) == (world.key(CY_THREAD[-1]), 3, True)
+    assert app.get(f"/api/folders?account={quote(w.CY)}").json["snoozed"] == 1
     assert app.folder(w.CY, "[Gmail]/Sent Mail") == []
     done(app.command("unsnooze", world.whole(CY_THREAD[1])), count=3)
     assert app.folder(w.CY) == before
