@@ -363,18 +363,35 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         table.scrollRowToVisible(row(at: position))
     }
 
-    /// Run a change to the rows' heights, then put the rows on screen back where they stood, unless the list is at
-    /// its top, where new rows show.
+    /// Run a change to the rows or their heights, then put the messages on screen back where they stood, unless the
+    /// list is at its top, where new rows show. Mail that came in above moves each message to another row, so they are
+    /// found by what the rows show, the first of them the list still has. Where it has none, so much came in at once,
+    /// they are as many rows further down as the list grew.
     private func keepingPlace(_ change: () -> Void) {
         let clip = scrollView.contentView
         let top = clip.bounds.minY
         let atTop = top <= -scrollView.contentInsets.top + 0.5
         let first = table.row(at: NSPoint(x: 1, y: max(top, 0)))
         guard !atTop, first >= 0 else { return change() }
-        let offset = top - table.rect(ofRow: first).minY
+        let shown = table.rows(in: table.visibleRect), before = table.numberOfRows
+        var stood: [(row: Int, copy: MailCopy, offset: CGFloat)] = []
+        for row in first..<max(first, shown.location + shown.length) {
+            let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MailRowCell
+            guard let mail = cell?.row else { continue }
+            stood.append((row, MailCopy(mail), top - table.rect(ofRow: row).minY))
+        }
+        // With no message shown (the rows are still on their way), the rows themselves stay.
+        var (row, offset) = (first, top - table.rect(ofRow: first).minY)
         change()
-        guard first < table.numberOfRows else { return }
-        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: table.rect(ofRow: first).minY + offset))
+        let rows = table.numberOfRows
+        if let still = stood.first(where: { list.position(of: $0.copy) != nil }),
+           let at = list.position(of: still.copy) {
+            (row, offset) = (self.row(at: at), still.offset)
+        } else if let gone = stood.first {
+            (row, offset) = (gone.row + max(rows - before, 0), gone.offset)
+        }
+        guard row < rows else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: table.rect(ofRow: row).minY + offset))
         scrollView.reflectScrolledClipView(clip)
     }
 
