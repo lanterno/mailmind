@@ -156,7 +156,6 @@ pub enum FollowUpChange {
     Put(FollowUp),
     /// Only its state and when it was resolved change.
     Settle(FollowUp),
-    Delete,
 }
 
 /// The accounts the app may use, by address.

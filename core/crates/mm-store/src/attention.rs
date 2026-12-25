@@ -199,9 +199,6 @@ fn change_follow_up(
             c.prepare_cached("UPDATE followups SET state=?, resolved_at=? WHERE account=? AND thread_id=?")?
                 .execute(params![f.state, f.resolved_at, account, thread_id])?;
         }
-        FollowUpChange::Delete => {
-            c.prepare_cached("DELETE FROM followups WHERE account=? AND thread_id=?")?.execute([account, thread_id])?;
-        }
     }
     Ok(())
 }
@@ -254,7 +251,8 @@ fn promote_sql() -> String {
     format!("UPDATE followups SET state='due', due_ts=:now WHERE {}", comes_due.join(" AND "))
 }
 
-/// A `received` nudge: mail from someone who waits for an answer.
+/// A `received` nudge: mail from someone who waits for an answer. A thread that has had a follow-up starts none, but one
+/// whose pin to Reply Later a person is done with (`followups::is_over`) may, for mail that came since.
 fn detect_sql() -> String {
     let nudge = [
         "m.thread_id IS NOT NULL AND m.thread_id != ''".to_owned(),
@@ -280,10 +278,12 @@ fn detect_sql() -> String {
          AND th.draft=0 AND lower(th.from_addr) <> lower(th.account) AND th.ts < mo.ts))"
             .to_owned(),
         not_muted("m"),
-        "NOT EXISTS (SELECT 1 FROM followups f WHERE f.account=m.account AND f.thread_id=m.thread_id)".to_owned(),
+        "NOT EXISTS (SELECT 1 FROM followups f WHERE f.account=m.account AND f.thread_id=m.thread_id \
+         AND NOT (f.kind='replylater' AND f.state='dismissed' AND m.ts > IFNULL(f.last_msg_ts,0)))"
+            .to_owned(),
     ];
     format!(
-        "INSERT OR IGNORE INTO followups(account,thread_id,kind,state,last_msg_ts,due_ts,created_at) \
+        "INSERT OR REPLACE INTO followups(account,thread_id,kind,state,last_msg_ts,due_ts,created_at) \
          SELECT m.account, m.thread_id, 'received', 'due', m.ts, :now, :when FROM messages m WHERE {}",
         nudge.join(" AND ")
     )

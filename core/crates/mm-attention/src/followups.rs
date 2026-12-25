@@ -74,9 +74,18 @@ pub fn dismissed(current: Option<FollowUp>, when: &str) -> Option<FollowUp> {
     current.map(|f| FollowUp { state: DISMISSED.to_owned(), resolved_at: Some(when.to_owned()), ..f })
 }
 
-/// Un-pinning ends only a pin: a nudge on the thread isn't the stack's to take.
-pub fn unpinning_ends(current: Option<&FollowUp>) -> bool {
-    current.is_some_and(|f| f.kind == REPLY_LATER)
+/// The thread taken off Reply Later: a person is done with it as it stands, its last message at `last_msg_ts`. The row
+/// stays, so that no nudge about what it was pinned for starts in its place. None where there is no pin to take off: a
+/// nudge on the thread isn't the stack's to take.
+pub fn unpinned(current: Option<FollowUp>, last_msg_ts: Option<i64>, when: &str) -> Option<FollowUp> {
+    let pin = current.filter(|f| f.kind == REPLY_LATER)?;
+    dismissed(Some(pin), when).map(|f| FollowUp { last_msg_ts, ..f })
+}
+
+/// Whether it is a pin a person is done with. What is new on its thread since, mail that comes or a send, may start
+/// another, as on a thread with none.
+pub fn is_over(f: &FollowUp) -> bool {
+    f.kind == REPLY_LATER && f.state == DISMISSED
 }
 
 /// Whom a thread waits on, the first address its latest message went to, what about and since when.
@@ -144,16 +153,14 @@ impl FollowUps {
         })
     }
 
-    /// Pin the conversations `rows` are in to the Reply Later stack, or with `on` false take them off it.
+    /// Pin the conversations `rows` are in to the Reply Later stack, or with `on` false take them off it, done with.
     pub fn reply_later(&self, rows: &[RowName], on: bool) -> Result<Taken, Failure> {
         let when = self.now_iso();
         self.change(rows, &mut |current, last_ts| {
             if on {
                 FollowUpChange::Put(pinned(current, last_ts, &when))
-            } else if unpinning_ends(current.as_ref()) {
-                FollowUpChange::Delete
             } else {
-                FollowUpChange::Nothing
+                unpinned(current, last_ts, &when).map_or(FollowUpChange::Nothing, FollowUpChange::Put)
             }
         })
     }

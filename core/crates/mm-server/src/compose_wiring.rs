@@ -11,7 +11,7 @@ use std::time::Duration;
 use mm_accounts::directory::{LoginSecret, Pin};
 use mm_accounts::ports::{AccessTokens, ConfigFile};
 use mm_accounts::{Directory, account, preferences, tls_pin};
-use mm_attention::followups::{FollowUp, FollowUps, PENDING, SENT};
+use mm_attention::followups::{FollowUp, FollowUps, PENDING, SENT, is_over};
 use mm_attention::ports::{AttentionBook, FollowUpChange};
 use mm_compose::composing::Composing;
 use mm_compose::delivery::{Delivery, DeliveryParts};
@@ -510,9 +510,9 @@ impl Effects for SendEffects {
     fn followup_sent(&self, account: &str, thread_id: &str, now: i64, at: &str) -> Result<(), Fault> {
         let conversation = MailConversation { account: account.to_owned(), thread_id: thread_id.to_owned() };
         self.attention.follow_ups(&[conversation], &mut |current, _| match current {
-            // One to a thread, and a dismissal stays dismissed.
-            Some(_) => FollowUpChange::Nothing,
-            None => FollowUpChange::Put(FollowUp {
+            // One to a thread, and a dismissal stays dismissed: a pin done with is neither.
+            Some(f) if !is_over(&f) => FollowUpChange::Nothing,
+            _ => FollowUpChange::Put(FollowUp {
                 kind: SENT.to_owned(),
                 state: PENDING.to_owned(),
                 first_sent_ts: Some(now),

@@ -286,7 +286,8 @@ See [Architecture](architecture.md) for the layers around them.
   time from a preset or a date within its window, `wake_time` and `in_window`, and what Undo gives back,
   `restorations`), `muting` (a repeat does nothing, and what Undo gives back), `events`,
   `threads` (the conversation each row named is in) and `followups`: how long a thread may wait (`GRACE_DAYS`, `EXPIRE_DAYS`),
-  and what a pin, a dismissal and an un-pin make of a follow-up (`pinned`, `dismissed`, `unpinning_ends`). What a send
+  and what a pin, a dismissal and an un-pin make of a follow-up (`pinned`, `dismissed`, `unpinned`: a person is done
+  with the conversation as it stands, so nothing waits on it until more comes in it or they write there). What a send
   makes of one is said where Compose's sends are bound (`followup_sent` in `mm-server/src/compose_wiring.rs`). The
   every-minute round asks its questions of every thread inside one write, so it runs in SQL, and its conditions are
   stated there and nowhere else: `mm-store/src/attention.rs` builds each statement condition by condition, in the
