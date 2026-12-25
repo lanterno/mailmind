@@ -517,8 +517,9 @@
   and the copy's `folder` and `uid`. New durable state about a message keys on it.
 - **A snooze outlives its row.** `set_snooze` (`mm-store/src/attention.rs`) writes a `snoozes` row (by key and folder),
   and every query asks that (`not_snoozed`, `snoozed` in `mm_store::conditions`), so a resync keeps it, each copy
-  in that folder is hidden and a copy filed elsewhere isn't. The Snoozed list reads when each wakes as `snoozed_until`,
-  which `listing::wakes` makes the row's `when` of. An Undo of filing brings it back; one come due with no copy in its
+  in that folder is hidden and a copy filed elsewhere isn't. The Snoozed list has a row for each conversation with
+  anything snoozed, and reads when the first of it wakes as `snoozed_until`, which `listing::wakes` makes the row's
+  `when` of. An Undo of filing brings it back; one come due with no copy in its
   folder ends at `AttentionBook::wake_due`. The undo entry names rows by key and folder too (`where`). A message that
   wakes is unread on the server as well: `Snoozing::wake_due` queues the mark for read mail, or the next sync that read
   its flags would take it back. A read-only process marks it unread here alone and queues nothing (`queue_or_show` in

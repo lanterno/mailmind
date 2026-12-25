@@ -35,21 +35,14 @@ pub enum Held {
 }
 
 /// A list that isn't a folder, which is read whole (`marked`): what is snoozed, the muted conversations, those waiting
-/// on someone's reply and those pinned to reply to later.
+/// on someone's reply and those pinned to reply to later. Each of its rows stands for a whole conversation, by one
+/// message of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Marked {
     Snoozed,
     Muted,
     Waiting,
     ReplyLater,
-}
-
-impl Marked {
-    /// Whether each of its rows stands for a whole conversation, by its latest message: all but Snoozed, which lists
-    /// each message snoozed.
-    pub fn grouped(self) -> bool {
-        self != Marked::Snoozed
-    }
 }
 
 /// Which of a held list's rows it holds, as the Inbox's tabs ask: every one, those that need you, or those unread; and
@@ -169,9 +162,9 @@ impl Lists {
     /// A view that isn't a folder, whole, over the account named or every account where none is, as these lists are a
     /// person's few marked conversations: Snoozed the soonest to wake first, Muted by its mail, newest first, Waiting
     /// the latest due first and Reply later the newest pin first. Each row says what the list says in place of when it
-    /// came (when a snoozed message wakes, what a thread waits on, that it is to be replied to later; a muted thread's,
-    /// when it came), and a thread's is its latest message standing for the whole conversation (`Marked::grouped`),
-    /// unread where that is, but a muted thread's, which counts as read whatever its flag says.
+    /// came (when the first of what is snoozed wakes, what a thread waits on, that it is to be replied to later; a
+    /// muted thread's, when it came), and is one message standing for the whole conversation, unread where that is,
+    /// but a muted thread's, which counts as read whatever its flag says.
     pub fn marked(&self, account: Option<&str>, marked: Marked) -> Result<Vec<HeldRow>, Failure> {
         let accounts = match account {
             Some(account) => vec![account.to_owned()],
@@ -194,16 +187,14 @@ impl Lists {
                     Marked::Waiting => listing::waiting_label(&row, now, zone),
                     Marked::ReplyLater => listing::REPLY_LATER_LABEL.to_owned(),
                 };
-                if marked.grouped() {
-                    let unread = marked != Marked::Muted && !truthy(listing::col(&row, "seen"));
-                    let sums = [
-                        ("cnt", listing::col(&row, "thread_count").clone()),
-                        ("unread", json!(unread)),
-                        ("any_flagged", listing::col(&row, "flagged").clone()),
-                        ("any_attach", listing::col(&row, "has_attach").clone()),
-                    ];
-                    row.extend(sums.map(|(name, value)| (name.to_owned(), value)));
-                }
+                let unread = marked != Marked::Muted && !truthy(listing::col(&row, "seen"));
+                let sums = [
+                    ("cnt", listing::col(&row, "thread_count").clone()),
+                    ("unread", json!(unread)),
+                    ("any_flagged", listing::col(&row, "flagged").clone()),
+                    ("any_attach", listing::col(&row, "has_attach").clone()),
+                ];
+                row.extend(sums.map(|(name, value)| (name.to_owned(), value)));
                 HeldRow { row, when }
             })
             .collect())

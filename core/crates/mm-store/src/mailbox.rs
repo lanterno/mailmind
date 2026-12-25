@@ -75,8 +75,9 @@ impl StoredMail for Database {
                 snoozed: count(
                     c,
                     &format!(
-                        "SELECT COUNT(*) FROM snoozes z CROSS JOIN messages m ON m.message_key=z.message_key \
-                         AND m.folder=z.folder WHERE {} AND m.pending_removal IS NULL",
+                        "SELECT COUNT(*) FROM (SELECT DISTINCT m.account, m.thread_id FROM {} \
+                         WHERE {} AND m.pending_removal IS NULL)",
+                        lists::SNOOZED_MAIL,
                         among("m")
                     ),
                     accounts,

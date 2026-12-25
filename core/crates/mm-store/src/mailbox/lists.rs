@@ -105,6 +105,10 @@ fn marked_sql(beside: &str, mail: &str, which: &str, order: &str) -> String {
     )
 }
 
+/// What is snoozed, each message with its mail.
+pub(crate) const SNOOZED_MAIL: &str =
+    "snoozes z CROSS JOIN messages m ON m.message_key=z.message_key AND m.folder=z.folder";
+
 /// The rows `picked` lists for the copies a JSON list of pks names, each with `placed_at`, its place in that list.
 fn placed_copies_sql(picked: &str) -> String {
     format!(
@@ -290,13 +294,21 @@ impl StoredLists for Database {
     }
 
     fn snoozed(&self, accounts: &[String]) -> Result<Vec<Row>, Fault> {
+        // A snooze is of each message of a conversation: its row is the latest of theirs that is snoozed, else of one's
+        // own, and says when the first of them wakes.
+        let conversation = "PARTITION BY m.account, m.thread_id";
         let sql = marked_sql(
-            "z.until AS snoozed_until",
-            "snoozes z CROSS JOIN messages m ON m.message_key=z.message_key AND m.folder=z.folder",
+            &format!(
+                "{} AS thread_count, MIN(z.until) OVER ({conversation}) AS snoozed_until, \
+                 ROW_NUMBER() OVER ({conversation} ORDER BY m.draft, lower(m.from_addr)=lower(m.account), \
+                 m.ts DESC, m.pk DESC) AS rn",
+                thread_count("m")
+            ),
+            SNOOZED_MAIL,
             &format!("m.account IN ({}) AND m.pending_removal IS NULL", placeholders(accounts.len())),
-            "z.until ASC, m.folder, m.ts, m.pk",
+            "snoozed_until, m.folder, m.ts, m.pk",
         );
-        self.read(|c| rows_of(c, &sql, params_from_iter(accounts.iter())))
+        self.read(|c| rows_of(c, &format!("SELECT * FROM ({sql}) WHERE rn=1"), params_from_iter(accounts.iter())))
     }
 
     fn muted(&self, accounts: &[String]) -> Result<Vec<Row>, Fault> {

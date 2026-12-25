@@ -157,7 +157,7 @@ fn cut<T>(all: &[T], start: usize, end: usize) -> &[T] {
 /// `was`.
 fn take(app: &App, list: &MailList, keep: Option<&RowName>, was: Option<&[i64]>) -> Result<Taking, Failure> {
     let marked = |account: &Option<String>, list: Marked| -> Result<Taking, Failure> {
-        whole(app.reading.lists.marked(account.as_deref(), list)?, list.grouped())
+        whole(app.reading.lists.marked(account.as_deref(), list)?, true)
     };
     match list {
         MailList::Folder { account, folder, grouped, only } => {
