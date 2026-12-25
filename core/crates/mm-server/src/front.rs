@@ -62,14 +62,16 @@ use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, Method, Request, Response, header};
 use mm_kernel::log;
 use mm_kernel::seams::{Clock, Keychain, Outside, Secret};
-use mm_stalwart::oidc::{Client, Issuer, Liveness, OidcError, Pkce, Provider};
+use mm_oauth::{OAuthError, Pkce, Tokens};
+use mm_stalwart::oidc::{Client, Issuer, Liveness, Provider};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc;
 
 use crate::answer;
 use crate::asked::{self, Part};
-use crate::install_tokens::{Grant, SIGN_IN_NEEDED};
+use crate::held_tokens::SIGN_IN_NEEDED;
+use crate::install_tokens::Grant;
 use crate::people::{BindRefused, People, Person, PersonId, SigningIn, Unopened};
 use crate::perimeter::{self, Own, Refusal};
 use crate::problem;
@@ -211,16 +213,16 @@ const IDENTITY_CHANGED: Turned = Turned::new(
 const NOT_KEPT: Turned = Turned::new("not_kept", 503, "Your mail couldn't be opened just now: try again shortly.");
 const NOT_OPENED: Turned = Turned::new("not_opened", 503, "Your mail couldn't be opened just now: try again shortly.");
 
-fn provider_turned(error: OidcError) -> Turned {
+fn provider_turned(error: OAuthError) -> Turned {
     match error {
-        OidcError::InvalidGrant => Turned::new("invalid_grant", 400, "This sign-in has expired: sign in again."),
-        OidcError::InvalidClient => {
+        OAuthError::InvalidGrant => Turned::new("invalid_grant", 400, "This sign-in has expired: sign in again."),
+        OAuthError::InvalidClient => {
             Turned::new("invalid_client", 502, "The mail server doesn't know this webmail. Ask your admin.")
         }
-        OidcError::Unreachable(_) => {
+        OAuthError::Unreachable(_) => {
             Turned::new("unreachable", 502, "The mail server couldn't be reached: try again shortly.")
         }
-        OidcError::Refused(_) => Turned::new("refused", 403, "The mail server's answer couldn't be trusted."),
+        OAuthError::Refused(_) => Turned::new("refused", 403, "The mail server's answer couldn't be trusted."),
     }
 }
 
@@ -445,7 +447,7 @@ impl Front {
         let front = self.clone();
         let provider = tokio::task::spawn_blocking(move || front.provider())
             .await
-            .unwrap_or(Err(OidcError::Unreachable("Panicked")));
+            .unwrap_or(Err(OAuthError::Unreachable("Panicked")));
         let provider = match provider {
             Ok(provider) => provider,
             Err(error) => {
@@ -453,8 +455,7 @@ impl Front {
                 return unavailable("The mail server couldn't be reached: try again shortly.");
             }
         };
-        let (Ok(state), Ok(nonce), Ok(pkce)) =
-            (mm_stalwart::oidc::random_value(), mm_stalwart::oidc::random_value(), Pkce::generate())
+        let (Ok(state), Ok(nonce), Ok(pkce)) = (mm_oauth::random_value(), mm_oauth::random_value(), Pkce::generate())
         else {
             return unavailable("A sign-in couldn't begin just now: try again shortly.");
         };
@@ -535,7 +536,7 @@ impl Front {
             return Err(BAD_STATE);
         }
         if query_value(query, "iss").is_some_and(|iss| iss != self.grant.issuer().issuer()) {
-            return Err(provider_turned(OidcError::Refused("callback_iss")));
+            return Err(provider_turned(OAuthError::Refused("callback_iss")));
         }
         let code = query_value(query, "code").filter(|code| !code.is_empty()).ok_or(BAD_STATE)?;
         if nonce.is_empty() || verifier.is_empty() {
@@ -555,7 +556,7 @@ impl Front {
         let provider = self.grant.provider().map_err(provider_turned)?;
         let client = self.grant.client();
         let tokens = provider.exchange_code(client, code, &Pkce::from_verifier(verifier)).map_err(provider_turned)?;
-        let id_token = tokens.id_token.as_ref().ok_or(provider_turned(OidcError::Refused("id_token_missing")))?;
+        let id_token = tokens.id_token.as_ref().ok_or(provider_turned(OAuthError::Refused("id_token_missing")))?;
         let jwks = provider.jwks().map_err(provider_turned)?;
         let now = u64::try_from(self.clock.now().whole_seconds()).unwrap_or(0);
         let claims =
@@ -579,7 +580,7 @@ impl Front {
 
     /// `email`'s mailbox in their App: `tokens` given to it (their refresh token sealed), the mailbox provisioned at
     /// the install's mail server, and its sync set going, off this thread, as the App's background work runs.
-    fn mailbox(&self, opened: &Person, email: &str, tokens: mm_stalwart::oidc::Tokens) -> Result<(), Turned> {
+    fn mailbox(&self, opened: &Person, email: &str, tokens: Tokens) -> Result<(), Turned> {
         let app = &opened.app;
         if let Some(held) = &app.tokens {
             held.signed_in(tokens).map_err(|fault| {
@@ -667,7 +668,7 @@ impl Front {
 
     /// The provider, as discovery describes it: asked once, and again after a failure. It blocks: call it off the
     /// runtime.
-    fn provider(&self) -> Result<Arc<Provider>, OidcError> {
+    fn provider(&self) -> Result<Arc<Provider>, OAuthError> {
         self.grant.provider()
     }
 

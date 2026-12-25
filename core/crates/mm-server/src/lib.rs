@@ -25,8 +25,10 @@ pub mod environment;
 pub mod events;
 // The webmail's front: sign-in through Stalwart, a session on every request, and each person's App behind it.
 pub mod front;
-// A webmail person's tokens for their mailbox: refreshed one at a time, the rotated refresh token sealed before use.
 pub mod gates;
+// The tokens of a sign-in, refreshed one at a time, the new refresh token kept before use, and a webmail person's for
+// their mailbox.
+pub mod held_tokens;
 pub mod install_tokens;
 // A webmail install's own settings, which its admin sets: each person's AI limit, how long a removed person is kept.
 pub mod install_config;

@@ -42,8 +42,8 @@ use ring::hmac;
 
 use crate::app::{App, Assembly, Mode, Seams};
 use crate::environment::{Environment, Settings};
+use crate::held_tokens::TokenGrant;
 use crate::install_config::{AdminLimit, InstallConfig};
-use crate::install_tokens::TokenGrant;
 use crate::perimeter::Own;
 use crate::sealed_keychain::make_private_folder;
 use crate::workers::Workers;
