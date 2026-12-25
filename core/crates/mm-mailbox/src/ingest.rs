@@ -164,7 +164,7 @@ struct Pass<'a> {
     /// The Inbox's: each message's text is read from its opening, junk aside. A draft's is read in any folder
     /// (`sync_plan::reads_text`).
     with_body: bool,
-    /// Undo's: what it brings back has its text read, junk too, wherever it goes back to.
+    /// Undo's: what it brings back has its text read, junk too, wherever it goes back to, but where a row kept it.
     restoring: bool,
     /// What it finds is new to the folder, so the person's filters speak for what MailMind has never seen.
     arriving: bool,
@@ -464,7 +464,7 @@ impl Ingest {
         if message_ids.iter().all(String::is_empty) {
             return Ok(0);
         }
-        self.ingest_found(account, folder, |s| {
+        self.ingest_found(account, folder, true, |s| {
             let mut uids = Vec::with_capacity(message_ids.len());
             for mid in message_ids.iter().filter(|mid| !mid.is_empty()) {
                 uids.extend(found_by_message_id(s, mid)?);
@@ -483,16 +483,23 @@ impl Ingest {
         message_id: &str,
     ) -> Result<usize, SyncError> {
         match uid {
-            Some(uid) => self.ingest_found(account, folder, |_| Ok(vec![uid])),
+            Some(uid) => self.ingest_found(account, folder, true, |_| Ok(vec![uid])),
             None => self.ingest_message(account, folder, message_id),
         }
     }
 
-    /// Store the messages `find` names in `folder`, on one session, past the watermark.
+    /// The same for the messages at `uids` of `folder`, whose rows here followed them there with the text they had:
+    /// only their headers and flags are read again.
+    pub fn ingest_followed(&self, account: &str, folder: &str, uids: &[u32]) -> Result<usize, SyncError> {
+        self.ingest_found(account, folder, false, |_| Ok(uids.to_vec()))
+    }
+
+    /// Store the messages `find` names in `folder`, on one session, past the watermark, each `with_text` or without.
     fn ingest_found(
         &self,
         account: &str,
         folder: &str,
+        with_text: bool,
         find: impl FnOnce(&mut dyn MailServer) -> Result<Vec<u32>, ServerError>,
     ) -> Result<usize, SyncError> {
         let flight = self.flights.fly(account);
@@ -518,17 +525,11 @@ impl Ingest {
         if uids.is_empty() {
             return Ok(0);
         }
-        let pass =
-            Pass { folder, with_body: sync_plan::reads_bodies(folder), restoring: true, arriving: false, older: false };
+        let pass = Pass { folder, with_body: false, restoring: with_text, arriving: false, older: false };
         let fetched = self.fetch(&mut *s.0, &acct, &uids, pass)?;
-        let mut stored = Vec::new();
-        for row in &fetched {
-            going_on(&flight)?;
-            let copy = self.store.store_copy(&acct, folder, row)?;
-            if copy.threads {
-                stored.push(copy.pk);
-            }
-        }
+        going_on(&flight)?;
+        let stored = self.store.store_copies(&acct, folder, &fetched)?;
+        let stored: Vec<i64> = stored.into_iter().filter(|copy| copy.threads).map(|copy| copy.pk).collect();
         self.store.settle(&acct.email, folder, None, &stored, &self.now(), !self.read_only)?;
         Ok(fetched.len())
     }

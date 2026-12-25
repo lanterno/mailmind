@@ -122,9 +122,9 @@ pub trait Tx {
     fn open_counts(&self) -> Result<BTreeMap<String, i64>, Fault>;
 
     // ── the queue over the log ──
-    /// The queued rows due at `now`, oldest first, each with its account. One its server may be at still, for at most
+    /// The queued rows due at `now`, oldest first. One its server may be at still, for at most
     /// `silence` seconds more, isn't, nor is a mark of a copy whose move has begun and is to be tried again.
-    fn due(&self, now: i64, silence: i64) -> Result<Vec<(i64, String)>, Fault>;
+    fn due(&self, now: i64, silence: i64) -> Result<Vec<Command>, Fault>;
     /// A queued row flipped to running, as it is now; None to every caller but the one that wins it.
     fn claim(&self, id: i64) -> Result<Option<Command>, Fault>;
     /// A running row back in the queue, due at `due`, no attempt counted.
@@ -186,7 +186,7 @@ pub trait Tx {
 
 /// The change `id` takes the place of `older`, whose server may hold it already, or be at it still.
 pub fn take_the_place_of(tx: &dyn Tx, id: i64, older: &Command) -> Result<(), Fault> {
-    if older.begun && older.state != "error" {
+    if older.may_be_held() {
         tx.set_begun(id)?;
         tx.set_silent(id, older.silent_until)?;
     }

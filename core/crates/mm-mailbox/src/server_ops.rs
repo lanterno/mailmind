@@ -13,7 +13,9 @@
 //! Each opens a session of its own and logs out after, or hangs up with no LOGOUT once the connection failed: a
 //! server that didn't answer the last command won't answer that one, and waiting to hear so is a second timeout.
 
-use std::collections::BTreeMap;
+mod together;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::command::{Command, LANDING, Landing, Outcome, RETURNING, ServerAnswer, ServerCopy};
@@ -25,6 +27,8 @@ use crate::session::{
 };
 use crate::sync_plan::{COLUMNS, IMAP_NAMES};
 use mm_kernel::parsed::truthy;
+
+pub use together::{BeginEach, NoteEach};
 
 /// Seconds each step waits for the server when no one waits on the answer.
 const SESSION_TIMEOUT: u64 = 60;
@@ -69,6 +73,7 @@ fn if_said<T>(asked: Result<T, ServerError>) -> Result<Option<T>, ServerError> {
 }
 
 /// A message's flags as its server says them now, None where it won't.
+#[derive(Clone, Debug)]
 struct Flags(Option<Vec<String>>);
 
 impl Flags {
@@ -78,13 +83,21 @@ impl Flags {
     }
 }
 
-/// The flags of what the selected folder holds at `uid`, None where it holds nothing there. A server that won't say is
-/// taken to hold it: what it is then asked of a UID nothing has does nothing.
-fn held_at(s: &mut dyn MailServer, uid: u32) -> Result<Option<Flags>, ServerError> {
-    Ok(match if_said(s.flags(&[uid]))? {
-        Some(mut said) => said.remove(&uid).map(|flags| Flags(Some(flags))),
-        None => Some(Flags(None)),
+/// The flags of what the selected folder holds at each of `uids`, none where it holds nothing there. A server that
+/// won't say is taken to hold them all: what it is then asked of a UID nothing has does nothing.
+fn held(s: &mut dyn MailServer, uids: &[u32]) -> Result<BTreeMap<u32, Flags>, ServerError> {
+    if uids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    Ok(match if_said(s.flags(uids))? {
+        Some(said) => said.into_iter().map(|(uid, flags)| (uid, Flags(Some(flags)))).collect(),
+        None => uids.iter().map(|uid| (*uid, Flags(None))).collect(),
     })
+}
+
+/// The same of one.
+fn held_at(s: &mut dyn MailServer, uid: u32) -> Result<Option<Flags>, ServerError> {
+    Ok(held(s, &[uid])?.remove(&uid))
 }
 
 /// The newest copy in the selected folder with Message-ID `mid` that isn't flagged \Deleted, as one on its way out is.
@@ -143,10 +156,14 @@ fn own_since(
     Ok(if came.len() == 1 { came.pop() } else { None })
 }
 
-/// Whether the message at `uid` of the selected folder is in the Inbox too, by its labels (Gmail).
-fn in_inbox(s: &mut dyn MailServer, uid: u32) -> Result<bool, ServerError> {
-    let said = if_said(s.headers(&[uid], &["MESSAGE-ID"], true))?.unwrap_or_default();
-    Ok(said.into_iter().filter_map(|message| message.gmail_labels).flatten().any(|label| label == "\\Inbox"))
+/// Which of the messages at `uids` of the selected folder are in the Inbox too, by their labels (Gmail).
+fn in_inbox(s: &mut dyn MailServer, uids: &[u32]) -> Result<BTreeSet<u32>, ServerError> {
+    if uids.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let said = if_said(s.headers(uids, &["MESSAGE-ID"], true))?.unwrap_or_default();
+    let there = |labels: &Vec<String>| labels.iter().any(|label| label == "\\Inbox");
+    Ok(said.into_iter().filter(|message| message.gmail_labels.as_ref().is_some_and(there)).map(|m| m.uid).collect())
 }
 
 /// Where the move `row` sends its message on `account`'s server, as a try finds it.
@@ -161,9 +178,12 @@ fn place_of(s: &mut dyn MailServer, row: &Command, account: &MoveAccount) -> Res
 }
 
 /// The \Deleted a server carried over from an original that had it (Dovecot keeps every flag through COPY and MOVE)
-/// comes off its copy, so the folder's next expunge doesn't take that.
-fn undelete(s: &mut dyn MailServer, copy: &ServerCopy) -> Result<(), ServerError> {
-    let_be(s.select(&copy.folder, false).and_then(|_| s.store_flags(&[copy.uid], false, &["\\Deleted"])))
+/// comes off its copy, so the folder's next expunge doesn't take that: off each of `uids` in `folder`.
+fn undelete(s: &mut dyn MailServer, folder: &str, uids: &[u32]) -> Result<(), ServerError> {
+    if uids.is_empty() {
+        return Ok(());
+    }
+    let_be(s.select(folder, false).and_then(|_| s.store_flags(uids, false, &["\\Deleted"])))
 }
 
 /// Where the message with Message-ID `mid` is in the folder it went to, selected here, where the server didn't say as
@@ -180,6 +200,13 @@ fn copy_in(
     let since = noted.map_or(0, |landing| landing.next);
     let newest = found_by_message_id(s, mid)?.filter(|uid| *uid >= since);
     Ok(newest.map(|uid| there.copy(folder, uid)))
+}
+
+/// Where each message is in `folder`, selected here, by its Message-ID: the newest copy, as `copy_in` finds one.
+fn newest_of_each(s: &mut dyn MailServer, folder: &str, mids: &[&str]) -> Result<Vec<Option<ServerCopy>>, ServerError> {
+    let Some(there) = if_said(s.select(folder, true))? else { return Ok(vec![None; mids.len()]) };
+    let newest = |mid: &&str| Ok(found_by_message_id(s, mid)?.map(|uid| there.copy(folder, uid)));
+    mids.iter().map(newest).collect()
 }
 
 /// The UID a change acts on in the folder it was asked in, just selected.
@@ -271,7 +298,7 @@ fn file(
             // An earlier try took it there with the \Deleted it had, by MOVE or by a COPY, which is noted first. Else
             // this is one on its way out, and says nothing of where the message went.
             if row.begun && (offers_move(&s.capabilities()) || landing.is_some()) {
-                undelete(s, there)?;
+                undelete(s, &there.folder, &[there.uid])?;
             } else {
                 copy = None;
             }
@@ -281,7 +308,7 @@ fn file(
     };
     // Asked of it under another label, it may be in the Inbox too, which it leaves as well.
     let labelled = row.src_folder != "INBOX" && (place.drop_inbox_label || place.drops_every_label);
-    let unlabelled = labelled && in_inbox(s, uid)?;
+    let unlabelled = labelled && !in_inbox(s, &[uid])?.is_empty();
     let copy = if place.drop_inbox_label {
         s.store_labels(&[uid], false, &["\\Inbox"])?;
         if labelled { Some(was_in.copy(&row.src_folder, uid)) } else { now_in(s)? }
@@ -298,7 +325,7 @@ fn file(
     if let Some(copy) = &copy
         && flags.carry("\\Deleted", true)
     {
-        undelete(s, copy)?;
+        undelete(s, &copy.folder, &[copy.uid])?;
     }
     // Whether the server, which marks what it trashes read, did so just now: one marked read here that it hasn't heard
     // of yet was read all the same.

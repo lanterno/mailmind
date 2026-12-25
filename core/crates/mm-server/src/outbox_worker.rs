@@ -7,7 +7,7 @@ use std::sync::Arc;
 use mm_compose::delivery::Delivery;
 use mm_compose::sending_ports::Worker;
 use mm_kernel::errors::Fault;
-use mm_mailbox::workers::{self, Kick, Lanes, Queue};
+use mm_mailbox::workers::{self, Kick, Lanes, Queue, Run};
 
 /// What wakes the outbox's worker: the kick it waits on.
 #[derive(Debug)]
@@ -52,7 +52,7 @@ impl Queue for OutboxQueue {
         Ok(workers::lanes(self.delivery.due()?))
     }
 
-    fn take(&self, id: i64) -> Result<(), Fault> {
-        self.delivery.send_one(id)
+    fn take(&self, run: &[i64]) -> Result<Run, Fault> {
+        run.iter().try_for_each(|id| self.delivery.send_one(*id)).map(|()| Run::new())
     }
 }

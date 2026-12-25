@@ -555,8 +555,8 @@ impl SyncStore for Database {
         })
     }
 
-    fn store_copy(&self, account: &SyncAccount, folder: &str, m: &Incoming) -> Result<Stored, Fault> {
-        self.write(|c| store_one(c, account, folder, m))
+    fn store_copies(&self, account: &SyncAccount, folder: &str, messages: &[Incoming]) -> Result<Vec<Stored>, Fault> {
+        self.write(|c| messages.iter().map(|m| store_one(c, account, folder, m)).collect())
     }
 
     fn store_step(

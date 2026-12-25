@@ -3,17 +3,19 @@
 //! backing off, so they go now rather than minutes on. A try that panics is an attempt that failed (`Panic`), as one
 //! that lost its connection is: it backs off, and its message is listed again at the last.
 
+use std::collections::BTreeMap;
+use std::slice;
 use std::sync::Arc;
 
 use mm_kernel::errors::Fault;
 use mm_kernel::log::{self, Field};
 
 use super::{MailCommands, TAG, TryFailed};
-use crate::command::{Command, Outcome};
+use crate::command::{self, Command, Outcome};
 use crate::command_ports;
 use crate::gates::{Priority, Refused, Wait, on_gate};
 use crate::sync_ports::MailboxEvent;
-use crate::workers::{self, Kick, Lanes, Queue};
+use crate::workers::{self, Kick, Lanes, Queue, Run};
 
 impl MailCommands {
     /// One queued command, tried as the worker tries it. What became of it is told once it is written, with the gate
@@ -28,8 +30,8 @@ impl MailCommands {
         });
         match ran {
             Ok(done) => done,
-            Err(Refused::Busy) => self.attempt_failed(&row, "Busy"),
-            Err(Refused::Nested) => self.attempt_failed(&row, "NestedGate"),
+            Err(Refused::Busy) => self.attempts_failed(slice::from_ref(&row), "Busy"),
+            Err(Refused::Nested) => self.attempts_failed(slice::from_ref(&row), "NestedGate"),
         }
     }
 
@@ -37,7 +39,7 @@ impl MailCommands {
     fn conclude_worked(&self, row: &Command, tried: Result<Outcome, TryFailed>) -> Result<(), Fault> {
         match tried {
             Ok(Outcome::Applied) => {
-                self.events.publish(MailboxEvent::Applied { id: row.id, account: row.account.clone() });
+                self.events.publish(MailboxEvent::Applied { ids: vec![row.id], account: row.account.clone() });
                 let told = [(Field::Id, &*row.id.to_string()), (Field::What, &*row.kind)];
                 log::info(TAG, "applied #%(id)s %(what)s", &told);
                 Ok(())
@@ -47,7 +49,7 @@ impl MailCommands {
             Ok(Outcome::Queued) => command_ports::write(&*self.store, |tx| tx.put_back(row.id, 0)),
             // An Undo, a Discard or a newer mark got there first.
             Ok(_) => Ok(()),
-            Err(failed) => self.attempt_failed(row, failed.class()),
+            Err(failed) => self.attempts_failed(slice::from_ref(row), failed.class()),
         }
     }
 
@@ -57,22 +59,28 @@ impl MailCommands {
         Self::BACKOFF_CAP.min(Self::BACKOFF_BASE.saturating_mul(doubled))
     }
 
-    /// The worker's attempt at `row` failed, and why (a lost connection, a panic or anything else): another follows
-    /// after its back-off, since a hidden message can't wait for a restart, or after the last it is given up on.
-    fn attempt_failed(&self, row: &Command, why: &str) -> Result<(), Fault> {
-        let attempts = row.attempts + 1;
-        if attempts >= Self::MAX_ATTEMPTS {
-            return self.give_up(row, why, true);
+    /// The worker's attempt at `rows` failed, and why (a lost connection, a panic or anything else): another at each
+    /// follows after its back-off, since a hidden message can't wait for a restart, or after the last it is given up
+    /// on.
+    pub(super) fn attempts_failed(&self, rows: &[Command], why: &str) -> Result<(), Fault> {
+        let (last, again): (Vec<&Command>, _) = rows.iter().partition(|row| row.attempts + 1 >= Self::MAX_ATTEMPTS);
+        last.into_iter().try_for_each(|row| self.give_up(row, why, true))?;
+        let Some(first) = again.first() else { return Ok(()) };
+        let now = self.now();
+        command_ports::write(&*self.store, |tx| {
+            again.iter().try_for_each(|row| {
+                let attempts = row.attempts + 1;
+                tx.attempt_failed(row.id, false, attempts, now + Self::backoff(attempts), why)
+            })
+        })?;
+        let id = (Field::Id, &*first.id.to_string());
+        if again.len() > 1 {
+            let told = [id, (Field::Why, why), (Field::Count, &*(again.len() - 1).to_string())];
+            log::warning(TAG, "#%(id)s and %(count)s with it unreachable (%(why)s)", &told, None);
+        } else {
+            let told = [id, (Field::Why, why), (Field::Count, &*Self::backoff(first.attempts + 1).to_string())];
+            log::warning(TAG, "#%(id)s unreachable (%(why)s); retry %(count)ss", &told, None);
         }
-        let delay = Self::backoff(attempts);
-        let due = self.now() + delay;
-        command_ports::write(&*self.store, |tx| tx.attempt_failed(row.id, false, attempts, due, why))?;
-        log::warning(
-            TAG,
-            "#%(id)s unreachable (%(why)s); retry %(count)ss",
-            &[(Field::Id, &row.id.to_string()), (Field::Why, why), (Field::Count, &delay.to_string())],
-            None,
-        );
         Ok(())
     }
 
@@ -133,18 +141,25 @@ impl Queue for MailCommands {
         }
     }
 
-    /// Each queued command that is due, in its account's lane. A read-only process queued none, and leaves what a full
-    /// run queued for the next.
+    /// Each queued command that is due, in its account's lane, the moves alike of it together (`command::runs`). A
+    /// read-only process queued none, and leaves what a full run queued for the next.
     fn due(&self) -> Result<Lanes, Fault> {
         if self.read_only {
             return Ok(Lanes::default());
         }
         let now = self.now();
         let due = command_ports::read(&*self.store, |tx| tx.due(now, Self::AFTER_SILENCE))?;
-        Ok(workers::lanes(due))
+        let mut lanes: BTreeMap<String, Vec<Command>> = BTreeMap::new();
+        for row in due {
+            lanes.entry(row.account.clone()).or_default().push(row);
+        }
+        Ok(lanes.into_iter().map(|(account, rows)| (account, command::runs(&rows))).collect())
     }
 
-    fn take(&self, id: i64) -> Result<(), Fault> {
-        self.apply_one(id)
+    fn take(&self, run: &[i64]) -> Result<Run, Fault> {
+        match run {
+            [id] => self.apply_one(*id).map(|()| Run::new()),
+            run => self.apply_together(run),
+        }
     }
 }

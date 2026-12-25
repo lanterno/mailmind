@@ -348,20 +348,20 @@ impl Tx for Block<'_> {
         rows.collect::<Result<_, _>>().map_err(storage)
     }
 
-    fn due(&self, now: i64, silence: i64) -> Result<Vec<(i64, String)>, Fault> {
+    fn due(&self, now: i64, silence: i64) -> Result<Vec<Command>, Fault> {
         let mut statement = self
             .0
-            .prepare_cached(
-                "SELECT id, account FROM mail_commands c WHERE state='queued' AND next_attempt_at<=?1 \
+            .prepare_cached(&format!(
+                "SELECT {COMMAND} FROM mail_commands c WHERE state='queued' AND next_attempt_at<=?1 \
                  AND NOT silent_until BETWEEN ?1+1 AND ?1+?2 \
                  AND NOT (kind='flag' AND EXISTS (SELECT 1 FROM mail_commands m WHERE m.account=c.account \
                  AND m.message_id=c.message_id AND m.kind<>'flag' AND m.begun=1 AND m.applied=0 AND m.state<>'error' \
                  AND m.src_folder=c.src_folder \
                  AND json_extract(m.params, '$.uid') IS json_extract(c.params, '$.uid'))) \
-                 ORDER BY id",
-            )
+                 ORDER BY id"
+            ))
             .map_err(storage)?;
-        let rows = statement.query_map([now, silence], |r| Ok((r.get(0)?, r.get(1)?))).map_err(storage)?;
+        let rows = statement.query_map([now, silence], command).map_err(storage)?;
         rows.collect::<Result<_, _>>().map_err(storage)
     }
 

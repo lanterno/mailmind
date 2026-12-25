@@ -5,7 +5,8 @@
 //! none of (`submit_after_answer`): it is answered once accepted, and hears the rest as events. Settle, under the same
 //! gate: `applied`, what the server's answer left and the local rows commit together. A connection failure leaves the
 //! row for the worker (`worker`), which backs off and tries again, and a try that followed another asks the server
-//! first (`ServerOps::apply`), so a change applies once. An Undo and a Discard take one back (`taking_back`).
+//! first (`ServerOps::apply`), so a change applies once. An Undo and a Discard take one back (`taking_back`). Moves
+//! alike, thousands filed at once, are tried and taken back many at a time (`together`).
 //!
 //! The changes of one message need no order, so each goes by itself, and none waits behind another that keeps failing.
 //! A message has at most one move on its way, as it is off the lists from then on, and one mark of each flag, the last
@@ -16,6 +17,7 @@
 //! backoff doubling from 20 seconds to 15 minutes, and rows a crash left running put back.
 
 mod taking_back;
+mod together;
 mod tries;
 mod worker;
 
@@ -39,8 +41,9 @@ use crate::sync_ports::{Events, GivenBack, MailboxEvent};
 use crate::undo;
 use crate::workers::Kick;
 
-pub use taking_back::{TakenBack, ToRead};
-pub(crate) use tries::Told;
+pub use taking_back::{Taken, TakenBack, ToRead};
+pub use together::CameTo;
+pub use tries::Told;
 
 const TAG: &str = "commands";
 

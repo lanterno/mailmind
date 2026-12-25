@@ -1,18 +1,19 @@
 //! What reverses a move: the Mailbox's kinds of undo entry. A command's goes back by its command, whether it has landed
-//! or not (`MailCommands::take_back`). A sweep's ways back (`SWEEP_BACK`), which no command made, go together, an
+//! or not (`MailCommands::take_back`), and many at a turn (`take_back_together`). A sweep's ways back (`SWEEP_BACK`), which no command made, go together, an
 //! account's on one session. A read-only process cancels one no server has heard of as ever, and refuses any other
 //! (`READ_ONLY`) before a server is asked.
 
+use std::slice;
 use std::sync::Arc;
 
 use mm_kernel::errors::Fault;
 use serde_json::Value;
 
-use crate::command::{MOVE_BACK, reversed_by};
-use crate::commands::{MailCommands, TryFailed};
+use crate::command::{MOVE_BACK, TOGETHER, reversed_by};
+use crate::commands::{MailCommands, Taken, TakenBack, TryFailed};
 use crate::read_back::ReadsBack;
 use crate::session::ServerError;
-use crate::undo::{NotReversed, Reverser};
+use crate::undo::{NotReversed, Reverser, Went};
 
 /// What a sweep's way back is: a message it moved from the INBOX to Trash, which no command moved.
 const SWEEP_BACK: &str = "sweep_back";
@@ -38,24 +39,52 @@ fn not_reversed(error: ServerError) -> NotReversed {
     }
 }
 
+/// What taking a move back came to, as Undo hears it, and what is to be read again of it.
+fn went(taken: Taken) -> (Went, Option<TakenBack>) {
+    match taken {
+        Ok(Some(back)) => (Ok(true), Some(back)),
+        // Where it is no one here knows, or its server wouldn't put it back.
+        Ok(None) | Err(TryFailed::Server(ServerError::Refused(_))) => (Ok(false), None),
+        Err(TryFailed::Server(error)) => (Err(not_reversed(error)), None),
+        Err(TryFailed::Fault(fault)) => (Err(fault.into()), None),
+    }
+}
+
+/// Whether an entry is a sweep's way back.
+fn is_sweep(entry: &Value) -> bool {
+    entry.get("kind").and_then(Value::as_str) == Some(SWEEP_BACK)
+}
+
 impl Reversals {
     pub fn new(commands: Arc<MailCommands>, reads_back: Arc<ReadsBack>) -> Reversals {
         Reversals { commands, reads_back }
     }
 
     /// The move a command made, taken back.
-    fn move_back(&self, entry: &Value) -> Result<bool, NotReversed> {
+    fn move_back(&self, entry: &Value) -> Went {
         let Some(id) = reversed_by(entry) else { return Ok(false) };
-        match self.commands.take_back(id) {
-            Ok(Some(back)) => {
-                self.reads_back.taken_back(back);
-                Ok(true)
-            }
-            // Where it is no one here knows, or its server wouldn't put it back.
-            Ok(None) | Err(TryFailed::Server(ServerError::Refused(_))) => Ok(false),
-            Err(TryFailed::Server(error)) => Err(not_reversed(error)),
-            Err(TryFailed::Fault(fault)) => Err(fault.into()),
-        }
+        let (went, back) = went(self.commands.take_back(id));
+        self.reads_back.taken_back(back);
+        went
+    }
+
+    /// The moves that many commands of one account made, taken back at one turn of its gate.
+    fn moves_back(&self, entries: &[Value]) -> Vec<Option<Went>> {
+        let alone = || vec![None; entries.len()];
+        let Some(ids) = entries.iter().map(reversed_by).collect::<Option<Vec<i64>>>() else { return alone() };
+        let taken = match self.commands.take_back_together(&ids) {
+            Ok(taken) => taken,
+            Err(fault) => return vec![Some(Err(fault.into())); entries.len()],
+        };
+        let mut backs = Vec::new();
+        let came_to = taken.into_iter().map(|taken| {
+            let (went, back) = went(taken?);
+            backs.extend(back);
+            Some(went)
+        });
+        let came_to = came_to.collect();
+        self.reads_back.taken_back(backs);
+        came_to
     }
 
     /// A sweep's ways back, one account's, at once: on one session each message found in the Trash it went to by its
@@ -103,22 +132,22 @@ impl Reverser for Reversals {
         matches!(kind, MOVE_BACK | "gmail_archive" | SWEEP_BACK)
     }
 
-    fn reverse(&self, entry: &Value) -> Result<bool, NotReversed> {
-        match entry.get("kind").and_then(Value::as_str) {
-            Some(SWEEP_BACK) => Ok(self.swept_back(std::slice::from_ref(entry))? == [true]),
-            _ => self.move_back(entry),
+    fn reverse(&self, entry: &Value) -> Went {
+        if is_sweep(entry) { Ok(self.swept_back(slice::from_ref(entry))? == [true]) } else { self.move_back(entry) }
+    }
+
+    fn at_once(&self, kind: &str) -> usize {
+        // A sweep is never of more than whoever waits for the gate can.
+        if kind == SWEEP_BACK { usize::MAX } else { TOGETHER }
+    }
+
+    fn reverse_together(&self, entries: &[Value]) -> Vec<Option<Went>> {
+        if !entries.iter().all(is_sweep) {
+            return self.moves_back(entries);
         }
-    }
-
-    fn together(&self, kind: &str) -> bool {
-        kind == SWEEP_BACK
-    }
-
-    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, NotReversed> {
-        if entries.iter().all(|e| e.get("kind").and_then(Value::as_str) == Some(SWEEP_BACK)) {
-            self.swept_back(entries)
-        } else {
-            entries.iter().map(|entry| self.reverse(entry)).collect()
+        match self.swept_back(entries) {
+            Ok(went) => went.into_iter().map(|went| Some(Ok(went))).collect(),
+            Err(why) => vec![Some(Err(why)); entries.len()],
         }
     }
 }

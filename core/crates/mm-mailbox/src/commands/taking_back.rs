@@ -1,5 +1,7 @@
 //! A change taken back: a move by its Undo, and any that hasn't landed by the tray's Discard.
 
+use std::slice;
+
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 
 use super::{Hidden, MailCommands, TryFailed};
@@ -25,20 +27,33 @@ pub struct ToRead {
     pub account: String,
     pub folder: String,
     pub message_id: String,
+    /// The UID its row here followed it to: its text is kept with that, and only what its server says of it is read.
+    /// None where no row did.
+    pub row_at: Option<u32>,
 }
 
+impl ToRead {
+    fn of(row: &Command, row_at: Option<u32>) -> ToRead {
+        let Command { account, src_folder: folder, message_id, .. } = row.clone();
+        ToRead { account, folder, message_id, row_at }
+    }
+}
+
+/// What taking a move back came to: None where its message is in neither place, having left by no doing of ours.
+pub type Taken = Result<Option<TakenBack>, TryFailed>;
+
 impl TakenBack {
-    fn of(row: Command, read_again: bool) -> TakenBack {
-        let Command { account, src_folder: folder, message_id, .. } = row;
-        TakenBack { to_read: read_again.then_some(ToRead { account, folder, message_id }) }
+    /// Of the move `row`, whose message is where `back` says: whether a row here `followed` it there.
+    pub(super) fn of(row: &Command, back: &Back, followed: bool) -> TakenBack {
+        let row_at = back.to.as_ref().filter(|_| followed).map(|to| to.uid);
+        TakenBack { to_read: (back.had_left || !followed).then(|| ToRead::of(row, row_at)) }
     }
 }
 
 impl MailCommands {
-    /// Take back the move `id`, whether it has landed or not, an Undo's way. None where its message is in neither
-    /// place, having left by no doing of ours. A command that is gone gave its message back as it went, which leaves
-    /// nothing to do: it was given up on, or dropped, as the Undo waited for the gate.
-    pub fn take_back(&self, id: i64) -> Result<Option<TakenBack>, TryFailed> {
+    /// Take back the move `id`, whether it has landed or not, an Undo's way. A command that is gone gave its message
+    /// back as it went, which leaves nothing to do: it was given up on, or dropped, as the Undo waited for the gate.
+    pub fn take_back(&self, id: i64) -> Taken {
         match command_ports::read(&*self.store, |tx| tx.command(id))? {
             Some(row) => self.back(row),
             None => Ok(Some(TakenBack::default())),
@@ -66,11 +81,11 @@ impl MailCommands {
     /// that can't be asked, won't, or may be at the change still changes nothing here. A read-only process refuses one
     /// that would ask a server (`READ_ONLY`). The caller holds the account's gate, so a try at it is over or hasn't
     /// begun.
-    fn back(&self, row: Command) -> Result<Option<TakenBack>, TryFailed> {
+    fn back(&self, row: Command) -> Taken {
         let account = match self.reached(&row)? {
             Some(account) => account,
             None if row.applied => return Ok(None),
-            None => return Ok(Some(self.cancel(row)?)),
+            None => return Ok(self.cancel(vec![row])?.pop()),
         };
         self.refuse_writes()?;
         let silent = self.is_silent(&row);
@@ -79,12 +94,12 @@ impl MailCommands {
             if silent {
                 return Err(ServerError::STILL_AT_IT.into());
             }
-            self.unless_silent(&row, self.server.unmark(&row, &account))?;
-            return Ok(Some(self.cancel(row)?));
+            self.unless_silent(slice::from_ref(&row), self.server.unmark(&row, &account))?;
+            return Ok(self.cancel(vec![row])?.pop());
         }
         let note = |name, landing| self.note(&row, name, landing);
         let asked = self.server.bring_back(&row, &account, silent, &note);
-        let Some(back) = self.unless_silent(&row, asked)? else {
+        let Some(back) = self.unless_silent(slice::from_ref(&row), asked)? else {
             if !row.applied {
                 self.settle(&row, &ServerAnswer::default())?;
             }
@@ -93,41 +108,51 @@ impl MailCommands {
         let (followed, undo_gone) = command_ports::write(&*self.store, |tx| self.came_back(tx, &row, &back))?;
         undo::tell_gone(&*self.events, undo_gone);
         self.kick();
-        Ok(Some(TakenBack::of(row, back.had_left || !followed)))
+        Ok(Some(TakenBack::of(&row, &back, followed)))
     }
 
     /// The account whose server the change `row` may have reached: a try at it had a session. None for one never begun,
     /// for one whose account is gone, and for one given up on, which gave its message back as the server had it then:
     /// it may have been filed again since, and nothing of what the server holds now is its to put back.
     fn reached(&self, row: &Command) -> Result<Option<MoveAccount>, Fault> {
-        if row.begun && row.state != "error" { self.accounts.move_account(&row.account) } else { Ok(None) }
+        if row.may_be_held() { self.accounts.move_account(&row.account) } else { Ok(None) }
     }
 
-    /// The change `row` is as if it was never asked: its message is listed again, or has the marks it had.
-    fn cancel(&self, row: Command) -> Result<TakenBack, Fault> {
-        let (to_read, undo_gone) = command_ports::write(&*self.store, |tx| {
-            // A newer mark may have taken its place meanwhile, or some of its flags.
-            let Some(now) = tx.command(row.id)? else { return Ok((false, None)) };
-            let listed = if now.state == "error" {
-                // It was given back then, and its message may have been marked or filed again since.
-                true
-            } else if now.is_mark() {
-                Self::show(tx, &now, &now.was())?;
-                true
-            } else {
-                tx.restore_pending(now.id)? > 0
-            };
-            let undo_gone = undo::forget(tx, now.id)?;
-            tx.cancel_unapplied(now.id)?;
-            Ok((!listed, undo_gone))
+    /// Each change of `rows` is as if it was never asked: its message is listed again, or has the marks it had. What
+    /// came of each, in their order.
+    pub(super) fn cancel(&self, rows: Vec<Command>) -> Result<Vec<TakenBack>, Fault> {
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (cancelled, undo_gone) = command_ports::write(&*self.store, |tx| {
+            let ids: Vec<i64> = rows.iter().map(|row| row.id).collect();
+            let undo_gone = undo::forget_each(tx, &ids)?;
+            let cancelled = rows.iter().map(|row| Self::cancelled(tx, row)).collect::<Result<Vec<_>, _>>()?;
+            Ok((cancelled, undo_gone))
         })?;
         undo::tell_gone(&*self.events, undo_gone);
-        Ok(TakenBack::of(row, to_read))
+        Ok(cancelled)
+    }
+
+    fn cancelled(tx: &dyn Tx, row: &Command) -> Result<TakenBack, Fault> {
+        // A newer mark may have taken its place meanwhile, or some of its flags.
+        let Some(now) = tx.command(row.id)? else { return Ok(TakenBack::default()) };
+        let listed = if now.state == "error" {
+            // It was given back then, and its message may have been marked or filed again since.
+            true
+        } else if now.is_mark() {
+            Self::show(tx, &now, &now.was())?;
+            true
+        } else {
+            tx.restore_pending(now.id)? > 0
+        };
+        tx.cancel_unapplied(now.id)?;
+        Ok(TakenBack { to_read: (!listed).then(|| ToRead::of(&now, None)) })
     }
 
     /// The message of the move `row` is where it was, and so are its rows here and what is still to come of it: whether
     /// a row of it stands there, and the undo group that has nothing left without it (`undo::forget`).
-    fn came_back(&self, tx: &dyn Tx, row: &Command, back: &Back) -> Result<(bool, Option<String>), Fault> {
+    pub(super) fn came_back(&self, tx: &dyn Tx, row: &Command, back: &Back) -> Result<(bool, Option<String>), Fault> {
         let Hidden { here: mut rows, elsewhere } = Hidden::by(tx, row)?;
         if back.had_left {
             rows.extend(elsewhere);

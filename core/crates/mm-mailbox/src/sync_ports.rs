@@ -124,10 +124,10 @@ pub trait SyncStore: Send + Sync + fmt::Debug {
     /// the Unix time a message's identity is gone from, once no copy of it is left.
     fn reset_folder(&self, account: &str, folder: &str, now: i64) -> Result<(), Fault>;
     fn set_uidvalidity(&self, account: &str, folder: &str, uidvalidity: u32) -> Result<(), Fault>;
-    /// Store one message, its flags, its way out of a list, its recipients, its labels, its headers and the body read
-    /// whole, and index it for search.
-    fn store_copy(&self, account: &SyncAccount, folder: &str, message: &Incoming) -> Result<Stored, Fault>;
-    /// Store each of `messages` as `store_copy` does, and where the sync got to, all in one transaction: so a step is
+    /// Store each of `messages`, its flags, its way out of a list, its recipients, its labels, its headers and the body
+    /// read whole, and index it for search, all in one transaction.
+    fn store_copies(&self, account: &SyncAccount, folder: &str, messages: &[Incoming]) -> Result<Vec<Stored>, Fault>;
+    /// Store each of `messages` as `store_copies` does, and where the sync got to, all in one transaction: so a step is
     /// one write to the disk, and a sync that stops goes on from the last step stored. None when the folder no longer
     /// holds what `place` says it must, and nothing was stored.
     fn store_step(
@@ -202,8 +202,8 @@ pub struct GivenBack {
 pub enum MailboxEvent {
     /// A read of the server's flags changed this many rows of a folder.
     FlagsChanged { account: String, folder: String, changed: usize },
-    /// The worker carried a queued change to its server.
-    Applied { id: i64, account: String },
+    /// The worker carried these queued changes to their server.
+    Applied { ids: Vec<i64>, account: String },
     /// A change won't happen, and its message is as the server has it again: what a client says of it, or None where
     /// nobody asked for it.
     Restored { id: i64, account: String, given_back: Option<GivenBack> },

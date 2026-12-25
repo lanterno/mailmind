@@ -111,9 +111,24 @@
   instant the one irreversible step returns, so the boot-time reset of running rows never repeats it, and for a command
   inside the IMAP gate, so an Undo or Discard waiting on it finds it set. The move is itself an IMAP op, so it runs as a
   job on the account's IMAP gate; the outbox's SMTP send holds none.
-- Both queues have a lane for each account (`workers::run_forever`): what is due goes in its lane, a row at a time on a
+- Both queues have a lane for each account (`workers::run_forever`): what is due goes in its lane, a run at a time on a
   thread of its own, and the worker looks again whenever kicked, waiting for no lane. So a server that never answers
-  holds up only its own account's rows, and what is queued for a lane still running goes once that has ended.
+  holds up only its own account's rows, and what is queued for a lane still running goes once that has ended. A run is
+  one row, or moves alike (below); the rows of one that can't go together go next, each alone (`Queue::take`).
+- **Moves alike go together** (`commands::together`), or thousands filed with one command would take minutes. Alike are
+  moves of one account, one verb, one folder and one destination, none of whose tries has begun (`command::runs`), up to
+  200 at a turn of the gate (`command::TOGETHER`), so a body someone opens goes in between. They go on one session: a
+  FETCH of their flags, one MOVE of their UIDs, and one transaction that settles them all (`ServerOps::apply_together`).
+  Gmail's archive is one STORE that takes `\Inbox` off them. An Undo brings back so what landed so, by the UIDs their
+  commands kept (`take_back_together`, `ServerOps::bring_back_together`), and drops those no server has heard of in one
+  transaction.
+  - Only what is plain goes so: a message at the UID its change names, on a server that offers MOVE and says where each
+    landed (UIDPLUS). Anything else goes alone, by the path that asks first what became of it: a message that isn't there
+    any more, a folder numbered afresh, a move whose try has begun.
+  - So a batch keeps what one message is sure of. Each of them is marked begun before the MOVE is asked, and where each
+    is to land on its way back is noted (`RETURNING`): a refused MOVE is asked again for each alone, and gives back only
+    the message refused by itself, and one whose answer was lost is found out about a message at a time once the silence
+    is over.
 - A move or a copy of a message flagged `\Deleted` takes the mark off the copy it landed (`ServerOps::apply`), as a
   plain server carries every flag over. It knows the message's flags from what it asked first, and the copy's UID from
   the answer's COPYUID (`session::Landed`); where the server says none, it finds the copy by Message-ID where it went,
@@ -319,7 +334,8 @@
   that is never opened keeps the text its 16 KiB opening reached, at least a list's preview of it, so search and Ask
   may see less of it than of recent mail. A draft's opening is read the same way in any folder, so the Drafts list says what each says,
   and so is each message Undo reads back (`ingest_messages`), junk too, so its row shows as it did before it left
-  (`sync_plan::reads_text`).
+  (`sync_plan::reads_text`). One whose row followed it back has its text still, so only its headers and its flags are
+  read (`ingest_followed`).
 - Undo is a LIFO stack in the database (`undo_entries`; `mm_mailbox::undo`), so it outlives a restart (decision D3). It
   holds 50 groups (`undo::UNDO_MAX`, an action alone counts as one) or 24 hours of them (`KEEP_FOR`), whichever comes
   first, and an entry leaves it, committed, before any server is asked to reverse it. The stack knows nothing of what an
@@ -344,9 +360,10 @@
   A group that partly went back says how many of its members wait for a full run (`waiting_for_full_run`), so the
   clients say so rather than to undo again.
 - A sweep caps itself at 500 a run (`sweeping::SWEEP_MAX`), since a click waits on its Undo.
-- A kind of entry may go back a run at a time: `Reverser::together` names it and `reverse_together` takes them,
-  and a group's children of that kind on one account, newest first, go to its reverser at
-  one turn of the account's gate, each still counted on its own. A sweep's children are `sweep_back`
+- A kind of entry may go back many at a time: `Reverser::at_once` says how many, and `reverse_together` takes as many of
+  a group's children of that kind on one account, newest first, at one turn of the account's gate, each still counted on
+  its own. One it says has to go back alone does so at the next turn. The clients hear of each turn (`undo-done`), so the
+  lists fill as a long Undo goes on. A command's moves go 200 at a turn (above). A sweep's children are `sweep_back`
   (`Reversals` in `mm_mailbox::reversal`): one session finds each in the Trash it went to by its Message-ID and
   moves them back 200 to a MOVE (`ServerOps::move_back_many`), a refused batch one at a time, and one more session reads
   them all in (`Ingest::ingest_messages`), so an Undo of 500 is two logins, not a thousand. One not in the Trash but still
@@ -365,9 +382,9 @@
   of every message (`Filing::accept_rows`), a move's under one undo group whose entry is written once, so a crash can't
   leave half of them marked. A row is a copy alone, or with its conversation all of the conversation's messages in the
   copy's folder: the one the copy is in now, since arriving mail may have joined it to another, or where the copy has
-  gone the one the row names, and the copy alone where it has no thread id. The answer is then, and each message is
-  tried on its own after it (`Filing::try_accepted`): a refusal gives back only its own message, and a try that fails
-  leaves it queued, with the rest still tried. The tries of one command take about as long as one: past `FILE_WAIT` the
+  gone the one the row names, and the copy alone where it has no thread id. The answer is then, and the messages are
+  tried after it, moves alike together (`Filing::try_accepted`): a refusal gives back only its own message, and a try that
+  fails leaves its messages queued, with the rest still tried. The tries of one command take about as long as one: past `FILE_WAIT` the
   rest go to the worker (`MailCommands::leave_to_worker`). Nothing limits the rows but the request's body.
 - A mark is asked of what makes a conversation's row read as it does (`Filing::flag_rows`). It reads as read when none
   of it is unread, and as starred when any of it is, so marking it read, or taking its star off, takes each message that

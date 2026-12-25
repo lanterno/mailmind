@@ -5,8 +5,9 @@
 //! An entry is kept for a day, and the stack holds the newest fifty, a group counting as one. The functions here
 //! take their caller's block of work; `Undo`'s methods each take blocks of their own.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 use mm_kernel::errors::{Failure, Fault, Kind, Problem, READ_ONLY, caught};
@@ -82,22 +83,24 @@ impl From<Fault> for NotReversed {
     }
 }
 
+/// What a reversal came to: whether the entry went back. An error is one that may go better another time.
+pub type Went = Result<bool, NotReversed>;
+
 /// What reverses entries of some kinds.
 pub trait Reverser: Send + Sync + fmt::Debug {
     /// Whether it reverses an entry of `kind`.
     fn reverses(&self, kind: &str) -> bool;
-    /// Reverse `entry`, on its account's gate: whether it went back. An error is a reversal that may go better another
-    /// time.
-    fn reverse(&self, entry: &Value) -> Result<bool, NotReversed>;
-    /// Whether a group's entries of `kind` on one account go back together, at one turn of its gate
-    /// (`reverse_together`), rather than one at a time: a sweep's hundreds ask the server once, not once each.
-    fn together(&self, _kind: &str) -> bool {
-        false
+    /// Reverse `entry`, on its account's gate.
+    fn reverse(&self, entry: &Value) -> Went;
+    /// How many of a group's entries of `kind` on one account go back at one turn of its gate (`reverse_together`):
+    /// thousands of moves ask the server a few times, not once each.
+    fn at_once(&self, _kind: &str) -> usize {
+        1
     }
-    /// Reverse `entries`, all of one kind and one account, at one turn of its gate: whether each went back, in their
-    /// order. An error is a reversal of them all that may go better another time.
-    fn reverse_together(&self, entries: &[Value]) -> Result<Vec<bool>, NotReversed> {
-        entries.iter().map(|entry| self.reverse(entry)).collect()
+    /// Reverse `entries`, all of one kind and one account, at one turn of its gate: what each came to, in their order.
+    /// None for one that has to go back alone, at a turn of its own (`reverse`).
+    fn reverse_together(&self, entries: &[Value]) -> Vec<Option<Went>> {
+        vec![None; entries.len()]
     }
 }
 
@@ -181,23 +184,33 @@ fn give_back(tx: &dyn Tx, taken: &UndoRow, left: Vec<Value>) -> Result<(), Fault
 /// The command `id` won't happen, or was dropped, so there is nothing to reverse: its entry leaves the stack. The group
 /// that has nothing left with it, whose Undo a client may still offer.
 pub fn forget(tx: &dyn Tx, id: i64) -> Result<Option<String>, Fault> {
-    for row in tx.undo_rows()? {
-        let mut left = members(&row.entry);
-        let Some(at) = left.iter().position(|entry| reversed_by(entry) == Some(id)) else { continue };
-        left.remove(at);
-        if left.is_empty() {
-            tx.undo_delete(row.id)?;
-            return Ok(row.group);
-        }
-        tx.undo_update(row.id, &with_only(&row.entry, left))?;
-        return Ok(None);
-    }
-    Ok(None)
+    Ok(forget_each(tx, &[id])?.pop())
 }
 
-/// Tell the clients that this group, if any, has nothing left to take back, so that none offers its Undo any more.
-pub fn tell_gone(events: &dyn Events, group: Option<String>) {
-    if let Some(group) = group {
+/// The same of each of the commands `ids`, the stack read once for them all: the groups that have nothing left.
+pub fn forget_each(tx: &dyn Tx, ids: &[i64]) -> Result<Vec<String>, Fault> {
+    let ids: HashSet<i64> = ids.iter().copied().collect();
+    let mut gone = Vec::new();
+    for row in tx.undo_rows()? {
+        let held = members(&row.entry);
+        let of_them = |entry: &Value| reversed_by(entry).is_some_and(|id| ids.contains(&id));
+        let left: Vec<Value> = held.iter().filter(|entry| !of_them(entry)).cloned().collect();
+        if left.len() == held.len() {
+            continue;
+        }
+        if left.is_empty() {
+            tx.undo_delete(row.id)?;
+            gone.extend(row.group);
+        } else {
+            tx.undo_update(row.id, &with_only(&row.entry, left))?;
+        }
+    }
+    Ok(gone)
+}
+
+/// Tell the clients that each of these groups has nothing left to take back, so that none offers its Undo any more.
+pub fn tell_gone(events: &dyn Events, groups: impl IntoIterator<Item = String>) {
+    for group in groups {
         events.publish(MailboxEvent::Page { topic: Topic::UndoGone, data: json!({"group": group}) });
     }
 }
@@ -255,45 +268,81 @@ impl Undo {
         }
     }
 
-    /// Members, newest first, each run of one kind and one account that goes back together (`together`) at one turn of
-    /// its gate and the rest one at a time: whether each went back, in their order, and what stopped any. One run's or
-    /// member's trouble, a panic among them, never stops the rest, but for its account's server saying nothing: that is
-    /// waited out once, and no other member of the account's is tried.
+    /// Members, newest first: whether each went back, in their order, and what stopped any. Those of one kind and one
+    /// account that stand together go back as many at one turn of its gate as their reverser takes (`at_once`), and one
+    /// it says has to go back alone does so next. The clients hear of each turn of many, as the rest may take a while.
+    /// One turn's trouble, a panic among them, never stops the rest, but for its account's server saying nothing: that
+    /// is waited out once, and the rest of the account's are left without it being asked again.
     fn reverse_members(&self, newest_first: &[Value]) -> (Vec<bool>, Stopped) {
-        let mut out = Vec::with_capacity(newest_first.len());
+        let mut out = vec![false; newest_first.len()];
         let mut stopped = Stopped::default();
         let mut silent: HashMap<&str, NotReversed> = HashMap::new();
-        let mut at = 0;
-        while let Some(first) = newest_first.get(at) {
-            let (kind, gate) = (kind_of(first), gate_of(first));
+        let mut turns = self.turns(newest_first);
+        while let Some(turn) = turns.pop_front() {
+            let entries = &newest_first[turn.clone()];
+            let gate = entries.first().and_then(gate_of);
             if let Some(why) = gate.and_then(|account| silent.get(account)) {
-                stopped.by(*why, 1);
-                out.push(false);
-                at += 1;
+                stopped.by(*why, entries.len());
                 continue;
             }
-            let reverser = self.reversers.iter().find(|r| r.reverses(kind));
-            let together = reverser.is_some_and(|r| r.together(kind));
-            let alike = |e: &&Value| kind_of(e) == kind && gate_of(e) == gate;
-            let run = if together { newest_first[at..].iter().take_while(alike).count() } else { 1 };
-            let reversal = || match reverser {
-                Some(reverser) if together => reverser.reverse_together(&newest_first[at..at + run]),
-                Some(reverser) => Ok(vec![reverser.reverse(first)?]),
-                None => Ok(Vec::new()),
-            };
-            match caught(|| self.on_gate(gate, reversal)).unwrap_or_else(|panic| Err(panic.into())) {
-                Ok(went) => out.extend((0..run).map(|k| went.get(k).copied().unwrap_or(false))),
-                Err(why) => {
-                    if let (NotReversed::Silence(_), Some(account)) = (why, gate) {
-                        silent.insert(account, why);
-                    }
-                    stopped.by(why, run);
-                    out.resize(at + run, false);
+            let mut troubles: Vec<(NotReversed, usize)> = Vec::new();
+            for (at, went) in turn.clone().zip(self.reverse_turn(gate, entries)).rev() {
+                match went {
+                    Some(Ok(went)) => out[at] = went,
+                    Some(Err(why)) => match troubles.iter_mut().find(|(other, _)| *other == why) {
+                        Some((_, members)) => *members += 1,
+                        None => troubles.push((why, 1)),
+                    },
+                    None => turns.push_front(at..at + 1),
                 }
             }
-            at += run;
+            for (why, members) in troubles {
+                if let (NotReversed::Silence(_), Some(account)) = (why, gate) {
+                    silent.insert(account, why);
+                }
+                stopped.by(why, members);
+            }
+            if entries.len() > 1 && !turns.is_empty() && out[turn].contains(&true) {
+                self.tell_done();
+            }
         }
         (out, stopped)
+    }
+
+    fn reverser(&self, kind: &str) -> Option<&Arc<dyn Reverser>> {
+        self.reversers.iter().find(|reverser| reverser.reverses(kind))
+    }
+
+    /// The members that go back at each turn of a gate, by their places.
+    fn turns(&self, members: &[Value]) -> VecDeque<Range<usize>> {
+        let mut turns = VecDeque::new();
+        let mut from = 0;
+        while let Some(first) = members.get(from) {
+            let kind = kind_of(first);
+            let at_once = self.reverser(kind).map_or(1, |reverser| reverser.at_once(kind));
+            let alike = |entry: &&Value| kind_of(entry) == kind && gate_of(entry) == gate_of(first);
+            let to = from + members[from..].iter().take(at_once).take_while(alike).count().max(1);
+            turns.push_back(from..to);
+            from = to;
+        }
+        turns
+    }
+
+    /// One turn of `gate`: what each of `entries` came to, None for one that has to go back alone.
+    fn reverse_turn(&self, gate: Option<&str>, entries: &[Value]) -> Vec<Option<Went>> {
+        let reversal = || {
+            let reverser = entries.first().and_then(|first| self.reverser(kind_of(first)));
+            Ok(match (reverser, entries) {
+                (Some(reverser), [entry]) => vec![Some(reverser.reverse(entry))],
+                (Some(reverser), entries) => reverser.reverse_together(entries),
+                // No one reverses it any more.
+                (None, entries) => vec![Some(Ok(false)); entries.len()],
+            })
+        };
+        match caught(|| self.on_gate(gate, reversal)).unwrap_or_else(|panic| Err(panic.into())) {
+            Ok(went) => went,
+            Err(why) => vec![Some(Err(why)); entries.len()],
+        }
     }
 
     /// Take the last thing done off the stack and reverse it: what went back of it, and how much didn't. Nothing to

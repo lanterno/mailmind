@@ -4,7 +4,7 @@
 //! server won't have is told as an event: either way the mail is as it was. The tray's Retry and Discard of what is
 //! waiting are here too.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,9 +15,9 @@ use mm_kernel::seams::{Clock, Moment};
 use mm_kernel::{MessageCopy, RowName};
 use serde_json::{Value, json};
 
-use crate::command::{Accepted, Outcome};
+use crate::command::{self, Accepted, Command, Outcome};
 use crate::command_ports::{self, Tx};
-use crate::commands::{MailCommands, Told};
+use crate::commands::{CameTo, MailCommands, Told};
 use crate::folders::Folders;
 use crate::gates::{Gates, Priority, Refused, Wait, on_gate};
 use crate::marks::By;
@@ -135,6 +135,21 @@ fn once_accepted(accepted: Option<&Accepted>) -> One {
     }
 }
 
+/// A change its worker has.
+fn queued(accepted: &Accepted) -> One {
+    One { went: Went::Queued, undoable: accepted.reversal.is_some() }
+}
+
+/// A change whose try came to `tried`.
+fn tried_to(accepted: &Accepted, tried: Outcome) -> One {
+    match tried {
+        Outcome::Applied => One { went: Went::Landed, undoable: accepted.reversal.is_some() },
+        Outcome::Queued => queued(accepted),
+        Outcome::Cancelled => One::never(Went::Cancelled),
+        Outcome::Refused | Outcome::NoFolder | Outcome::Removed => One::never(Went::Refused),
+    }
+}
+
 /// Changes a person was answered for once they were accepted, whose tries are still to come: `Filing::try_accepted`
 /// runs them once that answer has gone.
 #[derive(Debug)]
@@ -206,24 +221,18 @@ impl Filing {
         }
     }
 
-    /// What became of a change whose try came to `tried`: the counts and the worker hear it here.
-    fn became(&self, accepted: &Accepted, tried: Outcome) -> One {
-        let undoable = accepted.reversal.is_some();
-        match tried {
-            Outcome::Applied => {
-                self.invalidate();
-                One { went: Went::Landed, undoable }
-            }
-            Outcome::Queued => {
-                self.left_to_the_worker();
-                One { went: Went::Queued, undoable }
-            }
-            Outcome::Cancelled => One::never(Went::Cancelled),
-            Outcome::Refused | Outcome::NoFolder | Outcome::Removed => {
-                // The message is listed again, or its marks are as they were.
-                self.stats.invalidate();
-                One::never(Went::Refused)
-            }
+    /// The counts and the worker hear what tries came to, once however many came to the same.
+    fn heard(&self, came_to: &CameTo) {
+        let any = |of: fn(Outcome) -> bool| came_to.values().any(|tried| of(*tried));
+        if any(|tried| tried == Outcome::Applied) {
+            self.invalidate();
+        }
+        if any(|tried| tried == Outcome::Queued) {
+            self.left_to_the_worker();
+        }
+        if any(Outcome::wont_happen) {
+            // The message is listed again, or its marks are as they were.
+            self.stats.invalidate();
         }
     }
 
@@ -437,12 +446,19 @@ impl Filing {
         Ok(AcceptedRows { messages, rows, names })
     }
 
-    /// Changes accepted and committed: a try at each, as one message's is, on the gate with no transaction open.
-    /// A try takes about as long as one: past FILE_WAIT the rest are left to the worker. Once one finds its verb has
-    /// no folder to go to on its account (`Outcome::NoFolder`), the rest of that account's are forgone, since each
-    /// would find the same: no server is asked again, and the one refusal is all that is told.
+    /// Changes accepted and committed: a try at each, moves alike together (`command::runs`), on the gate with no
+    /// transaction open. The tries take about as long as one: past FILE_WAIT the rest are left to the worker. Once one
+    /// finds its verb has no folder to go to on its account (`Outcome::NoFolder`), the rest of that account's are
+    /// forgone, since each would find the same: no server is asked again, and the one refusal is all that is told.
     fn try_each(&self, kind: &str, accepted: &[(i64, Option<Accepted>)], told: Told) -> HashMap<i64, One> {
-        let mut out = HashMap::new();
+        let mut out: HashMap<i64, One> = accepted.iter().map(|(pk, one)| (*pk, once_accepted(one.as_ref()))).collect();
+        // Those to try, by their changes' numbers.
+        let to_try = accepted.iter().filter_map(|(pk, one)| {
+            let one = one.as_ref()?;
+            Some((one.claimed.as_ref()?.id, (*pk, one)))
+        });
+        let to_try: BTreeMap<i64, (i64, &Accepted)> = to_try.collect();
+        let mut runs = VecDeque::from(command::runs(to_try.values().filter_map(|(_, one)| one.claimed.as_ref())));
         // Tries after the answer: the first leaves the gate a moment to what its asker asks next, the next message's
         // body, and the rest follow it.
         let mut first = match told {
@@ -451,38 +467,43 @@ impl Filing {
         };
         let wait = i64::try_from((first + MailCommands::FILE_WAIT).as_micros()).unwrap_or(i64::MAX);
         let until = Moment::from_micros(self.clock.now().micros().saturating_add(wait));
-        let mut left = Vec::new();
-        let mut nowhere: HashSet<String> = HashSet::new();
+        let (mut tried, mut left) = (false, Vec::new());
+        let mut nowhere: HashSet<&str> = HashSet::new();
         let mut forgone = false;
-        for (i, (pk, accepted)) in accepted.iter().enumerate() {
-            let tried = match accepted.as_ref().filter(|a| a.claimed.is_some()) {
-                Some(one) if nowhere.contains(&one.account) => {
-                    forgone = true;
-                    self.commands.forgo(one).map(|()| self.became(one, Outcome::NoFolder))
-                }
-                Some(one) if i > 0 && self.clock.now() >= until => {
-                    left.push(one);
-                    Ok(One { went: Went::Queued, undoable: one.reversal.is_some() })
-                }
-                Some(one) => match told {
-                    Told::Now => self.commands.submit(one),
-                    Told::Later => self.commands.submit_after_answer(one, std::mem::take(&mut first)),
-                }
-                .map(|tried| {
-                    if tried == Outcome::NoFolder {
-                        nowhere.insert(one.account.clone());
-                    }
-                    self.became(one, tried)
-                }),
-                None => Ok(once_accepted(accepted.as_ref())),
+        while let Some(run) = runs.pop_front() {
+            let ones: Vec<&Accepted> = run.iter().filter_map(|id| to_try.get(id).map(|(_, one)| *one)).collect();
+            let Some(account) = ones.first().map(|one| one.account.as_str()) else { continue };
+            let came_to = if nowhere.contains(account) {
+                forgone = true;
+                self.commands.forgo(&run).map(|()| run.iter().map(|id| (*id, Outcome::NoFolder)).collect())
+            } else if tried && self.clock.now() >= until {
+                left.extend(ones);
+                out.extend(run.iter().filter_map(|id| to_try.get(id)).map(|(pk, one)| (*pk, queued(one))));
+                continue;
+            } else {
+                tried = true;
+                self.try_run(&ones, told, std::mem::take(&mut first))
             };
-            let came_to = tried.unwrap_or_else(|fault| {
-                // It's back in the queue; the rest are claimed, and wait on this loop.
+            let came_to = came_to.unwrap_or_else(|fault| {
+                // They're back in the queue; the rest are claimed, and wait on this loop.
                 log::warning(TAG, "%(what)s failed", &[(Field::What, kind)], Some(fault.class));
-                self.left_to_the_worker();
-                One { went: Went::Queued, undoable: accepted.as_ref().is_some_and(|a| a.reversal.is_some()) }
+                run.iter().map(|id| (*id, Outcome::Queued)).collect()
             });
-            out.insert(*pk, came_to);
+            match came_to.values().filter(|tried| **tried == Outcome::NoFolder).count() {
+                0 => {}
+                many => {
+                    nowhere.insert(account);
+                    forgone |= many > 1;
+                }
+            }
+            self.heard(&came_to);
+            for id in run.iter().rev() {
+                match (came_to.get(id), to_try.get(id)) {
+                    (Some(tried), Some((pk, one))) => drop(out.insert(*pk, tried_to(one, *tried))),
+                    // It has to go alone.
+                    _ => runs.push_front(vec![*id]),
+                }
+            }
         }
         if !left.is_empty() {
             if let Err(fault) = self.commands.leave_to_worker(&left) {
@@ -496,6 +517,17 @@ impl Filing {
             self.lists_changed();
         }
         out
+    }
+
+    /// A try at `run`, one change or moves alike: what each came to, but for one of many that has to go alone.
+    fn try_run(&self, run: &[&Accepted], told: Told, first: Duration) -> Result<CameTo, Fault> {
+        let claimed: Vec<&Command> = run.iter().filter_map(|one| one.claimed.as_ref()).collect();
+        let ([one], [row]) = (run, &claimed[..]) else { return self.commands.submit_together(&claimed, told, first) };
+        let tried = match told {
+            Told::Now => self.commands.submit(one),
+            Told::Later => self.commands.submit_after_answer(one, first),
+        };
+        Ok(CameTo::from([(row.id, tried?)]))
     }
 
     /// The tray's Retry: a change the queue gave up on goes back in.
@@ -518,7 +550,7 @@ impl Filing {
         };
         let job = || -> Result<bool, Failure> {
             let Some(back) = self.commands.discard(id)? else { return Ok(false) };
-            self.reads_back.taken_back(back);
+            self.reads_back.taken_back([back]);
             Ok(true)
         };
         match on_gate(&*self.gates, &row.account, Priority::Interactive, Wait::For(Self::PENDING_WAIT), job) {

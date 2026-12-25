@@ -1,6 +1,7 @@
 //! A try at a change on its account's gate, and what it comes to: settled with its local rows, back in the queue for
 //! the worker, or given back as its server has it.
 
+use std::slice;
 use std::time::Duration;
 
 use mm_kernel::errors::{Fault, caught};
@@ -17,7 +18,7 @@ use crate::undo;
 /// Who hears what became of a try: the person waiting on the answer (`submit`), or no one, since they were answered
 /// once the change was accepted (`submit_after_answer`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Told {
+pub enum Told {
     Now,
     Later,
 }
@@ -44,30 +45,57 @@ impl MailCommands {
 
     fn try_accepted(&self, accepted: &Accepted, told: Told, first: Duration) -> Result<Outcome, Fault> {
         let Some(row) = &accepted.claimed else { return Ok(Outcome::Queued) };
+        let tried = self.for_a_person(&row.account, &[row.id], told, first, || {
+            self.conclude(row, told, self.try_now(row.id, Some(Self::TRY_TIMEOUT)))
+        })?;
+        Ok(tried.unwrap_or(Outcome::Queued))
+    }
+
+    /// `job`, a person's try at the changes `ids`, on `account`'s gate, behind what they wait for where they were
+    /// answered already. None where the gate stayed held: the changes are back in the queue, for the worker.
+    pub(super) fn for_a_person<T>(
+        &self,
+        account: &str,
+        ids: &[i64],
+        told: Told,
+        first: Duration,
+        job: impl FnOnce() -> Result<T, Fault>,
+    ) -> Result<Option<T>, Fault> {
         let priority = match told {
             Told::Now => Priority::Interactive,
             Told::Later => Priority::AfterUser,
         };
-        let wait = Wait::For(Self::FILE_WAIT);
-        let ran = on_gate_yielding(&*self.gates, &row.account, priority, wait, first, || {
-            self.conclude(row, told, self.try_now(row.id, Some(Self::TRY_TIMEOUT)))
-        });
-        match ran {
-            Ok(came_to) => came_to,
+        match on_gate_yielding(&*self.gates, account, priority, Wait::For(Self::FILE_WAIT), first, job) {
+            Ok(came_to) => came_to.map(Some),
             Err(refused) => {
-                command_ports::write(&*self.store, |tx| tx.put_back(row.id, 0))?;
+                self.put_back(ids, 0)?;
                 match refused {
-                    Refused::Busy => Ok(Outcome::Queued),
+                    Refused::Busy => Ok(None),
                     Refused::Nested => Err(Fault::new("NestedGate")),
                 }
             }
         }
     }
 
+    /// The changes `ids`, claimed for a try, back in the queue, due at `due`, for the worker.
+    fn put_back(&self, ids: &[i64], due: i64) -> Result<(), Fault> {
+        command_ports::write(&*self.store, |tx| ids.iter().try_for_each(|id| tx.put_back(*id, due)))
+    }
+
+    /// The changes `ids`, whose try came to nothing, back in the queue: they reach their server another time, or the
+    /// fault it met, with no answer to give. One settled before it panicked is no longer running, and stays as it is.
+    pub(super) fn back_in_the_queue(&self, ids: &[i64], failed: TryFailed) -> Result<(), Fault> {
+        self.put_back(ids, if failed.is_silence() { self.now() + Self::AFTER_SILENCE } else { 0 })?;
+        match failed {
+            TryFailed::Server(ServerError::Unreachable(_)) => Ok(()),
+            // A hidden message mustn't wait for a restart.
+            _ => Err(Fault::new(failed.class())),
+        }
+    }
+
     /// What a person's try at `row` came to, written on the gate: a change that didn't reach its server goes back to
     /// the queue, for the worker, and one that won't happen is given back.
     fn conclude(&self, row: &Command, told: Told, tried: Result<Outcome, TryFailed>) -> Result<Outcome, Fault> {
-        let left_to_the_worker = |due: i64| command_ports::write(&*self.store, |tx| tx.put_back(row.id, due));
         match tried {
             Ok(outcome) if outcome.wont_happen() => {
                 match told {
@@ -76,17 +104,9 @@ impl MailCommands {
                 }
                 Ok(outcome)
             }
-            Ok(Outcome::Queued) => left_to_the_worker(0).map(|()| Outcome::Queued),
+            Ok(Outcome::Queued) => self.put_back(&[row.id], 0).map(|()| Outcome::Queued),
             Ok(outcome) => Ok(outcome),
-            // A try that had settled its change before it panicked is no longer running, and stays as it is.
-            Err(failed) => {
-                left_to_the_worker(if failed.is_silence() { self.now() + Self::AFTER_SILENCE } else { 0 })?;
-                match failed {
-                    TryFailed::Server(ServerError::Unreachable(_)) => Ok(Outcome::Queued),
-                    // No answer to give, and a hidden message mustn't wait for a restart.
-                    _ => Err(Fault::new(failed.class())),
-                }
-            }
+            Err(failed) => self.back_in_the_queue(&[row.id], failed).map(|()| Outcome::Queued),
         }
     }
 
@@ -106,8 +126,9 @@ impl MailCommands {
             }
             let Some(account) = self.accounts.move_account(&row.account)? else { return Ok(Outcome::Removed) };
             let note = |name, landing| self.note(&row, name, landing);
-            let said = self.server.apply(&account, timeout, &|| self.begin(id), &note);
-            let answer = self.unless_silent(&row, said)?;
+            let begin = || Ok(self.begin(&[id])?.pop());
+            let said = self.server.apply(&account, timeout, &begin, &note);
+            let answer = self.unless_silent(slice::from_ref(&row), said)?;
             match answer.wont {
                 Some(wont) => Ok(wont),
                 None => Ok(self.settle(&row, &answer)?),
@@ -123,7 +144,7 @@ impl MailCommands {
             return Ok(false);
         }
         let open = tx.open_changes_of(&row.account, &row.message_id)?;
-        let going = |other: &Command| !other.is_mark() && other.begun && other.state != "error";
+        let going = |other: &Command| !other.is_mark() && other.may_be_held();
         Ok(open.iter().any(|other| going(other) && other.at().may_be(row.at())))
     }
 
@@ -134,44 +155,58 @@ impl MailCommands {
         (1..=Self::AFTER_SILENCE).contains(&(row.silent_until - self.now()))
     }
 
-    /// What a server said to what it was asked for `row`. Where it said nothing, that is written down, and it is left
-    /// alone until it can't be at it any more: with the mark that took `row`'s place meanwhile, which would else be
-    /// done, and then undone by what the server is at.
-    pub(super) fn unless_silent<T>(&self, row: &Command, said: Result<T, ServerError>) -> Result<T, TryFailed> {
+    /// What a server said to what it was asked for `rows`. Where it said nothing, that is written down, and each is
+    /// left alone until it can't be at it any more: with the mark that took a mark's place meanwhile, which would else
+    /// be done, and then undone by what the server is at.
+    pub(super) fn unless_silent<T>(&self, rows: &[Command], said: Result<T, ServerError>) -> Result<T, TryFailed> {
         if said.as_ref().is_err_and(|error| *error == ServerError::SILENCE) {
             let until = self.now() + Self::AFTER_SILENCE;
             command_ports::write(&*self.store, |tx| {
-                tx.set_silent(row.id, until)?;
-                let since = if row.is_mark() { tx.open_changes_of(&row.account, &row.message_id)? } else { Vec::new() };
-                let newer = since.iter().filter(|mark| mark.is_mark() && mark.at().may_be(row.at()));
-                newer.into_iter().try_for_each(|mark| tx.set_silent(mark.id, until))
+                rows.iter().try_for_each(|row| tx.set_silent(row.id, until))?;
+                for row in rows.iter().filter(|row| row.is_mark()) {
+                    let since = tx.open_changes_of(&row.account, &row.message_id)?;
+                    let newer = since.iter().filter(|mark| mark.is_mark() && mark.at().may_be(row.at()));
+                    newer.into_iter().try_for_each(|mark| tx.set_silent(mark.id, until))?;
+                }
+                Ok(())
             })?;
         }
         Ok(said?)
     }
 
-    /// The change `id` as a try of it begins, its session open: from now on its server may hold some of it (`begun`),
-    /// so a newer mark that takes its place knows. One that took it as the session opened leaves nothing to ask.
-    fn begin(&self, id: i64) -> Result<Option<Command>, ServerError> {
+    /// The changes `ids` as a try of them begins, its session open: from now on their server may hold some of each
+    /// (`begun`), so a newer mark that takes the place of one knows. One whose place was taken as the session opened,
+    /// or that was dropped, leaves nothing to ask, and isn't among them.
+    pub(super) fn begin(&self, ids: &[i64]) -> Result<Vec<Command>, ServerError> {
         let begun = command_ports::write(&*self.store, |tx| {
-            let row = tx.command(id)?;
-            if row.as_ref().is_some_and(|row| !row.begun) {
-                tx.set_begun(id)?;
-            }
-            Ok(row)
+            let rows = ids.iter().filter_map(|id| tx.command(*id).transpose()).collect::<Result<Vec<_>, _>>()?;
+            rows.iter().filter(|row| !row.begun).try_for_each(|row| tx.set_begun(row.id))?;
+            Ok(rows)
         });
         begun.map_err(ServerError::Failed)
     }
 
-    /// Where a copy a try at `row` is about to ask for is going to land, written down under `name` (`Notes`). Two
-    /// copies of one message on their way at once can't be told apart by that, so the last to be noted is the one that
-    /// counts.
+    /// Where a copy a try at `row` is about to ask for is going to land, written down under `name` (`Notes`).
     pub(super) fn note(&self, row: &Command, name: &str, landing: Landing) -> Result<(), ServerError> {
+        self.note_each([row], name, landing)
+    }
+
+    /// The same of each of `rows`, which land in one folder. Two copies of one message on their way at once can't be
+    /// told apart by that, so the last to be noted is the one that counts.
+    pub(super) fn note_each<'a>(
+        &self,
+        rows: impl IntoIterator<Item = &'a Command>,
+        name: &str,
+        landing: Landing,
+    ) -> Result<(), ServerError> {
         let written = command_ports::write(&*self.store, |tx| {
-            tx.forget_landings(&row.account, &row.message_id, row.id)?;
-            let mut params = row.params.clone();
-            params[name] = landing.stored();
-            tx.set_params(row.id, &params)
+            for row in rows {
+                tx.forget_landings(&row.account, &row.message_id, row.id)?;
+                let mut params = row.params.clone();
+                params[name] = landing.stored();
+                tx.set_params(row.id, &params)?;
+            }
+            Ok(())
         });
         written.map_err(ServerError::Failed)
     }
@@ -180,39 +215,48 @@ impl MailCommands {
     /// gate still keeps out a cancel.
     pub(super) fn settle(&self, row: &Command, answer: &ServerAnswer) -> Result<Outcome, Fault> {
         let at = self.now_iso();
-        let settled = command_ports::write(&*self.store, |tx| {
-            // A newer change may have taken this one's place while it was at the server, or some of a mark's flags. A
-            // move goes on from where this one left the message.
-            let Some(row) = tx.command(row.id)? else {
-                if !row.is_mark() {
-                    self.move_rows(tx, row, answer)?;
-                }
-                return Ok(false);
-            };
-            tx.mark_applied(row.id)?;
-            let mut left = json!({});
-            for (name, done) in [("unseen", answer.unseen), ("unlabelled", answer.unlabelled)] {
-                if done {
-                    left[name] = json!(true);
-                }
-            }
-            if let Some(copy) = &answer.copy {
-                left["copy"] = copy.stored();
-            }
-            tx.record(row.id, answer.dest.as_deref(), &left)?;
-            if row.is_mark() {
-                Self::show(tx, &row, &row.flags())?;
-            } else {
-                self.move_rows(tx, &row, answer)?;
-            }
-            tx.finish(row.id, &at)?;
-            Ok(true)
-        })?;
+        let settled = command_ports::write(&*self.store, |tx| self.settle_within(tx, row, answer, &at))?;
         // What was asked of its message since a try of it began waits no more.
-        if settled && !row.is_mark() && row.begun {
+        if settled == Outcome::Applied && !row.is_mark() && row.begun {
             self.kick();
         }
-        Ok(if settled { Outcome::Applied } else { Outcome::Cancelled })
+        Ok(settled)
+    }
+
+    /// The same in the caller's block, as of `at`.
+    pub(super) fn settle_within(
+        &self,
+        tx: &dyn Tx,
+        row: &Command,
+        answer: &ServerAnswer,
+        at: &str,
+    ) -> Result<Outcome, Fault> {
+        // A newer change may have taken this one's place while it was at the server, or some of a mark's flags. A
+        // move goes on from where this one left the message.
+        let Some(row) = tx.command(row.id)? else {
+            if !row.is_mark() {
+                self.move_rows(tx, row, answer)?;
+            }
+            return Ok(Outcome::Cancelled);
+        };
+        tx.mark_applied(row.id)?;
+        let mut left = json!({});
+        for (name, done) in [("unseen", answer.unseen), ("unlabelled", answer.unlabelled)] {
+            if done {
+                left[name] = json!(true);
+            }
+        }
+        if let Some(copy) = &answer.copy {
+            left["copy"] = copy.stored();
+        }
+        tx.record(row.id, answer.dest.as_deref(), &left)?;
+        if row.is_mark() {
+            Self::show(tx, &row, &row.flags())?;
+        } else {
+            self.move_rows(tx, &row, answer)?;
+        }
+        tx.finish(row.id, at)?;
+        Ok(Outcome::Applied)
     }
 
     /// The local rows of the move `row`, as its server has the message now: the rows it hid, or where there are none in
@@ -307,11 +351,19 @@ impl MailCommands {
         Ok(())
     }
 
-    /// A move another of the same verb on its account found had nowhere to go (`Outcome::NoFolder`), and said so:
-    /// forgotten as that one was, with no server asked and nothing more said of it.
-    pub fn forgo(&self, accepted: &Accepted) -> Result<(), Fault> {
-        let Some(row) = &accepted.claimed else { return Ok(()) };
-        let undo_gone = command_ports::write(&*self.store, |tx| Self::forget(tx, row.id))?;
+    /// The moves `ids`, which another of the same verb on their account found had nowhere to go (`Outcome::NoFolder`),
+    /// and said so: forgotten as that one was, with no server asked and nothing more said of them.
+    pub fn forgo(&self, ids: &[i64]) -> Result<(), Fault> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let undo_gone = command_ports::write(&*self.store, |tx| {
+            for id in ids {
+                tx.restore_pending(*id)?;
+                tx.cancel_unapplied(*id)?;
+            }
+            undo::forget_each(tx, ids)
+        })?;
         undo::tell_gone(&*self.events, undo_gone);
         Ok(())
     }

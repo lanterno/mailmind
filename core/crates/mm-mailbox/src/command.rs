@@ -86,6 +86,24 @@ impl Command {
         self.kind == "flag"
     }
 
+    /// Whether its server may hold some of it: a try at it had a session. One given up on gave its message back as the
+    /// server had it then, so what the server holds now is nothing of its.
+    pub fn may_be_held(&self) -> bool {
+        self.begun && self.state != "error"
+    }
+
+    /// What moves that go together (`runs`) have in common, one MOVE on one session carrying them all. None for what
+    /// goes alone: a mark, and a move whose try has begun, which first asks what became of that.
+    fn alike(&self) -> Option<Alike<'_>> {
+        let goes = !self.is_mark() && !self.begun;
+        goes.then(|| Alike {
+            account: &self.account,
+            kind: &self.kind,
+            from: &self.src_folder,
+            to: self.dest.as_deref(),
+        })
+    }
+
     /// Whether nobody asked for it, and so nobody is told where it won't happen: a mark MailMind set by itself.
     pub fn is_by_itself(&self) -> bool {
         self.param(BY_ITSELF).is_some_and(truthy)
@@ -120,6 +138,41 @@ impl Command {
     pub fn landing(&self, name: &str) -> Option<Landing> {
         Landing::read(self.param(name)?)
     }
+}
+
+/// Of which account's and which verb a move is, out of which folder, and into which where that is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Alike<'a> {
+    account: &'a str,
+    kind: &'a str,
+    from: &'a str,
+    to: Option<&'a str>,
+}
+
+/// The most moves that go together: a list of their UIDs a server reads as one command, and no longer a turn at the
+/// account's gate than whoever waits for that can.
+pub const TOGETHER: usize = 200;
+
+/// `changes`, in the order they were asked, as they are tried: each alone, or with the moves alike among those before
+/// the next mark, as a mark waits for no move asked after it.
+pub fn runs<'a>(changes: impl IntoIterator<Item = &'a Command>) -> Vec<Vec<i64>> {
+    let mut runs: Vec<Vec<i64>> = Vec::new();
+    // The run that the next move alike joins, while there is room in it.
+    let mut open: BTreeMap<Alike<'_>, usize> = BTreeMap::new();
+    for change in changes {
+        if change.is_mark() {
+            open.clear();
+        }
+        let alike = change.alike();
+        match alike.and_then(|alike| open.get(&alike)).filter(|at| runs[**at].len() < TOGETHER) {
+            Some(at) => runs[*at].push(change.id),
+            None => {
+                open.extend(alike.map(|alike| (alike, runs.len())));
+                runs.push(vec![change.id]);
+            }
+        }
+    }
+    runs
 }
 
 /// Which copy of a message is meant, by where it is or was: its folder, and as far as they are known its UID there and

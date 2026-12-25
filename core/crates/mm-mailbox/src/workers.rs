@@ -6,7 +6,7 @@
 //! none and run each pass themselves (`work`). Waiting is all a worker does with time here: when a row comes due is the
 //! clock's to say.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -63,14 +63,17 @@ impl Stop {
     }
 }
 
-/// What is due, by the lane it goes in, an account's: each lane's oldest first.
-pub type Lanes = BTreeMap<String, Vec<i64>>;
+/// Rows of a lane tried as one: a row alone, or several that go together.
+pub type Run = Vec<i64>;
 
-/// Rows due, oldest first, each named with its lane.
+/// What is due, by the lane it goes in, an account's: each lane's oldest first.
+pub type Lanes = BTreeMap<String, Vec<Run>>;
+
+/// Rows due, oldest first, each named with its lane and tried alone.
 pub fn lanes(due: Vec<(i64, String)>) -> Lanes {
     let mut lanes = Lanes::new();
     for (id, lane) in due {
-        lanes.entry(lane).or_default().push(id);
+        lanes.entry(lane).or_default().push(vec![id]);
     }
     lanes
 }
@@ -90,18 +93,24 @@ pub trait Queue: Send + Sync {
     fn until_due(&self, looked: i64) -> i64;
     /// What is due now. A lane's rows go in turn, one lane beside another.
     fn due(&self) -> Result<Lanes, Fault>;
-    /// A try at one of them, after which it isn't due any more.
-    fn take(&self, id: i64) -> Result<(), Fault>;
+    /// A try at one of those runs, after which none of it is due any more but the rows it answers: those can't go
+    /// together, and are to be tried next, each alone.
+    fn take(&self, run: &[i64]) -> Result<Run, Fault>;
 }
 
-/// A lane's rows, in turn, until `stop`. One that fails, or panics, is logged, and the rest still go.
-fn run_lane(queue: &dyn Queue, ids: Vec<i64>, stop: &Stop) {
-    for id in ids {
+/// A lane's runs, in turn, until `stop`. One that fails, or panics, is logged, and the rest still go.
+fn run_lane(queue: &dyn Queue, runs: Vec<Run>, stop: &Stop) {
+    let mut runs = VecDeque::from(runs);
+    while let Some(run) = runs.pop_front() {
         if stop.is_set() {
             return;
         }
-        if let Err(fault) = caught(|| queue.take(id)).and_then(|taken| taken) {
-            log::error(queue.tag(), "#%(id)s errored", &[(Field::Id, &id.to_string())], Some(fault.class));
+        match caught(|| queue.take(&run)).and_then(|taken| taken) {
+            Ok(alone) => alone.into_iter().rev().for_each(|id| runs.push_front(vec![id])),
+            Err(fault) => {
+                let first = run.first().copied().unwrap_or_default().to_string();
+                log::error(queue.tag(), "#%(id)s errored", &[(Field::Id, &first)], Some(fault.class));
+            }
         }
     }
 }
@@ -110,8 +119,8 @@ fn run_lane(queue: &dyn Queue, ids: Vec<i64>, stop: &Stop) {
 pub fn drain(queue: &dyn Queue) -> Result<(), Fault> {
     let (due, stop) = (queue.due()?, Stop::default());
     std::thread::scope(|scope| {
-        for ids in due.into_values() {
-            scope.spawn(|| run_lane(queue, ids, &stop));
+        for runs in due.into_values() {
+            scope.spawn(|| run_lane(queue, runs, &stop));
         }
     });
     Ok(())
@@ -137,7 +146,7 @@ pub fn run_forever(queue: &dyn Queue, stop: &Stop) {
                 log::error(queue.tag(), "what is due wasn't read", &[], Some(fault.class));
                 Lanes::default()
             });
-            for (lane, ids) in due {
+            for (lane, runs) in due {
                 if let Some(more) = held(&running).get_mut(&lane) {
                     *more = true;
                     continue;
@@ -145,7 +154,7 @@ pub fn run_forever(queue: &dyn Queue, stop: &Stop) {
                 held(&running).insert(lane.clone(), false);
                 let (running, kicked) = (&running, &kicked);
                 scope.spawn(move || {
-                    run_lane(queue, ids, stop);
+                    run_lane(queue, runs, stop);
                     if held(running).remove(&lane) == Some(true) {
                         kicked.kick();
                     }
