@@ -349,6 +349,30 @@ final class MeadowDialogPictures: XCTestCase {
         }
     }
 
+    /// An Outlook address where MailMind signs in with Microsoft: the button for it, its page open in the browser, and
+    /// a sign-in that failed.
+    func testAFormThatSignsInWithMicrosoft() throws {
+        let help = API.Link(url: "https://support.microsoft.com/office/d088b986-291d-42b8-9564-9c414e2aa040",
+                            words: "How to turn on IMAP at Outlook.com")
+        var outlook = AccountDraft()
+        outlook.email = "ada@outlook.com"
+        outlook.take(API.PresetFound(
+            domain: "outlook.com", link: help, name: "Microsoft",
+            note: "You sign in to Microsoft in your browser, and MailMind never sees your password. Outlook.com keeps IMAP off until you turn it on, under Settings, Mail, Forwarding and IMAP.", ok: true,
+            preset: .microsoft, settings: API.PresetSettings(host: "outlook.office365.com", type: "imap"),
+            signIn: .microsoft, supported: true, sure: true))
+        let stands: [(String, AccountSignIn.Stands)] = [
+            ("", .idle), ("-waiting", .waiting(page: URL(string: "https://login.example.test/authorize")!)),
+            ("-failed", .failed("Microsoft didn't let MailMind in to this mailbox. Sign in again, with this address.",
+                                link: help)),
+        ]
+        for (name, stands) in stands {
+            try draw("settings-account-form-signs-in\(name)", CGSize(width: 640, height: 600)) { _ in
+                AccountForm(status: status(), draft: outlook, signIn: AccountSignIn(stands: stands), done: { _ in })
+            }
+        }
+    }
+
     /// A new Proton account, whose Test waits until it is added: the Bridge's password is tested only for a saved one.
     func testANewProtonAccountsFormSaysItIsTestedOnceAdded() throws {
         var proton = AccountDraft()

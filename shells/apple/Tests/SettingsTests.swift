@@ -1339,6 +1339,32 @@ final class AccountFixTests: XCTestCase {
                                        .say("Updated ada"), .retry(email)])
     }
 
+    /// A sign-in saves the account itself: what is left is the name typed, and a sync that clears the trouble it had.
+    @MainActor
+    func testAnAccountSignedInToKeepsItsNameAndOneSignedInToAgainSyncs() async {
+        let email = "dee@outlook.com"
+        var new = AccountDraft()
+        new.email = email
+        let plain = SaveRoutes(tests: [])
+        await AccountSave(routes: plain.routes).signedIn(new)
+        XCTAssertEqual(plain.calls, [.say("Added dee"), .kept(email)])
+
+        new.alias = "Dee"
+        let named = API.AccountBody(alias: "Dee", email: email, signature: "")
+        let refused = SaveRoutes(tests: [])
+        refused.refusal = URLError(.unknown)
+        await AccountSave(routes: refused.routes).signedIn(new)
+        XCTAssertEqual(refused.calls, [
+            .keep(named, adding: false),
+            .say("dee is signed in, but its alias and signature weren’t kept. Edit it to try again."), .kept(email),
+        ], "the account is there all the same")
+
+        let saved = StatusFixtures.account(email, alias: "Dee", style: "signed_in", with: "microsoft")
+        let again = SaveRoutes(tests: [])
+        await AccountSave(routes: again.routes).signedIn(AccountDraft(editing: saved, fixing: .signIn(.microsoft)))
+        XCTAssertEqual(again.calls, [.keep(named, adding: false), .say("Signed in to dee"), .kept(email), .retry(email)])
+    }
+
     @MainActor
     func testAPlainEditTheFirstRunAndARefusalSaveAsTheyDid() async throws {
         let ada = StatusFixtures.account("ada@example.test")
@@ -1613,6 +1639,22 @@ final class AccountCardTests: XCTestCase {
         defer { elsewhere.close() }
         XCTAssertEqual(elsewhere.count("Password…"), 0, "1Password's item is changed in 1Password: \(elsewhere.words)")
         XCTAssertTrue(elsewhere.words.contains("where MailMind reads this account’s password"), elsewhere.words)
+    }
+
+    func testASignInThatEndedOffersToSignInAgainAndNoPassword() throws {
+        let dee = StatusFixtures.account("dee@outlook.com", style: "signed_in", with: "microsoft")
+        var asked: [AccountFix] = []
+        let shown = Shown(HealthRow(status: status(dee, error: "SignInNeeded", kind: "AUTH"),
+                                    email: "dee@outlook.com", fix: { asked.append($0) }))
+        defer { shown.close() }
+        XCTAssertTrue(shown.words.contains("Microsoft wants you to sign in again."), shown.words)
+        XCTAssertFalse(shown.words.contains("assword"), shown.words)
+        XCTAssertTrue(shown.press("Sign In Again…"))
+        XCTAssertEqual(asked, [.signIn(.microsoft)])
+
+        let kept = Shown(CredentialWords(credential: dee.credential))
+        defer { kept.close() }
+        XCTAssertEqual(kept.words.trimmingCharacters(in: .whitespaces), "Signed in with Microsoft")
     }
 
     func testATestThatFailedTheSameWaySaysOnlyThat() {

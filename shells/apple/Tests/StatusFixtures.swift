@@ -49,14 +49,16 @@ enum StatusFixtures {
 
     static func account(_ email: String, alias: String? = nil, type: String = "imap", style: String = "keychain",
                         set: Bool = true, signature: String = "", ref: String? = nil, variable: String? = nil,
-                        host: String = "imap.example.test", smtpHost: String = "smtp.example.test")
-        -> API.AccountRow
+                        with provider: String? = nil, host: String = "imap.example.test",
+                        smtpHost: String = "smtp.example.test") -> API.AccountRow
     {
         let aliasJSON = alias.map { "\"\($0)\"" } ?? "null"
         let refJSON = ref.map { "\"\($0)\"" } ?? "null"
         let varJSON = variable.map { "\"\($0)\"" } ?? "null"
+        let withJSON = provider.map { "\"\($0)\"" } ?? "null"
         return decode(API.AccountRow.self, """
-            {"alias": \(aliasJSON), "credential": {"set": \(set), "style": "\(style)", "ref": \(refJSON), "var": \(varJSON)},
+            {"alias": \(aliasJSON), "credential": {"set": \(set), "style": "\(style)", "ref": \(refJSON), "var": \(varJSON),
+                                                   "with": \(withJSON)},
              "defaults_applied": {"host": false, "port": false, "smtp_host": false, "smtp_port": false,
                                   "smtp_starttls": false, "starttls": false, "trash": false},
              "disabled": false, "email": "\(email)", "host": "\(host)", "port": 993,
