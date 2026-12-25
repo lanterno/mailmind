@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, Method, Response, Uri};
 use axum::routing::{get, post};
 use mm_accounts::connections::Trusted;
 use mm_accounts::credential;
+use mm_accounts::sign_in::SignInWith;
 use mm_kernel::errors::Problem;
 use mm_kernel::events::{Events as _, Topic};
 use serde_json::{Map, Value, json};
@@ -30,6 +31,8 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/api/accounts/add", post(add))
         .route("/api/accounts/edit", post(edit))
         .route("/api/accounts/delete", post(delete))
+        .route("/api/accounts/sign-in", get(sign_in_stands).post(sign_in))
+        .route("/api/accounts/sign-in/end", post(sign_in_end))
 }
 
 /// Every account as the API may show it, the default signature, and when this was said.
@@ -132,6 +135,57 @@ async fn delete(
         Ok(removed)
     })
     .await
+}
+
+/// Begin signing in to an account with its provider (`SignInBody`): the page to send the browser to.
+async fn sign_in(
+    State(app): State<Arc<App>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Response<Body> {
+    let asked = match crate::body::object(uri.path(), &headers, body).await {
+        Ok(body) => sign_in_body(&body),
+        Err(refused) => return *refused,
+    };
+    super::run(&app, &method, &uri, move |app| {
+        let (with, email) = asked?;
+        app.sign_ins.begin(with, &email)
+    })
+    .await
+}
+
+/// How a sign-in stands.
+async fn sign_in_stands(State(app): State<Arc<App>>, method: Method, uri: Uri) -> Response<Body> {
+    let id = super::reading::query(&uri).text("id").map(str::to_owned);
+    super::run(&app, &method, &uri, move |app| app.sign_ins.stands(&id.ok_or_else(Problem::bad_request)?)).await
+}
+
+/// Give a sign-in up (`SignInNamed`). One that is over already is as asked.
+async fn sign_in_end(
+    State(app): State<Arc<App>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Response<Body> {
+    let asked = match crate::body::object(uri.path(), &headers, body).await {
+        Ok(body) => body.required("id", kind::text),
+        Err(refused) => return *refused,
+    };
+    super::run(&app, &method, &uri, move |app| {
+        app.sign_ins.end(asked?.as_str().unwrap_or_default());
+        Ok(json!({"ok": true}))
+    })
+    .await
+}
+
+/// `SignInBody`: the provider, and the address to sign in to.
+fn sign_in_body(body: &Fields) -> Result<(SignInWith, String), Problem> {
+    let with = body.required("with", kind::text)?.as_str().and_then(SignInWith::from_id);
+    let email = body.required("email", kind::text)?.as_str().map(str::to_owned);
+    with.zip(email).ok_or_else(Problem::bad_request)
 }
 
 /// `NamesAnAccount`: an address, or null.

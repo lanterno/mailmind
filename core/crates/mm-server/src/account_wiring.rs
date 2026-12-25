@@ -9,6 +9,7 @@ use mm_accounts::account;
 use mm_accounts::directory::{LoginSecret, Pin};
 use mm_accounts::draft::Draft;
 use mm_accounts::ports::{AccountMail, ConfigFile, LoginProbe, LoginTrouble};
+use mm_accounts::presets::{Server, Settings};
 use mm_accounts::{Account, tls_pin};
 use mm_kernel::errors::Fault;
 use mm_kernel::log;
@@ -103,12 +104,9 @@ impl ServerProbe {
         secret: impl Fn() -> Result<LoginSecret, LoginTrouble>,
         timeout: Duration,
     ) -> Result<(), LoginTrouble> {
-        let tokens = self.login.tokens.as_ref();
         match self.smtp_attempt(email, endpoint, &secret, timeout) {
             Err(Refused::Token) => {
-                if let Some(tokens) = tokens {
-                    tokens.refused(email);
-                }
+                self.login.tokens.refused(email);
                 self.smtp_attempt(email, endpoint, &secret, timeout).map_err(Refused::trouble)
             }
             done => done.map_err(Refused::trouble),
@@ -142,6 +140,10 @@ impl ServerProbe {
         session.quit();
         Ok(())
     }
+}
+
+fn bearer(access: &Secret) -> LoginSecret {
+    LoginSecret::Bearer(Secret::new(access.expose().to_owned()))
 }
 
 /// How an SMTP test login went wrong: its token refused, which a fresh one may cure, or any other trouble.
@@ -215,6 +217,35 @@ impl LoginProbe for ServerProbe {
         let starttls = truthy(&endpoint.starttls);
         let secret = || self.login.directory.login_secret(account).map_err(|fault| LoginTrouble(fault.class));
         self.smtp_login(&account.email, (&host, port, starttls), secret, timeout)
+    }
+
+    /// No hold is asked or told, and a token refused is refused: it is the one its provider just gave.
+    fn signed_in(
+        &self,
+        email: &str,
+        settings: &Settings,
+        access: &Secret,
+        timeout: Duration,
+    ) -> Result<(), LoginTrouble> {
+        let Server { host, port, starttls } = settings.imap.ok_or(LoginTrouble("NoImapServer"))?;
+        let mut session = self.login.attempt(email, (host, port, starttls), &|| Ok(bearer(access)), timeout)?;
+        session.logout();
+        Ok(())
+    }
+
+    fn signed_in_outgoing(
+        &self,
+        email: &str,
+        settings: &Settings,
+        access: &Secret,
+        timeout: Duration,
+    ) -> Result<(), LoginTrouble> {
+        if self.read_only {
+            return Ok(());
+        }
+        let Server { host, port, starttls } = settings.smtp.ok_or(LoginTrouble("NoSmtpServer"))?;
+        let tried = self.smtp_attempt(email, (host, port, starttls), &|| Ok(bearer(access)), timeout);
+        tried.map_err(Refused::trouble)
     }
 
     fn draft_outgoing(&self, draft: &Draft, timeout: Duration) -> Result<(), LoginTrouble> {

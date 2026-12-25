@@ -119,12 +119,13 @@ struct Held {
 /// The coarse, scrubbed kind of a sync's failure, from its class alone. MailMind having no password for the account
 /// (`NoCredential`: none in the Keychain, or wherever the account says it is; or `PlaintextSecret`: the only one is
 /// written in the config file, which is never used) is a kind of its own, `NO_PASSWORD`: nothing was sent, and only a
-/// password typed again helps.
+/// password typed again helps. A sign-in that ended (`SignInNeeded`) is a login refused, though no server was asked.
 pub fn error_kind(error: SyncError) -> &'static str {
     match error.class() {
         "NoCredential" | "PlaintextSecret" => "NO_PASSWORD",
         "TLSPinMismatch" => "TLS_PIN",
         "Timeout" => "TIMEOUT",
+        "SignInNeeded" => "AUTH",
         class if class.contains("Login") => "AUTH",
         // A certificate no trusted root vouches for isn't one of these, which may pass (`sync_health`): the next sync
         // can only meet it again.

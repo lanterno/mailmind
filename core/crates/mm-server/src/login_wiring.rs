@@ -5,7 +5,8 @@
 //! connection that couldn't be made is told to the sync (`Syncing::unreached`), which says so at once when the trouble
 //! may pass and its own sync isn't the one asking.
 //!
-//! A webmail person's mailbox logs in with their access token (`LoginSecret::Bearer`), not a password. A token the
+//! A webmail person's mailbox, and an account signed in to with its provider, log in with an access token
+//! (`LoginSecret::Bearer`), not a password. A token the
 //! server refuses (`LoginTokenRefused`) is told to their tokens, and the login tried once more with a fresh one. A
 //! fresh one refused too is the login's refusal: it is held back as a password refused is, and no token is refreshed
 //! for it until the hold ends.
@@ -13,6 +14,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use mm_accounts::credential::CredentialRef;
 use mm_accounts::directory::{LoginSecret, Pin};
 use mm_accounts::login_hold;
 use mm_accounts::logins::Logins;
@@ -85,9 +87,8 @@ pub(crate) struct ImapLogin {
     pub(crate) unreached: Option<Arc<crate::wiring::LiveSync>>,
     /// Its connections, which a stop may end (`Workers::stop`).
     pub(crate) lines: Arc<Lines>,
-    /// A webmail person's tokens, told of a token the server refused; None on the desktop, which logs in with
-    /// passwords alone.
-    pub(crate) tokens: Option<Arc<dyn AccessTokens>>,
+    /// What the token logins go by, told of a token the server refused.
+    pub(crate) tokens: Arc<dyn AccessTokens>,
 }
 
 impl ImapLogin {
@@ -95,8 +96,9 @@ impl ImapLogin {
     /// is told to the sync.
     pub(crate) fn open(&self, account: &Account, timeout: Duration) -> Result<mm_imap::Session, Trouble> {
         if self.logins.held(account) {
-            // A webmail person's login was a token refused: held, it still says that signing in again is what helps.
-            let class = if self.tokens.is_some() { TOKEN_REFUSED } else { login_hold::REFUSED };
+            // One by a token was that refused: held, it still says that signing in again is what helps.
+            let by_token = CredentialRef::parse(Some(&account.credential)).takes_a_token();
+            let class = if by_token { TOKEN_REFUSED } else { login_hold::REFUSED };
             return Err(Trouble::Imap(mm_imap::Error::Unreachable(class)));
         }
         let opened = self.try_login(account, timeout);
@@ -139,17 +141,16 @@ impl ImapLogin {
         timeout: Duration,
     ) -> Result<mm_imap::Session, Trouble> {
         match self.attempt(email, endpoint, &secret, timeout) {
-            Err(Trouble::Imap(mm_imap::Error::Unreachable(TOKEN_REFUSED))) if self.tokens.is_some() => {
-                if let Some(tokens) = &self.tokens {
-                    tokens.refused(email);
-                }
+            Err(Trouble::Imap(mm_imap::Error::Unreachable(TOKEN_REFUSED))) => {
+                self.tokens.refused(email);
                 self.attempt(email, endpoint, &secret, timeout)
             }
             done => done,
         }
     }
 
-    fn attempt(
+    /// `session_for`, a token refused tried no more.
+    pub(crate) fn attempt(
         &self,
         email: &str,
         (host, port, starttls): (&str, u16, bool),

@@ -18,6 +18,8 @@ use crate::keychain_reads::KeychainReads;
 use crate::one_password::OpReads;
 use crate::ports::{AccessTokens, AccountChange, AccountEvents, ConfigFile, Variables};
 use crate::preferences;
+use crate::presets::{Server, Settings};
+use crate::sign_in::SignInWith;
 
 const MALFORMED: Fault = Fault::new("MalformedConfig");
 const TAG: &str = "accounts";
@@ -149,7 +151,7 @@ pub struct Directory {
     /// The Proton Bridge's password, once found, and what the environment says of it: nothing until `reading_bridge`
     /// gives it, when only the Keychain's item is read.
     bridge: Bridge,
-    /// The signed-in person's tokens, for a session credential: none until `reading_tokens` gives them.
+    /// The tokens of a session credential, or of an account's own sign-in: none until `reading_tokens` gives them.
     tokens: Option<Arc<dyn AccessTokens>>,
     /// A webmail person's Directory holds their provisioned mailbox alone: no account is added by hand.
     provisioned_only: bool,
@@ -174,7 +176,7 @@ impl Directory {
         }
     }
 
-    /// The Directory, logging a session credential in with the signed-in person's access token from `tokens`.
+    /// The Directory, logging a session credential or a signed-in one in with an access token from `tokens`.
     pub fn reading_tokens(self, tokens: Arc<dyn AccessTokens>) -> Directory {
         Directory { tokens: Some(tokens), ..self }
     }
@@ -283,6 +285,12 @@ impl Directory {
         Ok(self.accounts()?.into_iter().find(|a| a.email == email))
     }
 
+    /// The address the account of `email` is saved under, matched as an edit's is (`account::position`), or None.
+    pub fn saved_as(&self, email: &str) -> Result<Option<String>, Fault> {
+        let mut raw = self.file.read()?;
+        account::find(&mut raw, email).map(|entry| email_of(entry)).transpose()
+    }
+
     /// `GET /api/accounts`: every entry as the API may show it, the default signature, and when this was said.
     pub fn listed(&self) -> Result<Value, Failure> {
         let raw = self.file.read()?;
@@ -355,22 +363,21 @@ impl Directory {
             },
             Some(Style::ProtonBridge) => self.bridge.password(&*self.keychain, self.op.as_deref()),
             // A sign-in has no password: its login is a token (`login_secret`).
-            Some(Style::Session) => Err(NOT_READ_HERE),
+            Some(Style::Session | Style::SignedIn) => Err(NOT_READ_HERE),
             _ if account.password_in_file => Err(PLAINTEXT),
             _ => Err(NO_CREDENTIAL),
         }
     }
 
-    /// What an account logs in with: the signed-in person's access token for a session credential, read from
+    /// What an account logs in with: an access token for a session credential or a signed-in one, from
     /// `reading_tokens`' tokens (`NOT_READ_HERE` where none were given), and its password (`password`) for any other.
     pub fn login_secret(&self, account: &Account) -> Result<LoginSecret, Fault> {
-        match CredentialRef::parse(Some(&account.credential)).style {
-            Some(Style::Session) => match &self.tokens {
-                Some(tokens) => tokens.access_token(&account.email).map(LoginSecret::Bearer),
-                None => Err(NOT_READ_HERE),
-            },
-            _ => self.password(account).map(LoginSecret::Password),
+        let credential = CredentialRef::parse(Some(&account.credential));
+        if !credential.takes_a_token() {
+            return self.password(account).map(LoginSecret::Password);
         }
+        let tokens = self.tokens.as_ref().ok_or(NOT_READ_HERE)?;
+        tokens.access_token(&account.email, credential.signed_in_with()).map(LoginSecret::Bearer)
     }
 
     /// Read every 1Password credential now (`preload`), so a long-running server needn't ask again: how many read. One
@@ -483,6 +490,8 @@ impl Directory {
 
 /// What a name the Keychain can't take is told.
 const UNNAMEABLE: &str = "A Keychain item MailMind keeps is named in letters, digits and . _ % + @ : = - alone.";
+/// What a Keychain that kept what a sign-in left, as its account went, is told.
+const SIGN_IN_KEPT: &str = "The Keychain didn't let go of the sign-in. Is the login keychain locked?";
 /// What a secret the Keychain can't hold as itself is told.
 const UNPRINTABLE: &str = "A secret MailMind keeps in the Keychain is printable ASCII, and not empty: letters, digits, punctuation and spaces.";
 
@@ -561,6 +570,61 @@ impl Directory {
         }
     }
 
+    /// Let go of what the account's sign-in with its provider left, where its `credential` is one.
+    fn let_go_of_sign_in(&self, email: &str, credential: Option<&Value>) -> Result<(), Failure> {
+        match &self.tokens {
+            Some(tokens) if CredentialRef::parse(credential).signed_in_with().is_some() => {
+                tokens.let_go(email).map_err(|_| Problem::new(Kind::Unreachable, SIGN_IN_KEPT).into())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Save `email`'s account as its person signed in to it `with` its provider, at the provider's servers: added where
+    /// the file holds none (true), and else logging in by that from now on, what it logged in with before let go. What
+    /// the sign-in gave is kept already (`AccessTokens`). Its row, as the API may show it.
+    pub fn signed_in(&self, email: &str, with: SignInWith, at: &Settings) -> Result<(Value, bool), Failure> {
+        if self.provisioned_only {
+            return Err(Problem::refused(ONLY_PROVISIONED).into());
+        }
+        let _writing = writing(&self.write)?;
+        let mut raw = self.file.read()?;
+        Directory::entries(&raw)?;
+        let added = account::position(&raw, email).is_none();
+        if added {
+            let entry = Value::Object(Map::from_iter([("email".to_owned(), json!(email))]));
+            match raw.entry("accounts").or_insert_with(|| json!([])) {
+                Value::Array(entries) => entries.push(entry),
+                _ => return Err(MALFORMED.into()),
+            }
+        }
+        let entry = account::find(&mut raw, email).ok_or(MALFORMED)?;
+        let old = entry.get("credential").cloned();
+        entry.insert("type".into(), json!(at.kind));
+        let servers = [("host", "port", "starttls", at.imap), ("smtp_host", "smtp_port", "smtp_starttls", at.smtp)];
+        for (host, port, starttls, server) in servers {
+            let Some(Server { host: name, port: number, starttls: upgraded }) = server else { continue };
+            entry.insert(host.into(), json!(name));
+            entry.insert(port.into(), json!(number));
+            entry.insert(starttls.into(), json!(upgraded));
+        }
+        entry.insert("credential".into(), credential::signed_in_credential(with));
+        for key in credential::PASSWORD_KEYS.iter().copied().chain(["strip_spaces"]) {
+            entry.shift_remove(key);
+        }
+        account::validate_new(entry)?;
+        let row = account::masked_row(&Value::Object(entry.clone())).map_err(|_| MALFORMED)?;
+        if credential::names(old.as_ref(), &credential::account_item(email)) {
+            self.let_go(email)?;
+        }
+        self.evict(old.as_ref());
+        if added && let Some(Value::Array(entries)) = raw.get_mut("accounts") {
+            account::keep_colours(entries);
+        }
+        self.file.write(&raw)?;
+        Ok((row, added))
+    }
+
     /// Add the account `asked` describes (`add_account`): its row as the API may show it. One saved under its
     /// address already, one with no credential, and one `validate_new` refuses are refused, and write nothing.
     pub fn add_account(&self, asked: &Map<String, Value>) -> Result<Value, Failure> {
@@ -610,6 +674,7 @@ impl Directory {
         };
         // A provisioned mailbox is reached as the install says, and no other account becomes one.
         account::refuse_provisioned_changes(entry, asked)?;
+        account::refuse_signed_in_moves(entry, asked)?;
         account::refuse_install_type(entry, asked)?;
         // A webmail person chooses no credential: their mailbox logs in with their sign-in.
         if self.provisioned_only && asked.get("credential").is_some_and(truthy) {
@@ -636,6 +701,7 @@ impl Directory {
             if credential::names(old, &own) && !credential::names(entry.get("credential"), &own) {
                 self.let_go(&saved_as)?;
             }
+            self.let_go_of_sign_in(&saved_as, old)?;
             self.evict(old);
         }
         let row = account::masked_row(&Value::Object(entry.clone())).map_err(|_| MALFORMED)?;
@@ -662,7 +728,9 @@ impl Directory {
         }
         let saved_as = email_of(saved)?;
         self.let_go(&saved_as)?;
-        self.evict(entries.get(at).and_then(|entry| entry.get("credential")));
+        let credential = entries.get(at).and_then(|entry| entry.get("credential"));
+        self.let_go_of_sign_in(&saved_as, credential)?;
+        self.evict(credential);
         // As they are with it, so no other account's colour moves.
         account::keep_colours(entries);
         entries.remove(at);

@@ -1,4 +1,5 @@
-//! The tokens one sign-in gave, held for the logins that go by them: a webmail person's (`install_tokens`).
+//! The tokens one sign-in gave, held for the logins that go by them: a webmail person's (`install_tokens`), or those of
+//! an account signed in to with its provider (`account_tokens`).
 //!
 //! - The access token and when it ends are held in memory alone. One with less than `REFRESH_AHEAD` left is refreshed
 //!   before it is handed out, and one the mail server refused (`refused`) is refreshed at the next ask.

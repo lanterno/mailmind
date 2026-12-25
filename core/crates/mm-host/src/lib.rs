@@ -228,7 +228,9 @@ impl Host {
         let paused = home.test_clock()?.and_then(world::Paused::at);
         let mut seams = match &home.stand_in {
             Some(file) => stand_in_seams(file.clone()),
-            None => mm_server::real::seams(),
+            None => {
+                Seams { sign_in: mm_server::real::sign_in(environment.microsoft_client()), ..mm_server::real::seams() }
+            }
         };
         if let Some(keychain) = keychain {
             seams.keychain = keychain;
@@ -470,6 +472,7 @@ fn stand_in_seams(file: PathBuf) -> Seams {
         sanitizer: Arc::new(Sanitizing),
         mail_hosts: Arc::new(mm_server::mail_hosts::NoLookups),
         local_ai: Arc::new(mm_server::local_ai::NoLocalServers),
+        sign_in: mm_server::account_tokens::SignInApps::default(),
         gate_time: Arc::new(mm_server::gates::Monotonic),
     }
 }

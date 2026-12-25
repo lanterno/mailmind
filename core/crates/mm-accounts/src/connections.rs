@@ -10,9 +10,10 @@ use serde_json::{Map, Value, json};
 
 use crate::Directory;
 use crate::draft::{self, NotTried};
-use crate::login_words::{self, Whose};
+use crate::login_words::{self, Said, Whose};
 use crate::ports::{AccountChange, AccountEvents, AccountMail, LoginProbe, LoginTrouble};
-use crate::presets;
+use crate::presets::{self, Settings};
+use crate::sign_in::SignInWith;
 
 /// How long each step of a test login may take: a short wait gives quick word of a bad host.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -62,6 +63,11 @@ pub fn quiet_for(trouble: LoginTrouble, kind: Option<&str>) -> &'static str {
     if kind == Some("gmail") && trouble.0 == crate::login_hold::REFUSED { GMAIL_REFUSED } else { quiet(trouble) }
 }
 
+/// What a sign-in the Keychain wouldn't keep is told.
+const NOT_KEPT: &str = "The Keychain didn't keep the sign-in. Is the login keychain locked?";
+/// What one whose account couldn't be written down is told.
+const NOT_SAVED: &str = "MailMind couldn't save this account: its settings file couldn't be read or written.";
+
 /// What a request asked of an account, as its schema handed it on.
 pub type Asked = Map<String, Value>;
 
@@ -82,6 +88,23 @@ pub struct Connections {
     clock: Arc<dyn Clock>,
     /// What this Mac keeps of an account's mail, which a removal may let go; None where nothing is kept.
     mail: Option<Arc<dyn AccountMail>>,
+}
+
+/// What a sign-in with an account's provider gave: who it is for, where their mail is, and the token to try it with.
+#[derive(Debug)]
+pub struct SignedIn<'a> {
+    pub email: &'a str,
+    pub with: SignInWith,
+    pub at: Settings,
+    pub access: &'a Secret,
+}
+
+/// What an account saved by its sign-in is: its row, as the API may show it, and what a person is told where it reads
+/// mail and can't send.
+#[derive(Debug)]
+pub struct Saved {
+    pub account: Value,
+    pub but: Option<Said>,
 }
 
 /// What trusting an account's certificate again asks of the sync.
@@ -202,6 +225,34 @@ impl Connections {
             self.events.publish(AccountChange::Added(email.to_owned()));
         }
         Ok(json!({"ok": true, "account": row}))
+    }
+
+    /// Save the account a person signed in to with its provider (`Directory::signed_in`), once its mailbox has let them
+    /// in: the provider gives its token for whichever address signed in there, and says nothing of whether its mail may
+    /// be read. `keep` keeps what the sign-in renews its token with, before the file names it. What stops it is said in
+    /// words for the person, and nothing is written.
+    pub fn signed_in(
+        &self,
+        signed_in: &SignedIn<'_>,
+        keep: impl FnOnce() -> Result<(), mm_kernel::errors::Fault>,
+    ) -> Result<Saved, Said> {
+        let SignedIn { email, with, at, access } = signed_in;
+        let whose = Whose { kind: Some(at.kind), host: at.imap.map(|imap| imap.host), email: Some(email) };
+        let words = |trouble, outgoing| login_words::said_for(trouble, quiet(trouble), whose, outgoing);
+        self.probe.signed_in(email, at, access, PROBE_TIMEOUT).map_err(|trouble| words(trouble, false))?;
+        let sends = self.probe.signed_in_outgoing(email, at, access, PROBE_TIMEOUT);
+        keep().map_err(|_| Said { says: NOT_KEPT.to_owned(), link: None })?;
+        let saved = self.directory.signed_in(email, *with, at);
+        let (account, added) = saved.map_err(|failure| Said {
+            says: match failure {
+                Failure::Problem(problem) => problem.said,
+                Failure::Fault(_) => NOT_SAVED.to_owned(),
+            },
+            link: None,
+        })?;
+        let changed = if added { AccountChange::Added } else { AccountChange::Changed };
+        self.events.publish(changed((*email).to_owned()));
+        Ok(Saved { account, but: sends.err().map(|trouble| words(trouble, true)) })
     }
 
     /// Change what the body names of the account saved under its `email` (`change("edit")`).

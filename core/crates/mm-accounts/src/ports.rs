@@ -3,6 +3,8 @@
 use mm_kernel::errors::Fault;
 use serde_json::{Map, Value};
 
+use crate::sign_in::SignInWith;
+
 /// `mailmind.config.json`: the accounts, where each one's secret is, and the top-level settings.
 pub trait ConfigFile: Send + Sync + std::fmt::Debug {
     /// The file's contents, a copy of the caller's own, or `{"accounts": []}` when there is no file. A file that
@@ -24,16 +26,20 @@ pub trait Variables: Send + Sync + std::fmt::Debug {
     fn variable(&self, name: &str) -> Option<mm_kernel::seams::Secret>;
 }
 
-/// A signed-in person's tokens for the install's mailbox, which a session credential (`{"session": "install"}`) logs
-/// in with: an access token for IMAP and SMTP, refreshed as it nears its end. Never a password, and never written in
-/// the file.
+/// The tokens a sign-in gave, which an account logs in with in place of a password: a webmail person's for the
+/// install's mailbox (a session credential), or an account's own from its provider (a signed-in one). An access token
+/// for IMAP and SMTP, renewed as it nears its end, and never written in the file.
 pub trait AccessTokens: Send + Sync + std::fmt::Debug {
-    /// An access token for `email`'s mailbox, good for a login now, or the class of why there is none (the person
-    /// must sign in again, or the issuer didn't answer): never what the issuer said.
-    fn access_token(&self, email: &str) -> Result<mm_kernel::seams::Secret, Fault>;
+    /// An access token for `email`'s mailbox, from the provider it signed in `with` or the install's own (None), good
+    /// for a login now, or the class of why there is none (the person must sign in again, or the provider didn't
+    /// answer): never what the provider said.
+    fn access_token(&self, email: &str, with: Option<SignInWith>) -> Result<mm_kernel::seams::Secret, Fault>;
 
     /// The mail server refused the last token given for `email`: the next `access_token` is a fresh one.
     fn refused(&self, email: &str);
+
+    /// `email`'s account is gone, or logs in otherwise now: what its sign-in with a provider left is taken out.
+    fn let_go(&self, email: &str) -> Result<(), Fault>;
 }
 
 /// What an account's syncs came to, as the Mailbox recorded them, and how its sync stands now. Of an error it holds
@@ -76,6 +82,24 @@ pub trait LoginProbe: Send + Sync + std::fmt::Debug {
     /// Log a draft in at the outgoing server it names, with the password typed with it, and quit; Ok in a read-only
     /// process.
     fn draft_outgoing(&self, draft: &crate::draft::Draft, timeout: std::time::Duration) -> Result<(), LoginTrouble>;
+
+    /// Log `email` in at the IMAP server of a provider's `settings`, with the access token its sign-in there just gave.
+    fn signed_in(
+        &self,
+        email: &str,
+        settings: &crate::presets::Settings,
+        access: &mm_kernel::seams::Secret,
+        timeout: std::time::Duration,
+    ) -> Result<(), LoginTrouble>;
+
+    /// The same at the outgoing server they name; Ok in a read-only process.
+    fn signed_in_outgoing(
+        &self,
+        email: &str,
+        settings: &crate::presets::Settings,
+        access: &mm_kernel::seams::Secret,
+        timeout: std::time::Duration,
+    ) -> Result<(), LoginTrouble>;
 }
 
 /// What happened to an account, once the file holds it or once its server has answered: each names the account by

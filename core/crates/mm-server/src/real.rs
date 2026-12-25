@@ -12,7 +12,9 @@ use mm_content::sanitize::Sanitized;
 use mm_kernel::log::{Line, Sink};
 use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
 use mm_mailbox::ports::Sanitizer;
+use mm_oauth::installed;
 
+use crate::account_tokens::SignInApps;
 use crate::app::Seams;
 use crate::environment::{Environment, Settings};
 #[cfg(not(target_os = "ios"))]
@@ -20,6 +22,19 @@ use crate::login_keychain::LoginKeychain;
 use crate::people::{LayeredKeychain, PeopleParts, PersonId};
 use crate::person_outside::PersonOutside;
 use crate::sealed_keychain::SealedKeychain;
+
+/// The client id of MailMind's app as registered with Microsoft (docs/microsoft.md), no secret. None: Sign in with
+/// Microsoft isn't offered, but where MAILMIND_MICROSOFT_CLIENT names one.
+pub const MICROSOFT_CLIENT: Option<&str> = None;
+
+/// This app as the providers a person's account may sign in with know it, `named` in place of this build's own
+/// registration with Microsoft. None on a phone, which lets go of an app its person has left for the browser, and of
+/// the port the browser comes back to with it.
+pub fn sign_in(named: Option<&str>) -> SignInApps {
+    let registered = named.or(MICROSOFT_CLIENT).filter(|_| !cfg!(any(target_os = "ios", target_os = "android")));
+    let app = registered.and_then(|id| installed::App::new(id, installed::MICROSOFT, Arc::new(Unguarded)));
+    SignInApps { microsoft: app.map(Arc::new), at: None }
+}
 
 /// The seams `mailmind-server` runs on. Nothing in it reads the environment to choose them.
 pub fn seams() -> Seams {
@@ -33,14 +48,15 @@ pub fn seams() -> Seams {
         sanitizer: Arc::new(Sanitizing),
         mail_hosts: Arc::new(crate::mail_hosts::SystemMailHosts::new(Arc::new(Unguarded))),
         local_ai: Arc::new(crate::local_ai::LocalModelServers::known(Arc::new(Unguarded))),
+        sign_in: sign_in(None),
         gate_time: Arc::new(crate::gates::Monotonic),
     }
 }
 
-/// `seams()`, with the install's sealed items in the Keychain's place when MAILMIND_INSTALL_KEY_FILE names its key's
-/// file: a webmail install on a server with no Keychain.
+/// `seams()`, signing in with Microsoft as MAILMIND_MICROSOFT_CLIENT says, and with the install's sealed items in the
+/// Keychain's place when MAILMIND_INSTALL_KEY_FILE names its key's file: a webmail install, on a server with none.
 pub fn seams_for(environment: &Environment, settings: &Settings) -> Result<Seams, String> {
-    let mut seams = seams();
+    let mut seams = Seams { sign_in: sign_in(environment.microsoft_client()), ..seams() };
     if let Some(key_file) = environment.install_key_file()? {
         let sealed = SealedKeychain::open(&key_file, &settings.home, seams.outside.clone())?;
         seams.keychain = Arc::new(sealed);
@@ -49,8 +65,9 @@ pub fn seams_for(environment: &Environment, settings: &Settings) -> Result<Seams
 }
 
 /// A webmail person's seams, made from the process's (`parts.seams`): the clock, the sanitizer and the nameservers
-/// as they are, an `Outside` that keeps them to their own folder and to public hosts (`PersonOutside`), a keychain that reads the install's
-/// AI keys and keeps everything else in their own sealed items (`LayeredKeychain`), and no model server on this machine.
+/// as they are, an `Outside` that keeps them to their own folder and to public hosts (`PersonOutside`), a keychain that
+/// reads the install's AI keys and keeps everything else in their own sealed items (`LayeredKeychain`), no model server
+/// on this machine, and no provider to sign in with: their accounts are the install's to provide.
 pub fn seams_for_person(parts: &PeopleParts, folder: &Path, id: &PersonId) -> Result<Seams, String> {
     let base = &parts.seams;
     let outside =
@@ -63,6 +80,7 @@ pub fn seams_for_person(parts: &PeopleParts, folder: &Path, id: &PersonId) -> Re
         sanitizer: base.sanitizer.clone(),
         mail_hosts: base.mail_hosts.clone(),
         local_ai: Arc::new(crate::local_ai::NoLocalServers),
+        sign_in: SignInApps::default(),
         gate_time: Arc::new(crate::gates::Monotonic),
     })
 }

@@ -4,9 +4,11 @@
 //! It reads, beside MAILMIND_HOME and MAILMIND_DB_KEY: MAILMIND_TEST_NOW (where the clock stands), MAILMIND_TEST_DIST
 //! (the build it serves), MAILMIND_TEST_PORT (the port, when the suite restarts it), MAILMIND_TEST_GUARDED (folders
 //! the tripwire guards besides the repo root), MAILMIND_TEST_KEYCHAIN (the fake Keychain's file),
-//! MAILMIND_TEST_DNS (the one nameserver a domain's mail servers are asked of, `host:port`; none is when it is unset)
-//! and MAILMIND_TEST_LOCAL_AI (the model servers on this Mac Settings looks for, `name=url` pairs separated by `;`:
-//! set, even empty, it replaces the servers MailMind knows of, so no test probes one the machine is running).
+//! MAILMIND_TEST_DNS (the one nameserver a domain's mail servers are asked of, `host:port`; none is when it is unset),
+//! MAILMIND_TEST_LOCAL_AI (the model servers on this Mac Settings looks for, `name=url` pairs separated by `;`:
+//! set, even empty, it replaces the servers MailMind knows of, so no test probes one the machine is running), and
+//! MAILMIND_TEST_SIGN_IN (Sign in with Microsoft at a stand-in, `url;IMAP port;SMTP port`: the sign-in's page and token
+//! endpoint under the url, and its accounts' mail at these ports of this machine; unset, it isn't offered).
 //!
 //! It writes `ready <port>` on standard output once it answers, then answers each command on standard input with one
 //! line: `clock <ISO 8601>`, `work <job> <JSON>`, `settle`, `check`, `unsanitized on|off`, `events`, which answers
@@ -43,7 +45,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use mm_accounts::presets::{Server as MailServer, Settings};
 use mm_kernel::seams::Clock;
+use mm_oauth::installed;
+use mm_server::account_tokens::SignInApps;
 use mm_server::app::{Assembly, Mode};
 use mm_server::environment::{Environment, SignInSettings, repo_root};
 use mm_server::front::{Front, FrontParts, SignIn};
@@ -89,6 +94,17 @@ fn main() -> ExitCode {
     }
 }
 
+/// Sign in with Microsoft at a stand-in, its accounts' mail at the stand-in servers of these two ports.
+fn stand_in_sign_in(named: &str, outside: Arc<Tripwire>) -> Option<SignInApps> {
+    let mut parts = named.split(';');
+    let (url, imap, smtp) = (parts.next()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    let (authorize, token) = (format!("{url}/authorize"), format!("{url}/token"));
+    let app = installed::App::at("mailmind-test", &authorize, &token, installed::MICROSOFT.scopes, outside)?;
+    let server = |port, starttls| Some(MailServer { host: "127.0.0.1", port, starttls });
+    let at = Settings { kind: "imap", imap: server(imap, true), smtp: server(smtp, true), trash: None };
+    Some(SignInApps { microsoft: Some(Arc::new(app)), at: Some(at) })
+}
+
 fn run() -> Result<(), String> {
     let environment = Environment::of_process();
     let settings = environment.settings()?;
@@ -132,6 +148,11 @@ fn run() -> Result<(), String> {
         ),
         None => LocalModelServers::known(tripwire.clone()),
     };
+    let sign_in = match environment.raw("MAILMIND_TEST_SIGN_IN").filter(|named| !named.is_empty()) {
+        Some(named) => stand_in_sign_in(named, tripwire.clone())
+            .ok_or("MAILMIND_TEST_SIGN_IN isn't the sign-in's url, an IMAP port and an SMTP port separated by ;")?,
+        None => SignInApps::default(),
+    };
     let seams = Seams {
         clock,
         outside: tripwire.clone(),
@@ -139,6 +160,7 @@ fn run() -> Result<(), String> {
         sanitizer: sanitizer.clone(),
         mail_hosts: Arc::new(SystemMailHosts::asking(tripwire.clone(), nameserver)),
         local_ai: Arc::new(local_ai),
+        sign_in,
         gate_time: Arc::new(mm_server::gates::Monotonic),
     };
 

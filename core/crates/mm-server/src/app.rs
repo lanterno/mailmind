@@ -64,6 +64,9 @@ pub struct Seams {
     /// The model servers running on this Mac, which Settings looks for (`local_ai::LocalModelServers`): the known
     /// ones, a test's stand-ins, or none.
     pub local_ai: Arc<dyn mm_assistant::ports::LocalServers>,
+    /// This app as each provider it can sign in to an account with knows it (`account_tokens::SignInApps`): a test's
+    /// stand-in, or none.
+    pub sign_in: crate::account_tokens::SignInApps,
     /// The time the IMAP gates' yields and waits count on: the system's monotonic clock (`gates::Monotonic`), which a
     /// test may hold still to keep a move's try standing aside as long as it likes.
     pub gate_time: Arc<dyn crate::gates::GateTime>,
@@ -208,7 +211,9 @@ pub struct App {
     pub curation: crate::bound::Curation,
     pub attention: crate::bound::Attention,
     // Accounts' changes, and their test login.
-    pub connections: mm_accounts::connections::Connections,
+    pub connections: Arc<mm_accounts::connections::Connections>,
+    /// Signing in to an account with its provider, in the browser.
+    pub sign_ins: Arc<crate::sign_ins::SignIns>,
     /// The preset an address's account takes, as Settings asks while it is typed.
     pub presets: mm_accounts::presets::Presets,
     /// Compose's: a send, a draft, the outbox (`work outbox`) and the drafts' pushes (`work drafts`).
@@ -321,12 +326,20 @@ impl App {
                 Some(Arc::new(crate::install_tokens::InstallTokens::new(seams.keychain.clone(), seams.clock.clone())))
             }
         };
-        let access_tokens = install_tokens.clone().map(|tokens| tokens as Arc<dyn mm_accounts::ports::AccessTokens>);
-        let directory = Arc::new(match (mode, &access_tokens) {
-            (Mode::Person, Some(tokens)) => {
-                directory.reading_tokens(tokens.clone()).provisioned_only().keys_from_install()
-            }
-            _ => directory
+        // On a person's own machine, an account signed in to with its provider logs in with a token of its own.
+        let account_tokens = Arc::new(crate::account_tokens::AccountTokens::new(
+            seams.keychain.clone(),
+            seams.clock.clone(),
+            seams.sign_in.clone(),
+        ));
+        let access_tokens: Arc<dyn mm_accounts::ports::AccessTokens> = match &install_tokens {
+            Some(tokens) => tokens.clone(),
+            None => account_tokens.clone(),
+        };
+        let directory = directory.reading_tokens(access_tokens.clone());
+        let directory = Arc::new(match mode {
+            Mode::Person => directory.provisioned_only().keys_from_install(),
+            Mode::Desktop | Mode::Hosted | Mode::Programs => directory
                 .reading_op(op.clone())
                 .reading_variables(Arc::new(environment.clone()))
                 .reading_bridge(environment.bridge()),
@@ -377,6 +390,7 @@ impl App {
         if let Some(tokens) = &install_tokens {
             tokens.tell(&directory, logins.clone(), account_events.clone());
         }
+        account_tokens.tell(&directory, logins.clone(), account_events.clone());
         let database = Arc::new(Database::new(settings.db(), key, seams.outside.clone()));
         let lines = Arc::new(mm_net::Lines::default());
         let login = Arc::new(crate::login_wiring::ImapLogin {
@@ -675,6 +689,13 @@ impl App {
             gates: gates.clone(),
             flights,
         }));
+        let connections = Arc::new(connections);
+        let sign_ins = Arc::new(crate::sign_ins::SignIns::new(
+            seams.sign_in.clone(),
+            account_tokens,
+            directory.clone(),
+            connections.clone(),
+        ));
         // Compose's, over sessions of its own and the config file as it is when each send goes.
         let compose = crate::compose_wiring::Compose::assemble(crate::compose_wiring::Parts {
             database: database.clone(),
@@ -808,7 +829,8 @@ impl App {
             curation,
             attention,
             connections,
-            presets: mm_accounts::presets::Presets::new(seams.mail_hosts.clone()),
+            sign_ins,
+            presets: mm_accounts::presets::Presets::new(seams.mail_hosts.clone()).signing_in(seams.sign_in.offered()),
             compose,
             logins,
             cleanups,
@@ -839,6 +861,7 @@ impl App {
     /// is ended, as its server says nothing.
     pub fn stop(&self, workers: Option<Workers>, grace: Duration) {
         self.assistant.governor.close();
+        self.sign_ins.stop();
         if let Some(workers) = workers {
             workers.stop();
         }

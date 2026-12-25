@@ -419,7 +419,11 @@ pub const INSTALL_REFUSED: &str = "the install's mailbox is set up when you sign
 /// What a change to how a provisioned mailbox is reached is told.
 pub const PROVISIONED_REFUSED: &str = "this mailbox is the install's: its server and sign-in can't be changed";
 
-/// What an entry may not be asked to change once provisioning wrote it: how it is reached, and its type.
+/// What a request that would move an account signed in to with its provider is told.
+pub const SIGNED_IN_THERE: &str = "this account signs in with its provider: its mail servers can't be changed";
+
+/// How an entry is reached: what a request may not change of one the install wrote, nor of one signed in to with its
+/// provider.
 const REACHED_BY: [&str; 7] = ["type", "host", "port", "starttls", "smtp_host", "smtp_port", "smtp_starttls"];
 
 /// A request may not make an account the install's own (`type: install`) unless it is one already: only provisioning
@@ -430,13 +434,34 @@ pub fn refuse_install_type(before: &Map<String, Value>, asked: &Map<String, Valu
     if asks_install && !was_install { Err(Problem::refused(INSTALL_REFUSED)) } else { Ok(()) }
 }
 
-/// A request may change a provisioned entry's alias, signature and the like, but not how it is reached: its type, a
-/// host, a port, TLS or its credential. A field asked as it already stands is no change, so a form that sends every
-/// field back is taken.
+/// A request may change a provisioned entry's alias, signature and the like, but not how it is reached or its
+/// credential.
 pub fn refuse_provisioned_changes(entry: &Map<String, Value>, asked: &Map<String, Value>) -> Result<(), Problem> {
-    if !provisioned(entry) {
-        return Ok(());
+    if provisioned(entry) && (moves(entry, asked) || new_credential(asked)) {
+        return Err(Problem::refused(PROVISIONED_REFUSED));
     }
+    Ok(())
+}
+
+/// Nor may it change how an account signed in to with its provider is reached, but with another credential: the token
+/// is for the provider's servers, and goes to no other.
+pub fn refuse_signed_in_moves(entry: &Map<String, Value>, asked: &Map<String, Value>) -> Result<(), Problem> {
+    let signed_in = CredentialRef::parse(entry.get("credential")).signed_in_with().is_some();
+    if signed_in && moves(entry, asked) && !new_credential(asked) {
+        return Err(Problem::refused(SIGNED_IN_THERE));
+    }
+    Ok(())
+}
+
+/// Whether a request asks for a credential of its own. One that asks for nothing (`credential_from`'s None) keeps the
+/// one there is.
+fn new_credential(asked: &Map<String, Value>) -> bool {
+    !matches!(credential::credential_from(asked.get("credential")), Ok(None))
+}
+
+/// Whether a request changes how an entry is reached: its type, a host, a port or TLS. A field asked as it already
+/// stands is no change, so a form that sends every field back is taken.
+fn moves(entry: &Map<String, Value>, asked: &Map<String, Value>) -> bool {
     let (imap, smtp) = (imap_endpoint(entry), smtp_endpoint(entry));
     let standing = |key: &str| match key {
         "type" => given_or(entry, "type", json!("imap")),
@@ -452,13 +477,7 @@ pub fn refuse_provisioned_changes(entry: &Map<String, Value>, asked: &Map<String
         "port" | "smtp_port" => parsed::as_int(v).is_none() || parsed::as_int(v) != parsed::as_int(&standing(key)),
         _ => !same(v, &standing(key)),
     };
-    let changes = |key: &&str| asked.get(*key).is_some_and(|v| said(v) && differs(key, v));
-    // A credential that asks for nothing (`credential_from`'s None) keeps the one there is.
-    let new_credential = !matches!(credential::credential_from(asked.get("credential")), Ok(None));
-    if REACHED_BY.iter().any(changes) || new_credential {
-        return Err(Problem::refused(PROVISIONED_REFUSED));
-    }
-    Ok(())
+    REACHED_BY.iter().any(|key| asked.get(*key).is_some_and(|v| said(v) && differs(key, v)))
 }
 
 /// Text that names a host: not empty, and every character printable and no space.

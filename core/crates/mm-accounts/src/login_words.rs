@@ -14,6 +14,7 @@ use crate::directory::PLAINTEXT;
 use crate::draft::{BAD_PORT, BAD_SMTP_PORT};
 use crate::ports::LoginTrouble;
 use crate::presets::{self, Link, Provider};
+use crate::sign_in::SignInWith;
 
 /// What the person is told, and where they may go next.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,6 +67,17 @@ pub fn said_of(error: &str, whose: Whose<'_>, outgoing: bool) -> Said {
         // Gmail's refusals are said in sentences of their own already: the App Password ones send to Google's page.
         GMAIL_REFUSED | GMAIL_APP_PASSWORD => said(error, Some(presets::GOOGLE_APP_PASSWORDS)),
         GMAIL_WEB_SIGN_IN | GMAIL_IMAP_OFF => said(error, None),
+        // Its sign-in may be good, and its mailbox closed to every app: which of the two, its server doesn't say.
+        SIGN_IN_NEEDED if at.is_some_and(|p| p.sign_in == Some(SignInWith::Microsoft)) => said(
+            if outgoing {
+                "Reading mail works, but Microsoft doesn't let this account send through another app. An organisation \
+                 may have to allow it (SMTP AUTH)."
+            } else {
+                "Microsoft didn't let MailMind in to this mailbox. Sign in again, with this address, and check that \
+                 IMAP is on: at Outlook.com, under Settings, Mail, Forwarding and IMAP."
+            },
+            (!outgoing).then_some(presets::OUTLOOK_IMAP),
+        ),
         SIGN_IN_NEEDED => said(
             "Your sign-in has ended, so MailMind can't read your mail for now. Sign in again: nothing else needs to \
              change.",
@@ -109,7 +121,10 @@ pub fn said_of(error: &str, whose: Whose<'_>, outgoing: bool) -> Said {
         ),
         "AUTHENTICATIONFAILED" => match at {
             // Microsoft's accounts take its own sign-in, which no password can stand in for.
-            Some(p) if p.settings.is_none() => said(p.note.unwrap_or_default(), None),
+            Some(p) if p.sign_in.is_some() => said(
+                format!("{name} takes no password from other apps: sign in with {name} instead.", name = p.name),
+                None,
+            ),
             Some(p) if p.link.is_some() => said(
                 format!(
                     "{name} didn't accept that password. {name} takes an app password, not your account's own \

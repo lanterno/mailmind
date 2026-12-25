@@ -64,8 +64,8 @@ impl Drop for Open {
 }
 
 /// The wire: each account's SMTP server, as only its configuration names it (`SmtpTransport`). A loopback server's
-/// certificate is checked against its pin before the secret is read or sent. A webmail person's mailbox logs in with
-/// their access token; one the server refuses is told to their tokens, and the login tried once more with a fresh one.
+/// certificate is checked against its pin before the secret is read or sent. A login by an access token the server
+/// refuses is told to the tokens, and tried once more with a fresh one.
 #[derive(Debug)]
 pub(crate) struct SmtpTransport {
     pub(crate) config: Arc<dyn ConfigFile>,
@@ -75,8 +75,8 @@ pub(crate) struct SmtpTransport {
     #[cfg_attr(not(any(target_os = "macos", target_os = "android")), allow(dead_code))]
     pub(crate) database: Arc<Database>,
     pub(crate) read_only: bool,
-    /// A webmail person's tokens; None on the desktop.
-    pub(crate) tokens: Option<Arc<dyn AccessTokens>>,
+    /// What the token logins go by.
+    pub(crate) tokens: Arc<dyn AccessTokens>,
 }
 
 /// How a login for a send went: in, its token refused (which a fresh one may cure), or not sent.
@@ -147,9 +147,8 @@ impl Transport for SmtpTransport {
         };
         let mut session = match log_in()? {
             LoggedIn::In(session) => session,
-            LoggedIn::TokenRefused(refused) => {
-                let Some(tokens) = &self.tokens else { return Err(refused) };
-                tokens.refused(&account.email);
+            LoggedIn::TokenRefused(_) => {
+                self.tokens.refused(&account.email);
                 match log_in()? {
                     LoggedIn::In(session) => session,
                     LoggedIn::TokenRefused(refused) => return Err(refused),
@@ -658,8 +657,8 @@ pub(crate) struct Parts {
     pub(crate) heard: Arc<Heard>,
     /// Attention's follow-ups, which a reply marking its original answered settles at once.
     pub(crate) follow_ups: Arc<FollowUps>,
-    /// A webmail person's tokens, which a send logs in with; None on the desktop.
-    pub(crate) tokens: Option<Arc<dyn AccessTokens>>,
+    /// What the token logins of a send go by.
+    pub(crate) tokens: Arc<dyn AccessTokens>,
 }
 
 /// Compose's use cases, bound.

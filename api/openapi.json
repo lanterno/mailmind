@@ -2865,7 +2865,7 @@
    },
    "CredentialShown": {
     "additionalProperties": false,
-    "description": "`CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference\nor a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json\nholds itself, which MailMind never uses (`credential::masked_of`): `set` is false.\nA webmail person's provisioned mailbox shows `session`, always set.",
+    "description": "`CredentialRef.masked`: its style, whether it's set, and at most a pointer to it, a Keychain item's name, an op reference\nor a variable's name. `in_file` is there, true, where the only password the account has is one mailmind.config.json\nholds itself, which MailMind never uses (`credential::masked_of`): `set` is false.\nA webmail person's provisioned mailbox shows `session`, always set.\nAn account signed in to with its provider shows `signed_in`, always set, and the provider (`with`).",
     "properties": {
      "in_file": {
       "title": "In File",
@@ -2924,6 +2924,9 @@
        }
       ],
       "title": "Var"
+     },
+     "with": {
+      "$ref": "#/components/schemas/SignInWith"
      }
     },
     "required": [
@@ -2934,12 +2937,13 @@
     "type": "object"
    },
    "CredentialStyle": {
-    "description": "How an account logs in (`credential::Style`): a password kept in the Keychain (`keychain`), a 1Password reference\n(`op`), an environment variable's name (`env`), the Proton Bridge's password (`proton_bridge`), or `session`, a\nwebmail person's sign-in to the install's mailbox, which no request may write.",
+    "description": "How an account logs in (`credential::Style`): a password kept in the Keychain (`keychain`), a 1Password reference\n(`op`), an environment variable's name (`env`), the Proton Bridge's password (`proton_bridge`), a\nsign-in with the account's provider in the browser (`signed_in`), or `session`, a webmail person's sign-in to the\ninstall's mailbox: neither of the last two may a request write.",
     "enum": [
      "keychain",
      "op",
      "env",
      "proton_bridge",
+     "signed_in",
      "session"
     ],
     "title": "CredentialStyle",
@@ -8231,7 +8235,7 @@
    },
    "PresetFound": {
     "additionalProperties": false,
-    "description": "`Presets.preset`: a provider's preset for an address at one of its own domains, `sure`, which the form chooses; for\none whose domain's mail servers are a provider's, offered (`sure` false); none for any other. `domain` is the\naddress's, in lower case, or None when it names none a lookup could ask about. `name` is the provider's; `settings`\nwhat its account is saved as, None where MailMind can't log in to it yet (`supported` false); `note` what the form\nsays before the password, and `link` where that password is made. Asked with a `host` (`Presets.preset_at`), the\nprovider whose IMAP server it is comes first, `sure`, as a test's words find it; else the address's, as above.",
+    "description": "`Presets.preset`: a provider's preset for an address at one of its own domains, `sure`, which the form chooses; for\none whose domain's mail servers are a provider's, offered (`sure` false); none for any other. `domain` is the\naddress's, in lower case, or None when it names none a lookup could ask about. `name` is the provider's; `settings`\nwhat its account is saved as, None where MailMind can't log in to it yet (`supported` false); `sign_in` the\nprovider the account signs in with in the browser, in place of a password; `note` what the form says before either, and\n`link` where a password is made or what else helps. Asked with a `host` (`Presets.preset_at`), the\nprovider whose IMAP server it is comes first, `sure`, as a test's words find it; else the address's, as above.",
     "properties": {
      "domain": {
       "anyOf": [
@@ -8301,6 +8305,16 @@
        }
       ]
      },
+     "sign_in": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SignInWith"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "supported": {
       "title": "Supported",
       "type": "boolean"
@@ -8318,6 +8332,7 @@
      "name",
      "supported",
      "settings",
+     "sign_in",
      "note",
      "link"
     ],
@@ -10693,6 +10708,149 @@
     ],
     "title": "Shelled",
     "type": "object"
+   },
+   "SignInBegun": {
+    "additionalProperties": false,
+    "description": "A sign-in begun: its number, and the provider's page, which the person's browser is to open on this machine, as its\nanswer comes back here.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "ok": {
+      "const": true,
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "url": {
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ok",
+     "id",
+     "url"
+    ],
+    "title": "SignInBegun",
+    "type": "object"
+   },
+   "SignInBody": {
+    "description": "Sign in to an account with its provider, in the browser: the provider, and the address to sign in to.",
+    "properties": {
+     "email": {
+      "title": "Email",
+      "type": "string"
+     },
+     "with": {
+      "$ref": "#/components/schemas/SignInWith"
+     }
+    },
+    "required": [
+     "with",
+     "email"
+    ],
+    "title": "SignInBody",
+    "type": "object"
+   },
+   "SignInEnded": {
+    "additionalProperties": false,
+    "description": "A sign-in given up, or over already.",
+    "properties": {
+     "ok": {
+      "const": true,
+      "title": "Ok",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ok"
+    ],
+    "title": "SignInEnded",
+    "type": "object"
+   },
+   "SignInNamed": {
+    "description": "A sign-in, by the number it began with.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "SignInNamed",
+    "type": "object"
+   },
+   "SignInStands": {
+    "additionalProperties": false,
+    "description": "How a sign-in stands: `waiting` for the browser, `checking` that the mailbox lets the person in, `done` with the account\nas it is saved, or `failed`. `says` is why it failed, or, of one that is done, that the account can't send; `link` is\nwhere a person may go next.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AccountRow"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "link": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Link"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "ok": {
+      "const": true,
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "says": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Says"
+     },
+     "state": {
+      "$ref": "#/components/schemas/SignInState"
+     }
+    },
+    "required": [
+     "ok",
+     "state",
+     "account",
+     "says",
+     "link"
+    ],
+    "title": "SignInStands",
+    "type": "object"
+   },
+   "SignInState": {
+    "enum": [
+     "waiting",
+     "checking",
+     "done",
+     "failed"
+    ],
+    "type": "string"
+   },
+   "SignInWith": {
+    "enum": [
+     "microsoft"
+    ],
+    "type": "string"
    },
    "SignedIn": {
     "additionalProperties": false,
@@ -14123,6 +14281,419 @@
      }
     },
     "summary": "Preset"
+   }
+  },
+  "/api/accounts/sign-in": {
+   "get": {
+    "operationId": "sign_in_stands_api_accounts_sign_in_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "title": "Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SignInStands"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Sign In Stands"
+   },
+   "post": {
+    "operationId": "sign_in_api_accounts_sign_in_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SignInBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SignInBegun"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Sign In"
+   }
+  },
+  "/api/accounts/sign-in/end": {
+   "post": {
+    "operationId": "sign_in_end_api_accounts_sign_in_end_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SignInNamed"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SignInEnded"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "400": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Request"
+     },
+     "401": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unauthorized"
+     },
+     "402": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Payment Required"
+     },
+     "403": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Forbidden"
+     },
+     "404": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Not Found"
+     },
+     "409": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Conflict"
+     },
+     "413": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Content Too Large"
+     },
+     "422": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Unprocessable Content"
+     },
+     "423": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Locked"
+     },
+     "500": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Internal Server Error"
+     },
+     "502": {
+      "content": {
+       "application/problem+json": {
+        "schema": {
+         "$ref": "#/components/schemas/Failure"
+        }
+       }
+      },
+      "description": "Bad Gateway"
+     }
+    },
+    "summary": "Sign In End"
    }
   },
   "/api/accounts/test": {

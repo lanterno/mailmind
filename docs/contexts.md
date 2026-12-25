@@ -79,8 +79,12 @@ See [Architecture](architecture.md) for the layers around them.
   Gmail, iCloud, Yahoo, AOL, Fastmail, Microsoft and Proton, each with its settings, its note and the page where its app
   password is made) for its own domains, and offered for a domain whose MX records name its servers, which
   `mm-server/src/mail_hosts.rs` asks of the nameservers `/etc/resolv.conf` lists, through the `MailHosts` port (one
-  question over UDP, `mm_net::dns`). Microsoft's has no settings: MailMind can't sign in to it yet. Nor has iCloud's for
-  an iCloud+ custom domain (`presets::Provider`'s `custom_domain`): iCloud lets other mail apps sign in only with the
+  question over UDP, `mm_net::dns`). Microsoft's two (its own domains', and an organisation's by its MX records) take no
+  password: `Provider::sign_in` says who to sign in with, and the answer has settings only where this app is registered
+  there (`Presets::signing_in`, [microsoft.md](microsoft.md)). Signed in, `Connections::signed_in` tries the token at
+  the incoming server and then the outgoing one, and saves the account as `{"signed_in": "microsoft"}`: one whose
+  mailbox refused isn't saved, and one whose outgoing server did is, with what to do about it. iCloud's has no settings
+  for an iCloud+ custom domain (`presets::Provider`'s `custom_domain`): iCloud lets other mail apps sign in only with the
   @icloud.com address, and an account logs in with the address typed, so the form says to add that one instead. A test
   of a login (`Connections::test`) logs in at the outgoing (SMTP) server too, once the incoming one let it in, and a
   failure says in `login_words::said_of`'s words what went wrong and what to do next, with the page that helps, by the

@@ -116,6 +116,12 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
     its OpenID provider (discovery on the back channel, `MAILMIND_SIGN_IN_VIA`, the code's exchange with PKCE, a
     refresh, userinfo and ES256 ID tokens), and `directory`, the install's people as the read-only API key lists them
     over JMAP. `mm-server`'s `install_tokens` keeps each person's tokens, through `oidc`, for their IMAP and SMTP logins.
+- An account signed in to with its provider (Microsoft's, [microsoft.md](microsoft.md)) logs in with a token too, on a
+  person's own machine. `mm-oauth` is the protocol: the token endpoint's exchange, which `mm-stalwart` goes by as well,
+  and an installed app's sign-in in the browser. `mm-server`'s `sign_ins` carries one sign-in out, and `account_tokens`
+  hands each account's token to its logins. It and `install_tokens` hold and refresh what they have by `held_tokens`,
+  both behind Accounts' `AccessTokens` port, so a login doesn't know which gave it. `Seams::sign_in` is the app as each
+  provider knows it: `real::sign_in`'s in the shipped app, a stand-in's in a test, none for a webmail person.
 - `Environment::profile` says how the process runs, `full` or `read-only` (see Writes,
   undo, and offline), and `Environment::read_only` is what the wiring asks.
 - `mm_mailbox::gates` is the IMAP gate every live-IMAP job passes (see
@@ -227,7 +233,8 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
   `mm-content` and `mm-net` depend on no crate of the workspace. A context crate depends on `mm-kernel`, four of them
   (`mm-mailbox`, `mm-curation`, `mm-compose`, `mm-calendar`) on `mm-content` too, and never on another context. A
   protocol crate depends on `mm-net`, `mm-kernel` and at most the one context whose port it implements: `mm-imap` on
-  `mm-mailbox`, `mm-claude` and `mm-openai` on `mm-assistant`, `mm-smtp`, `mm-oneclick` and `mm-stalwart` on none.
+  `mm-mailbox`, `mm-claude` and `mm-openai` on `mm-assistant`, `mm-smtp`, `mm-oneclick`, `mm-oauth` and `mm-stalwart`
+  on none; `mm-stalwart` depends on `mm-oauth` too, for the tokens.
   `mm-mcp` depends on `mm-kernel` alone. `mm-app`, the contract, depends on the kernel, on the two contexts whose rows a
   list holds (`mm-mailbox` and `mm-discovery`) and on `mm-store`, for a mailbox that is only a store. `mm-store` depends
   on the contexts, on `mm-mcp` and on no protocol crate, so nothing in it can reach a server; `mm-server` depends on

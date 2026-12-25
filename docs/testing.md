@@ -36,6 +36,8 @@ cargo test -p mm-content --features pdf --test pdf # what a PDF is, the size a p
 cargo test -p mm-server --test pdf_pages           # the child that draws a PDF: its answer, and a PDF past its memory ending it
 cargo test -p mm-server --lib confined             # the child confined, on Linux or a Mac: it still draws, and a file, the network, a program or another process is out of its reach
 cargo test -p mm-content --test sanitize_mutations  # the sanitizer's mutation cases, and its output a fixed point over 20,000 seeded inputs
+cargo test -p mm-oauth                              # an installed app's sign-in: what its page's address asks for, the port the browser comes back to and what reaches it, a code's tokens
+cargo test -p mm-server --test account_tokens --test install_tokens   # the tokens an account logs in with: held, renewed once for many, kept before they are used, and gone with the sign-in
 cargo test -p mm-server --test imap_wire           # every session call against a recorder of the bytes, with hostile names and terms
 cargo test -p mm-server --test stopping            # what a SIGINT and a SIGTERM leave of mailmind-server, and that neither waits for a silent mail server
 cargo test -p mm-store --test maintenance          # db compact and db rethread
@@ -46,6 +48,7 @@ cargo test -p mm-store --test export_archive       # the mail as an archive of .
 
 ```bash
 uv run pytest tests/api/test_http_views.py tests/api/test_http_views_beyond_folders.py   # each kind of list held as a view: what it holds, what it sends as it scrolls and as mail changes
+uv run pytest tests/api/test_http_account_sign_in.py       # signing in to an account with Microsoft: saved once its mail opens, its token renewed, a sign-in that ended
 uv run pytest tests/api/test_http_commands.py              # a change to mail asked over HTTP: on the mail server, in the lists, and refused
 uv run pytest tests/api/test_http_malformed_input.py       # a request that won't read gets the 400, never the 500: the cases, and two walks of every POST route
 uv run pytest tests/api/test_http_perimeter_matrix.py      # every route against each way a request can be wrong: refused by the perimeter, and nothing written
@@ -211,6 +214,11 @@ The fixtures, from the bottom up:
   the one a domain's mail servers are asked of by the server a test starts, which `MAILMIND_TEST_DNS` names it to
   (`mm-served` hands it to the server through its seams). Without it no test asks any nameserver, nor reads which this
   computer's are, and every domain's mail servers are none.
+- `microsoft` starts a stand-in for Microsoft's sign-in on loopback (`tests/fakes/microsoft_sign_in.py`), which
+  `MAILMIND_TEST_SIGN_IN` names the server to with the ports its accounts' mail is at, the world's own IMAP and SMTP
+  servers (`mm-served` hands it to the server through its seams). Those take the tokens it gives, each for the mailbox
+  it was given for alone. A test says who signs in there, ends a grant, or has it answer with trouble. Without it no
+  provider is offered, as in a release that names no client id ([microsoft.md](microsoft.md)).
 - `local_ai` starts fake model servers on this Mac (`tests/fakes/openai_api.py`, taking any request) named Ollama and
   LM Studio, with llama.cpp between them at a port nothing listens on: the only ones `GET /api/ai/local` asks, which
   `MAILMIND_TEST_LOCAL_AI` names them to (`name=url` pairs between `;`; `mm-served` hands it to the server through its

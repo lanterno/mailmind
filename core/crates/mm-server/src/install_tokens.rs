@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use mm_accounts::Directory;
 use mm_accounts::logins::Logins;
 use mm_accounts::ports::{AccessTokens, AccountEvents};
+use mm_accounts::sign_in::SignInWith;
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Keychain, Outside, Secret};
 use mm_oauth::{OAuthError, Tokens};
@@ -148,8 +149,8 @@ impl InstallTokens {
 }
 
 impl AccessTokens for InstallTokens {
-    fn access_token(&self, email: &str) -> Result<Secret, Fault> {
-        if self.bound.get().is_some() && !self.theirs(email) {
+    fn access_token(&self, email: &str, with: Option<SignInWith>) -> Result<Secret, Fault> {
+        if with.is_some() || self.bound.get().is_some() && !self.theirs(email) {
             return Err(NOT_THEIRS);
         }
         self.access()
@@ -159,5 +160,10 @@ impl AccessTokens for InstallTokens {
         if self.theirs(email) {
             self.held.refused();
         }
+    }
+
+    /// The mailbox goes with its person, and so do their sealed items.
+    fn let_go(&self, _email: &str) -> Result<(), Fault> {
+        Ok(())
     }
 }

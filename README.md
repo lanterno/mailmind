@@ -682,8 +682,8 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   provider's app password is made beside the password. Gmail shows the three steps to an App Password and takes it as
   Google shows it, spaces and all. Any other address is Other IMAP, with its incoming and outgoing (SMTP) servers
   typed; editing one leaves an outgoing server it never saved following its incoming host. Microsoft's accounts are
-  recognised, and told they can't be added until MailMind can sign in to Microsoft
-  ([#47](https://github.com/lanterno/mailmind/issues/47)). A test of an account logs in at its outgoing server too, and
+  recognised, and told they can't be added until MailMind is registered with Microsoft
+  ([docs/microsoft.md](docs/microsoft.md)). A test of an account logs in at its outgoing server too, and
   a connection is tested as soon as it is saved; the Mac app's first run tests it before saving. A Proton account logs
   in with the Bridge's password, which only a saved account is tested with, so a new one is tested once it is added.
 - **A failed login says what to do next.** In plain words, by what went wrong: a password refused (with the provider's
@@ -932,8 +932,9 @@ Before you add an account:
   one. **iCloud, Yahoo, AOL and Fastmail** each take an app password of their own too, linked the same way.
 - **Proton** needs [Proton Mail Bridge](https://proton.me/mail/bridge) installed and running, which takes a paid
   Proton plan; MailMind logs in with the Bridge's password.
-- **Outlook, Hotmail and Microsoft 365** aren't supported yet: they need Microsoft's own sign-in
-  ([#47](https://github.com/lanterno/mailmind/issues/47)), and Settings says so before it asks for a password.
+- **Outlook, Hotmail and Microsoft 365** aren't supported yet: they need Microsoft's own sign-in, which waits for
+  MailMind to be registered there ([docs/microsoft.md](docs/microsoft.md)), and Settings says so before it asks for a
+  password.
 - **AI is off** until you turn it on in **Settings › AI**, which says first what it would send, and to whom. It needs a
   key from the provider you choose, billed by them per use, or a model on this Mac.
 - **Read only**, in **Settings › General**, lets you look around with MailMind changing nothing on your mail servers.
@@ -1098,8 +1099,9 @@ set `MAILMIND_WARM_FOLDERS` decides over it.
   supported yet: iCloud lets other mail apps sign in only with the @icloud.com address, so Settings says to add that
   address instead, where the custom address's mail arrives too. Yahoo Japan (yahoo.co.jp) is another company's, with
   servers of its own: type them in as Other IMAP.
-- **Microsoft** (Outlook, Hotmail, Live, Microsoft 365) — not yet: these accounts need Microsoft's own sign-in
-  ([#47](https://github.com/lanterno/mailmind/issues/47)), and Settings says so before any password is asked.
+- **Microsoft** (Outlook, Hotmail, Live, Microsoft 365) — not yet: these accounts need Microsoft's own sign-in, and
+  Settings says so before any password is asked. The page has it once `MAILMIND_MICROSOFT_CLIENT` names an app
+  registered with Microsoft, which [docs/microsoft.md](docs/microsoft.md) shows how to do.
 - **Proton** — install and run Proton Mail Bridge, then supply the Bridge
   password via `MAILMIND_PROTON_BRIDGE_PASS`, a 1Password item
   (`MAILMIND_PROTON_OP_ITEM`), or the login Keychain (`proton-bridge-password`, which the
@@ -1160,6 +1162,7 @@ Syncing, summaries, the expiry rules and the reconcile run by themselves while t
 | `ANTHROPIC_BASE_URL` | Send API calls somewhere other than `https://api.anthropic.com` (a proxy). It is held to the rules a URL chosen in Settings is: https, or plain http only to 127.0.0.1, ::1 or localhost; a port from 1 to 65535 where it names one, never an empty one (`https://proxy.example.test:/`); no user, password, query or fragment; and no IPvFuture or zone in brackets (`https://[fe80::1%25en0]/`). One that breaks them sends nothing: Claude is unreachable. |
 | `MAILMIND_WARM_FOLDERS=1` | Also sync each account's Drafts / Archive / Sent alongside INBOX, so search and threading cover more than the inbox. Off by default; set to `1` (or `all`) for every account, or a comma-separated list of addresses. |
 | `MAILMIND_MCP=1` | Let the programs `mailmind-server mcp add` gave a token read your mail at `/mcp` ([docs/mcp.md](docs/mcp.md)). `mailmind-server mcp serve` does without it. Off by default, and never on in a webmail install. The Mac app has a switch of its own in Settings instead. |
+| `MAILMIND_MICROSOFT_CLIENT` | The client id **Sign in with Microsoft** goes by, of an app you registered with Microsoft ([docs/microsoft.md](docs/microsoft.md)). It is no secret. Unset, Settings doesn't offer it. Read by the app on your own computer; a webmail install never offers it. |
 | `MAILMIND_RECONCILE_SECS` | Target seconds for one full ghost-prune cycle across all accounts (default `1800`; `0` disables). |
 | `MAILMIND_EXPIRE_SECS` | Seconds between expiry-rule passes (default `3600`; `0` disables). Never runs read-only. |
 | `MAILMIND_NO_DRAFT_TICK=1` | Disable the background reply pre-drafter (also implied by read-only). |

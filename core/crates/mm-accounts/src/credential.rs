@@ -5,14 +5,19 @@
 //! { "op": "op://Vault/Item/Field" }                          the 1Password CLI, or a list of references tried in order
 //! { "env": "ENV_VAR_NAME" }                                  an environment variable
 //! { "proton_bridge": true }                                  the Proton Mail Bridge password
+//! { "signed_in": "microsoft" }                               a sign-in with the account's provider, in the browser
 //! { "session": "install" }                                   the person's sign-in: a token for the install's mailbox
 //! ```
 //!
 //! A session credential is written only by provisioning (`Directory::provision`), never from a request
 //! (`credential_from` refuses it): the token it logs in with is the sign-in's, read through `AccessTokens`.
 //!
-//! An entry naming two gets the first of keychain, env, proton_bridge, op, session; one naming plain, or a bare string, reads
-//! as the style "plain" only so it can be refused. No credential may name the item the database's key is kept in.
+//! A signed-in credential is written only once a sign-in has worked (`Directory::signed_in`), and so never from a
+//! request either: its token is `AccessTokens`' too, which keeps what renews it in the Keychain.
+//!
+//! An entry naming two gets the first of keychain, env, proton_bridge, op, signed_in, session; one naming plain, or a
+//! bare string, reads as the style "plain" only so it can be refused. No credential may name the item the database's key
+//! is kept in.
 //!
 //! The file never holds a secret itself. A password a person wrote there, as a plain credential or under a key of
 //! the entry's own (`PASSWORD_KEYS`), is never used: the account says so (`only_in_file`), and Settings keeps one
@@ -24,6 +29,8 @@ use mm_kernel::parsed::truthy;
 use mm_kernel::seams::Secret;
 use mm_kernel::{parsed, text};
 use serde_json::{Map, Value, json};
+
+use crate::sign_in::SignInWith;
 
 /// The Keychain item the database's key is kept in, which no credential may name.
 pub const DATABASE_KEY_ITEM: &str = "database-key";
@@ -73,6 +80,14 @@ pub const SESSION: &str = "install";
 /// What a request that asks for a session credential is told.
 pub const SESSION_REFUSED: &str = "a sign-in credential is the install's own, set when you sign in";
 
+/// What a request that asks for a signed-in credential is told.
+pub const SIGNED_IN_REFUSED: &str = "this account signs in with its provider, in the browser";
+
+/// The credential of an account its person signed in to with its provider.
+pub fn signed_in_credential(with: SignInWith) -> Value {
+    json!({"signed_in": with.id()})
+}
+
 /// The credential a provisioned mailbox logs in with: the person's sign-in.
 pub fn session_credential() -> Value {
     json!({"session": SESSION})
@@ -121,6 +136,8 @@ pub enum Style {
     Op,
     Env,
     ProtonBridge,
+    /// A sign-in with the account's provider: a bearer token, never a password.
+    SignedIn,
     /// The person's sign-in to the install: a bearer token, never a password.
     Session,
     Unknown,
@@ -134,6 +151,7 @@ impl Style {
             Style::Op => "op",
             Style::Env => "env",
             Style::ProtonBridge => "proton_bridge",
+            Style::SignedIn => "signed_in",
             Style::Session => "session",
             Style::Unknown => "unknown",
         }
@@ -185,6 +203,9 @@ impl CredentialRef {
         if let Some(refs) = cred.get("op") {
             return of(Style::Op, refs);
         }
+        if let Some(with) = cred.get("signed_in").and_then(Value::as_str).and_then(SignInWith::from_id) {
+            return of(Style::SignedIn, &json!(with.id()));
+        }
         if cred.get("session").and_then(Value::as_str) == Some(SESSION) {
             return of(Style::Session, &Value::String(SESSION.to_owned()));
         }
@@ -197,6 +218,19 @@ impl CredentialRef {
             Some(Style::Keychain) => self.named.as_str(),
             _ => None,
         }
+    }
+
+    /// The provider a signed-in credential names.
+    pub fn signed_in_with(&self) -> Option<SignInWith> {
+        match self.style {
+            Some(Style::SignedIn) => self.named.as_str().and_then(SignInWith::from_id),
+            _ => None,
+        }
+    }
+
+    /// Whether it logs in with a token and not a password: one refused is cured by a fresh one, or by signing in again.
+    pub fn takes_a_token(&self) -> bool {
+        matches!(self.style, Some(Style::SignedIn | Style::Session))
     }
 
     /// The variable an env credential names.
@@ -237,6 +271,7 @@ impl CredentialRef {
             Some(Style::Op) => json!({"style": "op", "set": truthy(&self.named), "ref": self.named}),
             Some(Style::Env) => json!({"style": "env", "set": truthy(&self.named), "var": self.named}),
             Some(Style::Unknown) => json!({"style": "unknown", "set": false}),
+            Some(Style::SignedIn) => json!({"style": "signed_in", "set": true, "with": self.named}),
             // The sign-in holds the token: the file names only that it is the install's.
             Some(Style::Session) => json!({"style": "session", "set": true}),
             // A secret the file holds itself is never used, so none is set.
@@ -292,6 +327,7 @@ pub fn credential_from(asked: Option<&Value>) -> Result<Option<Asked>, Problem> 
             _ => Err(Problem::refused("environment variable name required")),
         },
         Some("proton_bridge") => Ok(Some(Asked::Stored(json!({"proton_bridge": true})))),
+        Some("signed_in") => Err(Problem::refused(SIGNED_IN_REFUSED)),
         // Only provisioning writes one, for the mailbox a person signed in to.
         Some("session") => Err(Problem::refused(SESSION_REFUSED)),
         _ => Ok(None),

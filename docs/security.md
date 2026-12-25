@@ -70,6 +70,17 @@ passwords the file holds, and nothing shows what was written: `Account` leaves i
 style `plain`, not set. A password typed in Settings is kept in the Keychain and takes the written one out of the
 file. No credential may name the database's key.
 
+An account signed in to with its provider ([microsoft.md](microsoft.md)) has no password to keep. The file says
+`{"signed_in": "microsoft"}` and names no item: the refresh token is the item `sign-in:<address>`, which goes with the
+account, and the access token is held in memory alone (`mm-server`'s `account_tokens`, `held_tokens`). The app is a
+public client, so it has a client id and no secret; PKCE ties the code to the sign-in that asked for it. The browser's
+answer comes to a port on 127.0.0.1 that the system picks, open while a sign-in is under way and ten minutes at most. It
+takes one answer, with that sign-in's `state`, and answers every request with a fixed page that names nobody. An
+account is saved only once its own mailbox has let the token in. The token goes to that provider's servers alone: no
+request names the servers a sign-in is for (`presets::signed_in_at`), and none may change those of an account signed in
+to, unless it gives the account a password (`account::refuse_signed_in_moves`). A webmail person is offered no sign-in.
+No code, token or address of a provider's page is logged.
+
 Settings keep each AI provider's key and the Proton Bridge's password the same way: `POST /api/ai/key`
 (`{provider, key}`) keeps the key in `<provider>-api-key` and names it in the config's
 `<provider>_api_key` one version on (`Directory::set_api_key`), and `POST /api/ai/key/clear` (`{provider}`) takes the

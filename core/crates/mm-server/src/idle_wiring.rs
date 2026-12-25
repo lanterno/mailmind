@@ -18,7 +18,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use mm_accounts::credential::{CredentialRef, Style};
+use mm_accounts::credential::CredentialRef;
 use mm_accounts::ports::{AccountChange, AccountEvents};
 use mm_accounts::{Account, Directory};
 use mm_kernel::errors::Fault;
@@ -161,7 +161,7 @@ pub(crate) fn realtime(
 /// Whether any account logs in with a webmail person's token.
 fn by_token(directory: &Directory) -> bool {
     directory.accounts().is_ok_and(|accounts| {
-        accounts.iter().any(|account| CredentialRef::parse(Some(&account.credential)).style == Some(Style::Session))
+        accounts.iter().any(|account| CredentialRef::parse(Some(&account.credential)).takes_a_token())
     })
 }
 

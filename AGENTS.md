@@ -62,7 +62,8 @@ model and its use cases, and says what it needs of the world as traits in its `p
 the clock, and none depends on another. `mm-kernel` is what they share (names, refusals, a message's identity, the seams
 `Clock`, `Outside` and `Keychain`, the log), `mm-content` reads what a message holds, `mm-store` is the encrypted database
 and implements the contexts' ports, and the protocols are crates of their own on `mm-net` (`mm-imap`, `mm-smtp`,
-`mm-claude`, `mm-openai`). `mm-mcp` is the tools other programs read the mail by, the same in every client ([docs/mcp.md](docs/mcp.md)).
+`mm-oauth`, `mm-claude`, `mm-openai`). `mm-mcp` is the tools other programs read the mail by, the same in every client
+([docs/mcp.md](docs/mcp.md)).
 `mm-server` binds them (`app.rs` and the `*_wiring.rs` modules) and is the HTTP adapter, on axum;
 `mm-host` runs the same app inside the Mac app's process.
 
@@ -140,6 +141,7 @@ The docs below say why. These are the ones a change can break without noticing:
 | The crates and how they layer, the seams, what `mm-server` binds | [docs/architecture.md](docs/architecture.md), [core/CLAUDE.md](core/CLAUDE.md) |
 | One context's model and adapters | [docs/contexts.md](docs/contexts.md) |
 | The mail other programs read: the MCP tools, their tokens, `/mcp`; trying it on a Mac | [docs/mcp.md](docs/mcp.md), [docs/programs-on-a-mac.md](docs/programs-on-a-mac.md) |
+| Signing in with Microsoft: MailMind's registration, the tokens | [docs/microsoft.md](docs/microsoft.md) |
 | Routes, schemas, problem documents | [docs/routing.md](docs/routing.md) |
 | The database, migrations, upgrades | [docs/migrations.md](docs/migrations.md) |
 | IMAP gates, workers, IDLE, the pool | [docs/concurrency.md](docs/concurrency.md) |

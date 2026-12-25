@@ -46,13 +46,17 @@ pub const MAIL_SMTP_PORT: &str = "MAILMIND_MAIL_SMTP_PORT";
 /// token is for (`mailmind-server mcp`). Unset, or anything but on, the path answers nothing.
 pub const MCP: &str = "MAILMIND_MCP";
 
+/// The client id of the app registered with Microsoft that a person's own MailMind signs in as, in place of this
+/// build's (`real::MICROSOFT_CLIENT`). It is no secret: an installed app has none.
+pub const MICROSOFT_CLIENT: &str = "MAILMIND_MICROSOFT_CLIENT";
+
 /// Where the provider is reached from this machine when `SIGN_IN_VIA` says nowhere: Stalwart's loopback listener.
 pub const DEFAULT_SIGN_IN_VIA: &str = "http://127.0.0.1:8080";
 /// The client id when `SIGN_IN_CLIENT` says none: the one the install provisions.
 pub const DEFAULT_SIGN_IN_CLIENT: &str = "mailmind-webmail";
 
 /// Every variable the app reads, and what it is for.
-pub const VARIABLES: [(&str, &str); 27] = [
+pub const VARIABLES: [(&str, &str); 28] = [
     (HOME, "The data directory (settings). Unset, the repo root. It must exist."),
     (WEB_DIR, "The folder of the page's build the server serves. Unset, the repo's web/dist. It must exist."),
     (
@@ -73,6 +77,10 @@ pub const VARIABLES: [(&str, &str); 27] = [
     (MAIL_IMAP_PORT, "The mail host's IMAP port, TLS from the first byte. Unset, 993."),
     (MAIL_SMTP_PORT, "The mail host's SMTP submission port, TLS from the first byte. Unset, 465."),
     (MCP, "Let programs on this machine read mail over MCP at /mcp, each with a token of its own. Unset, off."),
+    (
+        MICROSOFT_CLIENT,
+        "The client id Sign in with Microsoft goes by (docs/microsoft.md). Unset, this build's, or it isn't offered.",
+    ),
     ("MAILMIND_PROFILE", "How the process runs (profile): full, or read-only, which writes nothing outside."),
     ("MAILMIND_NOSYNC", "The older switch for the read-only profile, which wins over MAILMIND_PROFILE."),
     (
@@ -116,9 +124,9 @@ pub const PERSON_VARIABLES: [&str; 12] = [
 pub const PERSON_PROCESS_VARIABLES: [&str; 1] = ["TZ"];
 
 /// The variables in `VARIABLES` the install alone reads, which a person's App never sees: its paths and its names,
-/// and every secret (the database's key, the Claude API key, the Bridge's password and 1Password item), and how the
-/// install signs people in and where its mail server is.
-pub const INSTALL_ONLY: [&str; 15] = [
+/// and every secret (the database's key, the Claude API key, the Bridge's password and 1Password item), how the install
+/// signs people in and where its mail server is, and what a webmail person isn't offered (`MCP`, `MICROSOFT_CLIENT`).
+pub const INSTALL_ONLY: [&str; 16] = [
     HOME,
     WEB_DIR,
     INSTALL_KEY_FILE,
@@ -130,6 +138,7 @@ pub const INSTALL_ONLY: [&str; 15] = [
     MAIL_IMAP_PORT,
     MAIL_SMTP_PORT,
     MCP,
+    MICROSOFT_CLIENT,
     DB_KEY,
     "MAILMIND_PROTON_BRIDGE_PASS",
     "MAILMIND_PROTON_OP_ITEM",
@@ -500,6 +509,11 @@ impl Environment {
     /// ANTHROPIC_BASE_URL: where API calls go, None for the API's own address.
     pub fn anthropic_base_url(&self) -> Option<String> {
         self.raw("ANTHROPIC_BASE_URL").filter(|url| !url.is_empty()).map(str::to_owned)
+    }
+
+    /// MAILMIND_MICROSOFT_CLIENT: the client id Sign in with Microsoft goes by. Empty counts as unset.
+    pub fn microsoft_client(&self) -> Option<&str> {
+        self.raw(MICROSOFT_CLIENT).map(str::trim).filter(|id| !id.is_empty())
     }
 
     /// MAILMIND_MODEL: the Claude model every feature asks, without the space around it (`mm_kernel::text::strip`);

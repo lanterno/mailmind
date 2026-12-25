@@ -2,10 +2,14 @@
 //!
 //! What every sign-in shares is here: the PKCE verifier and the random values one is made of, and the exchange with a
 //! token endpoint, which gives tokens for a code or for a refresh token. `mm-stalwart` signs a webmail person in by it.
+//! `installed` is the sign-in of an app on a person's own computer, in their browser, whose answer comes back to a port
+//! on this machine.
 //!
 //! Each exchange is a connection of its own with a short time limit (`TIMEOUT`), and its host is asked of `Outside`
 //! first. A secret (a client's, a verifier, a token) never prints and is wiped when dropped; an error names only its
 //! class and a fixed reason, never what was sent or answered.
+
+pub mod installed;
 
 use std::fmt;
 use std::time::Duration;
