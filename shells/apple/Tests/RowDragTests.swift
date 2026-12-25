@@ -118,7 +118,7 @@ final class RowDragTests: XCTestCase {
 /// A drag of the list's rows as AppKit tells a view of one over it: where the pointer is, what its source allows, and
 /// what it carries, on a pasteboard of its own.
 @MainActor
-private final class Drag: NSObject, NSDraggingInfo {
+private final class Drag: NSObject, @MainActor NSDraggingInfo {
     let draggingDestinationWindow: NSWindow?
     let draggingLocation: NSPoint
     let draggingSourceOperationMask: NSDragOperation
