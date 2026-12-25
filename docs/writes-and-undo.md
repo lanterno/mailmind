@@ -138,7 +138,10 @@
 - A search by Message-ID that finds nothing is checked against the folder's newest 100 messages, whose own Message-IDs
   are fetched (`Session::with_message_id`, in `mm_imap::commands`). A Stalwart as it comes keeps no header in its search
   index and answers such a search with nothing, and a message just filed takes a moment to be in one: believed, that
-  would refuse an Undo, leave an old draft beside the new and send an interrupted send twice.
+  would refuse an Undo, leave an old draft beside the new and send an interrupted send twice. Many are searched for at
+  once, forty Message-IDs to a search, and the headers of what it finds say which is which
+  (`MailServer::under_message_ids`): a sweep's Undo, Gmail's archive and what an Undo reads back all ask so. A server that
+  refuses such a search is asked for each alone.
 - A sync stores no copy flagged `\Deleted` (its searches ask `UNDELETED`, `FolderPlan::search`): such a copy is on
   its way out, as a mail client hides it. An original a refused EXPUNGE left flagged in the Inbox is not listed beside
   the copy an Undo brings back. A sweep and an expiry rule's rounds look past it too (`Search::Undeleted` and

@@ -229,6 +229,25 @@ pub trait MailServer: MailSession {
     }
     /// The UIDs a search found, in order.
     fn search(&mut self, criteria: Search<'_>) -> Result<Vec<u32>, ServerError>;
+    /// The messages under each of these Message-IDs, their UIDs in order, by the Message-ID as it is given: what as many
+    /// searches find (`Search::MessageId`, or `UndeletedMessageId`), in as few as the server takes. One it finds none
+    /// under is left out, and so is one it refuses to search for.
+    fn under_message_ids(
+        &mut self,
+        message_ids: &[&str],
+        undeleted: bool,
+    ) -> Result<BTreeMap<String, Vec<u32>>, ServerError> {
+        let mut under = BTreeMap::new();
+        for id in message_ids.iter().filter(|id| !id.is_empty()) {
+            match self.search(if undeleted { Search::UndeletedMessageId(id) } else { Search::MessageId(id) }) {
+                Ok(uids) if uids.is_empty() => {}
+                Ok(uids) => drop(under.insert((*id).to_owned(), uids)),
+                Err(ServerError::Refused(_)) => {}
+                Err(other) => return Err(other),
+            }
+        }
+        Ok(under)
+    }
     fn flags(&mut self, uids: &[u32]) -> Result<BTreeMap<u32, Vec<String>>, ServerError>;
     /// Before any select: whether the server keeps mod-sequences for this connection from now on.
     fn enable_condstore(&mut self) -> Result<bool, ServerError>;
@@ -488,6 +507,14 @@ impl MailServer for ReadOnly {
 
     fn search(&mut self, criteria: Search<'_>) -> Result<Vec<u32>, ServerError> {
         self.0.search(criteria)
+    }
+
+    fn under_message_ids(
+        &mut self,
+        message_ids: &[&str],
+        undeleted: bool,
+    ) -> Result<BTreeMap<String, Vec<u32>>, ServerError> {
+        self.0.under_message_ids(message_ids, undeleted)
     }
 
     fn flags(&mut self, uids: &[u32]) -> Result<BTreeMap<u32, Vec<String>>, ServerError> {

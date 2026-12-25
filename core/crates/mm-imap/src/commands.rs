@@ -23,6 +23,8 @@ const REFUSED: &str = "error";
 
 /// How many of a folder's newest messages are read for their own Message-ID where the server's search finds none.
 const NEWEST: u32 = 100;
+/// How many Message-IDs one search asks for, so no command line grows too long.
+const MESSAGE_IDS: usize = 40;
 
 fn uid_set(uids: &[u32]) -> String {
     uids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
@@ -113,24 +115,79 @@ impl Session {
     /// does as it comes) or that a message only just filed isn't in yet, so a search that finds none isn't believed
     /// alone: the folder's newest messages, where what was just sent, saved or moved is, are asked for theirs.
     fn with_message_id(&mut self, id: &str, undeleted: bool) -> Result<Vec<u32>, ServerError> {
-        let only = if undeleted { "UNDELETED " } else { "" };
-        let found = self.searched(&format!("{only}HEADER Message-ID {}", quoted(id)?))?;
-        let wanted = bare(id);
-        if !found.is_empty() || wanted.is_empty() || self.exists == 0 {
+        let found = self.searched(&format!("{}{}", only(undeleted), message_id_key(id)?))?;
+        if !found.is_empty() || bare(id).is_empty() {
             return Ok(found);
         }
+        Ok(self.newest_named(undeleted)?.remove(bare(id)).unwrap_or_default())
+    }
+
+    /// The folder's newest messages by the Message-ID each holds, bare, their UIDs lowest first.
+    fn newest_named(&mut self, undeleted: bool) -> Result<BTreeMap<String, Vec<u32>>, ServerError> {
+        if self.exists == 0 {
+            return Ok(BTreeMap::new());
+        }
         let first = self.exists.saturating_sub(NEWEST - 1).max(1);
-        // Whatever the server won't send of them is not found, as its search said.
-        let (newest, _) =
-            self.fetched_in_part(&format!("FETCH {first}:* (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"))?;
-        let mut found: Vec<u32> = newest
-            .into_iter()
-            .filter(|f| !(undeleted && f.flags.iter().flatten().any(|flag| flag.eq_ignore_ascii_case("\\Deleted"))))
-            .filter(|f| f.section.as_deref().is_some_and(|raw| own_message_id(raw) == wanted))
-            .filter_map(|f| f.uid)
-            .collect();
-        found.sort_unstable();
-        Ok(found)
+        self.named(&format!("FETCH {first}:*"), undeleted)
+    }
+
+    /// The messages that `fetch` (a FETCH and its set) names, by the Message-ID each holds, bare, their UIDs lowest
+    /// first. Whatever the server won't send of them is left out.
+    fn named(&mut self, fetch: &str, undeleted: bool) -> Result<BTreeMap<String, Vec<u32>>, ServerError> {
+        let (sent, _) = self.fetched_in_part(&format!("{fetch} (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"))?;
+        let mut named: BTreeMap<String, Vec<u32>> = BTreeMap::new();
+        for message in sent {
+            let deleted = message.flags.iter().flatten().any(|flag| flag.eq_ignore_ascii_case("\\Deleted"));
+            if let (Some(uid), Some(raw), false) = (message.uid, message.section, undeleted && deleted) {
+                named.entry(own_message_id(&raw)).or_default().push(uid);
+            }
+        }
+        named.values_mut().for_each(|uids| uids.sort_unstable());
+        Ok(named)
+    }
+
+    /// The messages under each of `ids`, bare: one search for them all, and what each it finds is under.
+    fn under_any(&mut self, ids: &[&str], undeleted: bool) -> Result<BTreeMap<String, Vec<u32>>, ServerError> {
+        let keys = ids.iter().map(|id| message_id_key(id)).collect::<Result<Vec<_>, _>>()?;
+        let found = self.searched(&format!("{}{}", only(undeleted), any_of(&keys)))?;
+        if found.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        self.named(&format!("UID FETCH {}", uid_set(&found)), undeleted)
+    }
+
+    /// The same, a search for each: nothing under one the server finds none for or won't search for.
+    fn under_each(&mut self, ids: &[&str], undeleted: bool) -> Result<BTreeMap<String, Vec<u32>>, ServerError> {
+        let mut under = BTreeMap::new();
+        for id in ids {
+            let uids = match self.with_message_id(id, undeleted) {
+                Err(ServerError::Refused(_)) => Vec::new(),
+                found => found?,
+            };
+            under.insert(bare(id).to_owned(), uids);
+        }
+        Ok(under)
+    }
+}
+
+/// What a search leaves out: with `undeleted`, a copy flagged \Deleted.
+fn only(undeleted: bool) -> &'static str {
+    if undeleted { "UNDELETED " } else { "" }
+}
+
+fn message_id_key(id: &str) -> Result<String, ServerError> {
+    Ok(format!("HEADER Message-ID {}", quoted(id)?))
+}
+
+/// What any of `keys` finds. IMAP's OR takes two, so they pair up, no deeper than a server follows.
+fn any_of(keys: &[String]) -> String {
+    match keys {
+        [] => String::new(),
+        [key] => key.clone(),
+        keys => {
+            let (some, rest) = keys.split_at(keys.len() / 2);
+            format!("OR {} {}", any_of(some), any_of(rest))
+        }
     }
 }
 
@@ -229,6 +286,34 @@ impl MailServer for Session {
             Search::UndeletedFrom(text) => format!("UNDELETED FROM {}", quoted(text)?),
         };
         self.searched(&criteria)
+    }
+
+    /// As many at a search as `MESSAGE_IDS`, and what no search finds looked for among the folder's newest
+    /// (`with_message_id`). A server that refuses to search for several is asked for each alone, as it is where no
+    /// search can name one of them.
+    fn under_message_ids(
+        &mut self,
+        message_ids: &[&str],
+        undeleted: bool,
+    ) -> Result<BTreeMap<String, Vec<u32>>, ServerError> {
+        let mut named = BTreeMap::new();
+        let mut ids: Vec<&str> = message_ids.iter().copied().filter(|id| !bare(id).is_empty()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        for some in ids.chunks(MESSAGE_IDS) {
+            let found = if some.len() > 1 { self.under_any(some, undeleted) } else { self.under_each(some, undeleted) };
+            named.extend(match found {
+                Err(ServerError::Refused(_)) => self.under_each(some, undeleted)?,
+                found => found?,
+            });
+        }
+        if ids.iter().any(|id| !named.contains_key(bare(id))) {
+            for (id, uids) in self.newest_named(undeleted)? {
+                named.entry(id).or_insert(uids);
+            }
+        }
+        let under = ids.into_iter().filter_map(|id| Some((id.to_owned(), named.get(bare(id))?.clone())));
+        Ok(under.filter(|(_, uids)| !uids.is_empty()).collect())
     }
 
     fn flags(&mut self, uids: &[u32]) -> Result<BTreeMap<u32, Vec<String>>, ServerError> {

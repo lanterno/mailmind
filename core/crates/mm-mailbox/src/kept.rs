@@ -610,6 +610,14 @@ impl MailServer for Lent {
         self.in_folder(|s| s.search(criteria))
     }
 
+    fn under_message_ids(
+        &mut self,
+        message_ids: &[&str],
+        undeleted: bool,
+    ) -> Result<BTreeMap<String, Vec<u32>>, ServerError> {
+        self.in_folder(|s| s.under_message_ids(message_ids, undeleted))
+    }
+
     fn flags(&mut self, uids: &[u32]) -> Result<BTreeMap<u32, Vec<String>>, ServerError> {
         self.in_folder(|s| s.flags(uids))
     }

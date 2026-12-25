@@ -205,8 +205,8 @@ fn copy_in(
 /// Where each message is in `folder`, selected here, by its Message-ID: the newest copy, as `copy_in` finds one.
 fn newest_of_each(s: &mut dyn MailServer, folder: &str, mids: &[&str]) -> Result<Vec<Option<ServerCopy>>, ServerError> {
     let Some(there) = if_said(s.select(folder, true))? else { return Ok(vec![None; mids.len()]) };
-    let newest = |mid: &&str| Ok(found_by_message_id(s, mid)?.map(|uid| there.copy(folder, uid)));
-    mids.iter().map(newest).collect()
+    let under = s.under_message_ids(mids, false)?;
+    Ok(mids.iter().map(|mid| under.get(*mid)?.last().map(|uid| there.copy(folder, *uid))).collect())
 }
 
 /// The UID a change acts on in the folder it was asked in, just selected.
@@ -589,12 +589,10 @@ impl ServerOps {
     ) -> Result<Vec<bool>, ServerError> {
         self.on_server(account, None, |s| {
             s.select(search_folder, false)?;
-            let mut found: Vec<Option<u32>> = Vec::with_capacity(message_ids.len());
-            for mid in message_ids {
-                // The newest of those under it that isn't another's here already, nor on its way out.
-                let there = if_said(s.search(Search::UndeletedMessageId(mid)))?.unwrap_or_default();
-                found.push(there.into_iter().filter(|uid| !found.contains(&Some(*uid))).max());
-            }
+            let mids: Vec<&str> = message_ids.iter().map(String::as_str).collect();
+            let mut under = s.under_message_ids(&mids, true)?;
+            // The newest of those under it that isn't another's here already, nor on its way out.
+            let found: Vec<Option<u32>> = mids.iter().map(|mid| under.get_mut(*mid)?.pop()).collect();
             let mut back = vec![false; message_ids.len()];
             let at: Vec<(usize, u32)> = found.iter().enumerate().filter_map(|(k, uid)| Some((k, (*uid)?))).collect();
             for chunk in at.chunks(BACK_BATCH) {
@@ -616,9 +614,9 @@ impl ServerOps {
             let missing: Vec<usize> = (0..message_ids.len()).filter(|k| found[*k].is_none()).collect();
             if !missing.is_empty() {
                 s.select(dest_folder, true)?;
+                let under = s.under_message_ids(&missing.iter().map(|k| mids[*k]).collect::<Vec<_>>(), true)?;
                 for k in missing {
-                    let there =
-                        if_said(s.search(Search::UndeletedMessageId(&message_ids[k])))?.unwrap_or_default().len();
+                    let there = under.get(mids[k]).map_or(0, Vec::len);
                     let back_already = message_ids.iter().zip(&back).filter(|(mid, b)| **b && **mid == message_ids[k]);
                     back[k] = there > back_already.count();
                 }

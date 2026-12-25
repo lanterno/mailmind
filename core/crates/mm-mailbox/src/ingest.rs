@@ -41,8 +41,7 @@ use crate::flights::{Flight, Flights};
 use crate::folders::Folders;
 use crate::listing::SNIPPET_CHARS;
 use crate::session::{
-    HEADER_BATCH, HEADER_FIELDS, Headers, MailServer, MailServers, Search, ServerError, found_by_message_id,
-    renumbered, select_or_gone,
+    HEADER_BATCH, HEADER_FIELDS, Headers, MailServer, MailServers, Search, ServerError, renumbered, select_or_gone,
 };
 use crate::sync_plan::{self, FLAG_REFRESH, OLDER_FLAG_REFRESH, Scan, Step};
 use crate::sync_ports::{
@@ -465,11 +464,8 @@ impl Ingest {
             return Ok(0);
         }
         self.ingest_found(account, folder, true, |s| {
-            let mut uids = Vec::with_capacity(message_ids.len());
-            for mid in message_ids.iter().filter(|mid| !mid.is_empty()) {
-                uids.extend(found_by_message_id(s, mid)?);
-            }
-            Ok(uids)
+            let mids: Vec<&str> = message_ids.iter().map(String::as_str).collect();
+            Ok(s.under_message_ids(&mids, false)?.values().filter_map(|uids| uids.last().copied()).collect())
         })
     }
 
