@@ -208,16 +208,22 @@ jobs:
         run: docker build -f deploy/Dockerfile -t mailmind-server:local .
 
       # Each person's IMAP and SMTP on loopback (MAILMIND_MAIL_HOST): Stalwart's certificate is its own here, pinned on
-      # loopback, as no Let's Encrypt reaches CI.
+      # loopback, as no Let's Encrypt reaches CI. Some of GitHub's runners keep a proxy of their own on 127.0.0.2:443,
+      # beside which Caddy can't take the port on every address, so it takes it on the two the tests ask.
       - name: The install's names, fictional
         run: |
+          set -euo pipefail
+          outside=$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+          sed "s/^\tlocal_certs$/&\n\tdefault_bind 127.0.0.1 $outside/" deploy/ci/Caddyfile.internal \
+            > deploy/ci/Caddyfile.runner
+          grep -q "default_bind 127.0.0.1 [0-9]" deploy/ci/Caddyfile.runner
           cat > deploy/.env << 'NAMES'
           MAIL_DOMAIN=example.test
           MAIL_NAME=mail.example.test
           WEBMAIL_NAME=webmail.example.test
           ACME_EMAIL=postmaster@example.test
           STALWART_ACME=off
-          CADDYFILE=./ci/Caddyfile.internal
+          CADDYFILE=./ci/Caddyfile.runner
           MAILMIND_MAIL_HOST=127.0.0.1
           NAMES
 
@@ -322,7 +328,7 @@ jobs:
         if: failure()
         working-directory: deploy
         run: |
-          # Caddy has twice found 443 taken on the runner, by a program its log can't name.
+          # What holds Caddy's ports, which its own log can't name.
           sudo ss -Hltnp '( sport = :80 or sport = :443 )' || true
           docker compose logs --no-color --tail 300
           sudo journalctl -u mailmind-backup.service --no-pager --lines 100 || true

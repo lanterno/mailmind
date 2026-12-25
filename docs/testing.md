@@ -127,7 +127,8 @@ A customer's install — `tests/install` holds what `deploy/install.sh` makes, a
 install is on this machine, with `MAILMIND_INSTALL_ADMIN_FILE` naming a file (0600) holding the customer's admin as
 `admin:password`, which the install showed once (`tests/install/conftest.py`). Only CI's `install` job makes one, on an
 Ubuntu runner: it builds the image, writes `deploy/.env` with example.test's names (`STALWART_ACME=off`;
-`CADDYFILE=./ci/Caddyfile.internal`, whose certificates are Caddy's own authority's; `MAILMIND_MAIL_HOST=127.0.0.1`,
+`CADDYFILE=./ci/Caddyfile.runner`, which is `Caddyfile.internal`, whose certificates are Caddy's own authority's, on the
+two addresses the tests ask, as a runner may hold 443 on another; `MAILMIND_MAIL_HOST=127.0.0.1`,
 where the webmail pins Stalwart's own certificate on loopback), runs `INSTALL_NONINTERACTIVE=1 deploy/install.sh` as
 root, keeps the admin's password for the tests alone, and then runs, a step each: the perimeter (`-m install
 tests/install` without the three below: the names Caddy answers and refuses, registration shut, the API key and the
