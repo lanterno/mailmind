@@ -226,11 +226,12 @@ export function ConnectionForm({ row, signatureDefault, done, cancel, shell }: {
     else if (row) void testConnection({ email: row.email }, setTested, shell);
     else setTested({ kind: "err", text: "enter a password to test" });
   };
-  // Its sign-in saved the connection; its name and signature are the form's to add.
+  // Its sign-in saved the connection; its name and signature, where they were typed, are the form's to add.
   const signedIn = async (says: string | null) => {
     const address = row ? row.email ?? "" : email.trim();
     const named = { alias: alias.trim(), signature: signature.trim() };
-    if (!row && (named.alias || named.signature)) await post("/api/accounts/edit", { email: address, ...named }).catch(() => toast("Couldn’t keep its alias and signature"));
+    const changed = named.alias !== (row?.alias ?? "") || named.signature !== (row?.signature ?? "");
+    if (changed) await post("/api/accounts/edit", { email: address, ...named }).catch(() => toast("Couldn’t keep its alias and signature"));
     toast(says ?? `${row ? "Signed in to" : "Added"} ${shortAddress(address)}`);
     done(address);
   };
