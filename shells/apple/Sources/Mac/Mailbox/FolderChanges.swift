@@ -203,6 +203,7 @@ struct FolderSheet: View {
                         .font(.meadow(.ui, 14.5))
                         .foregroundStyle(meadow.ink)
                         .focused($naming)
+                        .takesKeyboard($naming)
                         .accessibilityLabel("Name")
                         .onSubmit(run)
                         .onExitCommand { close() }
@@ -231,10 +232,7 @@ struct FolderSheet: View {
             .padding(.horizontal, 16)
             .overlay(alignment: .top) { Rectangle().fill(meadow.line).frame(height: 1) }
         }
-        .onAppear {
-            name = Self.startingName(ask)
-            naming = asksName
-        }
+        .onAppear { name = Self.startingName(ask) }
     }
 
     /// What the name starts as: the name Move To was given, or the folder's own name as a person reads it, its

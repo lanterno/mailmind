@@ -298,6 +298,33 @@ final class DialogFocus {
     }
 }
 
+/// A dialog's field takes the keyboard as the dialog comes up. What had it lets it go only then, and the field of a
+/// dialog this one takes the place of (Move To's, as New Folder… is picked) only once that has faded, leaving the
+/// keyboard nowhere: it is asked for again after each, unless a field has it by then.
+struct TakesKeyboard: ViewModifier {
+    let focus: FocusState<Bool>.Binding
+    /// The dialog that took its place has faded by then (`WindowOverlays`' 120 ms).
+    static let afterTheFade: Duration = .milliseconds(250)
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            focus.wrappedValue = true
+            Task { @MainActor in focus.wrappedValue = true }
+            AppSeams.clock.after(Self.afterTheFade) {
+                guard !(NSApp?.keyWindow?.firstResponder is NSText) else { return }
+                // It may be said to have it still, and only a change is acted on.
+                focus.wrappedValue = false
+                Task { @MainActor in focus.wrappedValue = true }
+            }
+        }
+    }
+}
+
+extension View {
+    /// Its field, which `focus` says has the keyboard, takes it as this dialog comes up.
+    func takesKeyboard(_ focus: FocusState<Bool>.Binding) -> some View { modifier(TakesKeyboard(focus: focus)) }
+}
+
 /// Tells the window's `DialogFocus` which window it is, and when the keyboard moves in it.
 struct DialogFocusWindow: NSViewRepresentable {
     let focus: DialogFocus

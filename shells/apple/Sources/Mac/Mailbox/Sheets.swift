@@ -376,6 +376,7 @@ struct SaveViewSheet: View {
                     .font(.meadow(.ui, 14.5))
                     .foregroundStyle(meadow.ink)
                     .focused($naming)
+                    .takesKeyboard($naming)
                     .accessibilityLabel("Name")
                     .onSubmit(save)
                     .onExitCommand { close() }
@@ -392,10 +393,7 @@ struct SaveViewSheet: View {
             .padding(.horizontal, 16)
             .overlay(alignment: .top) { Rectangle().fill(meadow.line).frame(height: 1) }
         }
-        .onAppear {
-            name = String(query.prefix(40))
-            naming = true
-        }
+        .onAppear { name = String(query.prefix(40)) }
     }
 
     private func save() {
