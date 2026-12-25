@@ -13,6 +13,8 @@ final class LaneModel {
     private(set) var hasMore = false
     /// Set once the first read has come.
     private(set) var loaded = false
+    /// The month the paper trail shows ("2026-03"), chosen there or the one of the receipt opened; nil is the newest.
+    var month: String?
     /// It held hits and holds none now: what was there was filed or deleted, so it isn't empty "yet".
     private(set) var emptied = false
     private(set) var problem: String?
@@ -32,6 +34,16 @@ final class LaneModel {
         self.lane = lane
         self.list = list
         self.calls = calls
+    }
+
+    /// Where `copy` stands among the hits, if it is there.
+    func position(of copy: MailCopy) -> Int? {
+        hits.firstIndex { MailCopy($0) == copy }
+    }
+
+    /// The hit j goes to with none open: the first, of the month the paper trail shows.
+    var start: Int {
+        month.flatMap { shown in hits.firstIndex { Ledger.yearMonth($0) == shown } } ?? 0
     }
 
     /// Take `copies` off the lane now, before the core has answered (`MailListModel.leave`).

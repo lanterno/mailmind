@@ -43,6 +43,11 @@ extension API.RecentMail: NamesACopy {}
 extension API.UpcomingEvent: NamesACopy {}
 extension API.WaitingRow: NamesACopy {}
 
+extension MessageRow {
+    /// The copy it shows, which it stays as its marks change.
+    var mailCopy: MailCopy { MailCopy(self) }
+}
+
 extension MailCopy {
     init(_ row: MessageRow) {
         self.init(key: Int(row.key), folder: row.folder, uid: Int(row.uid), account: row.account)

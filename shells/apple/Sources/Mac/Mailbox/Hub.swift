@@ -306,6 +306,21 @@ private func opening(_ hit: MessageRow, in mailbox: Mailbox) -> (open: () -> Voi
     ({ mailbox.chose([hit]) }, mailbox.app?.selection.copy == MailCopy(hit))
 }
 
+/// Brings the row of the message opened into sight in a lane, as the list does with the row j and k go to: once the
+/// lane shows it, as a receipt of another month has that month's shown first.
+private struct FollowsOpen: ViewModifier {
+    let mailbox: Mailbox
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { scroller in
+            content.onChange(of: mailbox.app?.selection.copy) { _, open in
+                guard let open else { return }
+                DispatchQueue.main.async { scroller.scrollTo(open) }
+            }
+        }
+    }
+}
+
 private struct MoreButton: View {
     let model: LaneModel
     var title = String(localized: "Load more results")
@@ -329,7 +344,7 @@ private struct FeedRiver: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 2) {
-                ForEach(model.hits, id: \.self) { hit in
+                ForEach(model.hits, id: \.mailCopy) { hit in
                     FeedRow(mailbox: mailbox, hit: hit)
                 }
                 MoreButton(model: model)
@@ -337,6 +352,7 @@ private struct FeedRiver: View {
             .padding(6)
         }
         .scrollContentBackground(.hidden)
+        .modifier(FollowsOpen(mailbox: mailbox))
     }
 }
 
@@ -425,8 +441,7 @@ private struct FeedRow: View {
 /// list under its total. Amounts are read from the mail; nothing is asked of the network but the search.
 private struct PaperTrail: View {
     let mailbox: Mailbox
-    let model: LaneModel
-    @State private var chosen: String?
+    @Bindable var model: LaneModel
     @State private var width: CGFloat = 1200
     @Environment(\.meadow) private var meadow
 
@@ -437,7 +452,7 @@ private struct PaperTrail: View {
 
     var body: some View {
         let months = Ledger.months(model.hits)
-        let index = months.firstIndex { $0.yearMonth == chosen } ?? 0
+        let index = months.firstIndex { $0.yearMonth == model.month } ?? 0
         ScrollView {
             if months.indices.contains(index) {
                 if page {
@@ -449,6 +464,12 @@ private struct PaperTrail: View {
         }
         .scrollContentBackground(.hidden)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .modifier(FollowsOpen(mailbox: mailbox))
+        // j from a month's last receipt goes on to the month before, which then shows.
+        .onChange(of: mailbox.app?.selection.copy) { _, open in
+            guard let at = open.flatMap({ model.position(of: $0) }) else { return }
+            model.month = Ledger.yearMonth(model.hits[at])
+        }
     }
 
     // MARK: Across the window
@@ -467,7 +488,7 @@ private struct PaperTrail: View {
                         .foregroundStyle(meadow.ink2)
                 }
                 Spacer(minLength: 12)
-                MonthButton(months: months, chosen: $chosen, at: index)
+                MonthButton(months: months, chosen: $model.month, at: index)
             }
             .padding(.bottom, 18)
             if width >= 980 {
@@ -573,7 +594,7 @@ private struct PaperTrail: View {
                     total(months, index, size: 22)
                 }
                 Spacer(minLength: 8)
-                MonthButton(months: months, chosen: $chosen, at: index, small: true)
+                MonthButton(months: months, chosen: $model.month, at: index, small: true)
             }
             .padding(.horizontal, 10)
             .padding(.top, 8)

@@ -79,21 +79,61 @@ extension Mailbox {
 
     // MARK: Up and down the list
 
+    /// The rows of the place shown, in their order: its list's, or its lane's. j and k and the reader's arrows go
+    /// through them.
+    struct RowsInOrder {
+        let total: Int
+        /// A lane has more than it has read.
+        let more: Bool
+        /// Where j starts with nothing open.
+        let start: Int
+        let row: @MainActor (Int) -> MessageRow?
+        let position: @MainActor (MailCopy) -> Int?
+    }
+
+    var rowsInOrder: RowsInOrder? {
+        if let list = app?.list {
+            return RowsInOrder(total: list.total, more: false, start: 0, row: { list.row(at: $0) },
+                               position: { list.position(of: $0) })
+        }
+        return lane.map { lane in
+            RowsInOrder(total: lane.hits.count, more: lane.hasMore, start: lane.start,
+                        row: { lane.hits.indices.contains($0) ? lane.hits[$0] : nil },
+                        position: { lane.position(of: $0) })
+        }
+    }
+
+    /// Where the open message stands among them, or where j and k start while rows are marked and none is open.
+    private func standing(_ by: Int, in rows: RowsInOrder) -> Int? {
+        app?.selection.copy.flatMap { rows.position($0) } ?? app?.list.flatMap { markedEnd(by, in: $0) }
+    }
+
     /// The row `by` rows from the open one, or the first. Up from the Inbox's first row is today's brief, over it, as
-    /// the up arrow goes there; at either end of the list, the list says so, as n and p do. While rows are marked
+    /// the up arrow goes there; at either end of the rows, that is said, as n and p say it. While rows are marked
     /// the marks stay, and the row moved to opens beside them.
     func move(by: Int) {
-        guard let list = app?.list, list.total > 0 else { return }
-        let at = app?.selection.copy.flatMap { list.position(of: $0) } ?? markedEnd(by, in: list)
+        guard let rows = rowsInOrder, rows.total > 0 else { return }
+        let at = standing(by, in: rows)
         if by < 0, at == 0, showsBrief, !marking { return openBrief(deliberately: false) }
         // On the brief already, there is nothing above it.
         if by < 0, at == nil, app?.place == .desk(.brief) { return }
-        if let at, at + by < 0 || at + by >= list.total {
+        if let at, at + by < 0 || at + by >= rows.total {
+            if by > 0, rows.more { return readMore(then: by) }
             return say(by > 0 ? String(localized: "No more messages below") : String(localized: "No more messages above"),
                        refused: true)
         }
-        let target = at.map { $0 + by } ?? 0
-        if let row = list.row(at: target) { go(to: row) }
+        if let row = rows.row(at.map { $0 + by } ?? rows.start) { go(to: row) }
+    }
+
+    /// Past the last hit a lane has read: more are read, and it goes on to them once they have come.
+    private func readMore(then by: Int) {
+        guard let lane else { return }
+        let had = lane.hits.count, before = lane.onceLoaded
+        lane.onceLoaded = { [weak self, weak lane] in
+            before?()
+            if let lane, lane.hits.count > had, self?.lane === lane { self?.move(by: by) }
+        }
+        lane.more()
     }
 
     /// Open `row` as j, k, n and p go to it: chosen alone, or beside the rows marked, which stay marked.
@@ -116,11 +156,9 @@ extension Mailbox {
     /// The next unread row above or below the open one, among the rows held. False when there is none.
     @discardableResult
     func moveUnread(by: Int) -> Bool {
-        guard let list = app?.list else { return false }
-        let at = app?.selection.copy.flatMap { list.position(of: $0) } ?? markedEnd(by, in: list)
-            ?? (by > 0 ? -1 : list.total)
-        var position = at + by
-        while position >= 0, position < list.total, let row = list.row(at: position) {
+        guard let rows = rowsInOrder else { return false }
+        var position = (standing(by, in: rows) ?? (by > 0 ? -1 : rows.total)) + by
+        while position >= 0, position < rows.total, let row = rows.row(position) {
             if row.unread {
                 go(to: row)
                 return true

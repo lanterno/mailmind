@@ -15,7 +15,7 @@ enum Ledger {
         var refund: Bool
         /// What the line adds to its month: a refund takes away.
         var shown: Double?
-        var id: String { "\(hit.key):\(hit.uid):\(hit.folder)" }
+        var id: MailCopy { hit.mailCopy }
     }
 
     struct Month: Identifiable {
@@ -107,7 +107,7 @@ enum Ledger {
 
     /// The month a message came in, "2026-03", by the clock here, or "" for one with no date. The months the trail
     /// names are the Gregorian calendar's, whichever one the Mac shows its dates in.
-    private static func yearMonth(_ hit: MessageRow, _ zone: TimeZone) -> String {
+    static func yearMonth(_ hit: MessageRow, _ zone: TimeZone = .current) -> String {
         guard hit.date != 0 else { return "" }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone

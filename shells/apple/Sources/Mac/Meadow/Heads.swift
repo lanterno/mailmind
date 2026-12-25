@@ -564,18 +564,22 @@ struct MeadowPaneBar: View {
             .meadowButton(.quiet, icon: true)
             .help("Previous · K")
             .accessibilityLabel("Previous message (K)")
-            .disabled(app.list == nil)
+            .disabled(mailbox.rowsInOrder == nil)
         Button { mailbox.move(by: 1) } label: { MeadowIconView(.down) }
             .meadowButton(.quiet, icon: true)
             .help("Next · J")
             .accessibilityLabel("Next message (J)")
-            .disabled(app.list == nil)
+            .disabled(mailbox.rowsInOrder == nil)
     }
 
-    /// "3 of 120": the open message's place in the list, over a message.
+    /// "3 of 120": the open message's place in the list, or the lane, over a message.
     private var position: String? {
-        guard message, let list = app.list, let at = list.chosenPosition else { return nil }
-        return String(localized: "\(at + 1) of \(list.total)")
+        guard message else { return nil }
+        if let list = app.list {
+            return list.chosenPosition.map { String(localized: "\($0 + 1) of \(list.total)") }
+        }
+        guard let lane = mailbox.lane, let open = app.selection.copy, let at = lane.position(of: open) else { return nil }
+        return String(localized: "\(at + 1) of \(lane.hits.count)\(lane.hasMore ? "+" : "")")
     }
 
     /// One of the bar's buttons: its icon, its words while there is room, and its key while there is more.

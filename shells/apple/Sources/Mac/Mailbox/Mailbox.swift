@@ -938,8 +938,8 @@ final class Mailbox {
 
     /// The next two rows' bodies made ready, so moving down shows them at once. The server skips one it would wait on.
     private func warmNext(after copy: MailCopy) {
-        guard let list = app?.list, let calls, let at = list.position(of: copy) else { return }
-        let next = (at + 1...at + 2).compactMap { list.row(at: $0) }
+        guard let rows = rowsInOrder, let calls, let at = rows.position(copy) else { return }
+        let next = (at + 1...at + 2).compactMap { rows.row($0) }
         Task {
             for row in next {
                 _ = await calls.send("GET", API.Get.MessageBody.path + Core.query([
