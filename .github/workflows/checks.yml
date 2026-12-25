@@ -322,6 +322,8 @@ jobs:
         if: failure()
         working-directory: deploy
         run: |
+          # Caddy has twice found 443 taken on the runner, by a program its log can't name.
+          sudo ss -Hltnp '( sport = :80 or sport = :443 )' || true
           docker compose logs --no-color --tail 300
           sudo journalctl -u mailmind-backup.service --no-pager --lines 100 || true
           sudo journalctl -u mailmind-watch.service --no-pager --lines 100 || true
