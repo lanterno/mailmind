@@ -316,9 +316,17 @@ impl Undo {
         let (mut went, _) = self.reverse_members(&newest_first);
         went.reverse();
         if went.contains(&true) {
-            self.events.publish(MailboxEvent::Page { topic: Topic::UndoDone, data: json!({}) });
+            self.tell_done();
         }
         went
+    }
+
+    /// Something went back: the lists hear it, and so does what counts the changes on their way (`CommandsChanged`), as
+    /// one that hadn't landed yet is on its way no more.
+    fn tell_done(&self) {
+        for topic in [Topic::UndoDone, Topic::CommandsChanged] {
+            self.events.publish(MailboxEvent::Page { topic, data: json!({}) });
+        }
     }
 
     fn undo(&self, group: Option<&str>) -> Result<Undone, Failure> {
@@ -352,7 +360,7 @@ impl Undo {
                 _ => Problem::new(Kind::Conflict, COULDNT).into(),
             });
         }
-        self.events.publish(MailboxEvent::Page { topic: Topic::UndoDone, data: json!({}) });
+        self.tell_done();
         if failed == 0 {
             tell_gone(&*self.events, taken.group.clone());
         }
