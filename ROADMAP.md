@@ -43,10 +43,11 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   (`shells/android/app/build.gradle.kts`, the Kotlin package in `core/crates/mm-ffi/uniffi.toml`); the Apple app is
   `io.github.lanterno.mailmind`. Android's needs the domain and the entity the store listings will name (#27).
 - **Sign in with Google and Microsoft** · high value · effort L · [#47](https://github.com/lanterno/mailmind/issues/47) — Sign in in the browser, as Spark
-  does, in place of an App Password: OAuth for an installed app and the token in the Keychain. `mm-imap` and `mm-smtp`
-  already log in with a token, by OAUTHBEARER or XOAUTH2, as the webmail does. Microsoft can come first; Google waits
-  on the owner: a Cloud project, restricted-scope verification for `https://mail.google.com/` (and perhaps the Gmail API
-  in place of IMAP), and possibly a yearly security assessment.
+  does, in place of an App Password. Microsoft's is built in the core and in the page's Settings, and offered once the
+  owner registers MailMind with Microsoft ([docs/microsoft.md](docs/microsoft.md)): `real::MICROSOFT_CLIENT` is then the
+  client id. The Mac app's form for it is still to come, and none is planned on a phone, where the app stops while its
+  person is in the browser. Google waits on the owner too: a Cloud project, restricted-scope verification for
+  `https://mail.google.com/` (and perhaps the Gmail API in place of IMAP), and possibly a yearly security assessment.
 - **Tauri's accepted advisories** · medium value · effort S · [#16](https://github.com/lanterno/mailmind/issues/16) — `shells/desktop/src-tauri/osv-scanner.toml` ignores one,
   chrono's unmaintained advisory (RUSTSEC-2026-0543), until 2027-02-24. Tauri 2.13 took the other seven out of the
   lockfile. chrono is locked but never built: serde_with, under tauri-utils, names it in a weak feature of its `std`,

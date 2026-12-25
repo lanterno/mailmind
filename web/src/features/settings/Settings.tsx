@@ -11,7 +11,7 @@ import { Dialog, Modal, ModalOverlay, Tab, TabList, TabPanel, Tabs } from "react
 import { EMPTY } from "../../lib/emptyWords";
 import { get, post, refusalOf } from "../../lib/api/client";
 import { inWebmail, useShell, type Shell } from "../../lib/api/shell";
-import type { AccountType, ArchiveFormat, GetAnswers, PostBodies } from "../../lib/api/types";
+import type { AccountType, ArchiveFormat, GetAnswers, PostBodies, SignInWith } from "../../lib/api/types";
 import { entries } from "../../lib/entries";
 import { avatarHue, fileSize, relWhen, shortAddress } from "../../lib/text";
 import { toast } from "../../lib/toast";
@@ -26,12 +26,13 @@ import { here, keptIn, keptShort, settingsKept, stylesOffered, testing, typesOff
 import { PreferencesForm } from "./Preferences";
 import { outgoingBits, outgoingOf, type Security } from "./outgoing";
 import { Seg } from "./Seg";
+import { SIGNS_IN_WITH, SignIn } from "./SignIn";
 import { useStepBack } from "./useStepBack";
 import { useLayer } from "../../lib/backTrap";
 
 type Connection = NonNullable<GetAnswers["/api/accounts"]["accounts"]>[number];
 type Health = GetAnswers["/api/account-health"]["accounts"][number];
-type Credential = { set?: boolean; in_file?: boolean; style?: string; ref?: string | string[]; var?: string; item?: string };
+type Credential = { set?: boolean; in_file?: boolean; style?: string; ref?: string | string[]; var?: string; item?: string; with?: SignInWith };
 type Link = { url: string; words: string };
 type Tested = { kind: "run" | "ok" | "err"; text: string; detail?: string; link?: Link | null } | null;
 type Found = GetAnswers["/api/accounts/preset"];
@@ -196,6 +197,8 @@ export function ConnectionForm({ row, signatureDefault, done, cancel, shell }: {
     }
   }
   const unsupported = !row && answer?.supported === false;   // a provider MailMind can't log in to yet: no password asked
+  // The provider the connection signs in with in the browser: no server and no password is asked of it.
+  const signsIn = row ? was?.with : answer?.preset && answer.preset === applied ? answer.sign_in : null;
   const note = row ? undefined : answer?.note;
   const link = row ? undefined : (answer?.preset && answer.preset === applied ? answer.link : undefined);
 
@@ -209,7 +212,7 @@ export function ConnectionForm({ row, signatureDefault, done, cancel, shell }: {
   };
   const kind: AccountType = type ?? "imap";
   // A password is asked for a type the form fills in, with a style the shell offers (the Bridge's, for Proton).
-  const asksPassword = !unsupported && (kind === "proton" ? types.some(([t]) => t === "proton") : styles.length > 0);
+  const asksPassword = !unsupported && !signsIn && (kind === "proton" ? types.some(([t]) => t === "proton") : styles.length > 0);
   const imapBits = () => (kind === "imap"
     ? { host: host.trim(), port: Number(port) || 993, starttls: security === "starttls",
         ...outgoingBits({ host: smtpHost, port: smtpPort, security: smtpSecurity }, row) }
@@ -222,6 +225,14 @@ export function ConnectionForm({ row, signatureDefault, done, cancel, shell }: {
     else if (c) void testConnection({ draft: { email: row ? row.email : email.trim(), type: kind, ...imapBits(), credential: c } }, setTested, shell);
     else if (row) void testConnection({ email: row.email }, setTested, shell);
     else setTested({ kind: "err", text: "enter a password to test" });
+  };
+  // Its sign-in saved the connection; its name and signature are the form's to add.
+  const signedIn = async (says: string | null) => {
+    const address = row ? row.email ?? "" : email.trim();
+    const named = { alias: alias.trim(), signature: signature.trim() };
+    if (!row && (named.alias || named.signature)) await post("/api/accounts/edit", { email: address, ...named }).catch(() => toast("Couldn’t keep its alias and signature"));
+    toast(says ?? `${row ? "Signed in to" : "Added"} ${shortAddress(address)}`);
+    done(address);
   };
   const save = async () => {
     setError("");
@@ -246,19 +257,26 @@ export function ConnectionForm({ row, signatureDefault, done, cancel, shell }: {
       <label className="lbl" htmlFor="setEmail">Email</label>
       <input type="email" id="setEmail" value={email} readOnly={Boolean(row)} placeholder="you@example.com" onChange={(e) => setEmail(e.target.value)} />
       {row && <div className="set-help">Identity is fixed — remove and re-add to change the address.</div>}
-      {type && !unsupported && types.some(([t]) => t === type) && (
+      {type && !unsupported && !signsIn && types.some(([t]) => t === type) && (
         <>
           <div className="lbl">Type</div>
           <Seg label="Type" value={type} options={types} onChange={(t) => { setType(t); setApplied(null); setTrash(null); }} />
         </>
       )}
-      {!row && answer?.sure && answer.name && !unsupported && <div className="set-help">{answer.name} address{applied === answer.preset ? `: ${answer.name}’s settings are filled in.` : "."}</div>}
+      {!row && answer?.sure && answer.name && !unsupported && !signsIn && <div className="set-help">{answer.name} address{applied === answer.preset ? `: ${answer.name}’s settings are filled in.` : "."}</div>}
       {!row && <PresetOffer found={answer} applied={Boolean(answer?.preset && applied === answer.preset)} use={() => answer?.settings && answer.preset && use(answer.settings, answer.preset)} />}
       {note && <div className="set-note" role="note">{note}</div>}
-      {kind === "imap" && type && !unsupported && (
+      {kind === "imap" && type && !unsupported && !signsIn && (
         <>
           <ServerFields id="set" label="Incoming server" names={["Host", "Port"]} host={host} port={port} security={security} placeholder="imap.yourhost.com" setHost={setHost} setPort={setPort} setSecurity={setSecurity} />
           <ServerFields id="setSmtp" label="Outgoing server (SMTP)" names={["Outgoing host", "Outgoing port"]} host={smtpHost} port={smtpPort} security={smtpSecurity} placeholder={host.trim() || "smtp.yourhost.com"} setHost={setSmtpHost} setPort={setSmtpPort} setSecurity={setSmtpSecurity} />
+        </>
+      )}
+      {signsIn && (
+        <>
+          <div className="lbl">Sign-in</div>
+          {row && <div className="set-help">Signed in with {SIGNS_IN_WITH[signsIn]}. If it stops working, sign in again.</div>}
+          <SignIn email={row?.email ?? email.trim()} provider={signsIn} again={Boolean(row)} help={link} done={(says) => void signedIn(says)} />
         </>
       )}
       {asksPassword && <div className="lbl">Password</div>}
@@ -305,9 +323,9 @@ export function ConnectionForm({ row, signatureDefault, done, cancel, shell }: {
       <textarea id="setSig" rows={3} className="set-sig" value={signature} placeholder={`Appended to new mail and above quoted replies${signatureDefault ? " — blank uses the global default" : ""}`} onChange={(e) => setSignature(e.target.value)} />
       <div className="err" role="alert">{error}</div>
       <div className="formbar">
-        <button className="set-mini" disabled={unsupported || testsOnceAdded} title={testsOnceAdded ? "Add the account, then test it." : undefined} onClick={test}>Test connection</button>
+        {(row || !signsIn) && <button className="set-mini" disabled={unsupported || testsOnceAdded} title={testsOnceAdded ? "Add the account, then test it." : undefined} onClick={test}>Test connection</button>}
         <button className="abtn" style={{ marginLeft: "auto" }} onClick={cancel}>Cancel</button>
-        <button className="abtn prim" disabled={saving || unsupported} onClick={() => void save()}>{saving ? "Saving…" : "Save connection"}</button>
+        {(row || !signsIn) && <button className="abtn prim" disabled={saving || unsupported} onClick={() => void save()}>{saving ? "Saving…" : "Save connection"}</button>}
       </div>
       <div className="set-tested"><TestResult t={tested} /></div>
     </div>
@@ -320,11 +338,12 @@ function Credentials({ c, shell }: { c: Credential | null; shell: Shell | undefi
   if (c.style === "keychain") return <span className="set-cred"><span className="lock"><Icon name="lock" /></span> {keptShort(shell)}</span>;
   if (c.style === "op") return <span className="set-cred"><Icon name="key" /> {refOf(c)}</span>;
   if (c.style === "env") return <span className="set-cred">env ${c.var}</span>;
+  if (c.with) return <span className="set-cred">signed in with {SIGNS_IN_WITH[c.with]}</span>;
   if (c.style === "proton_bridge") return <span className="set-cred">Proton Bridge</span>;
   return <span className="set-cred">—</span>;
 }
 
-function HealthLine({ h, email, again }: { h: Health | undefined; email: string; again: () => void }) {
+function HealthLine({ h, email, signsIn, again }: { h: Health | undefined; email: string; signsIn: SignInWith | undefined; again: () => void }) {
   const [busy, setBusy] = useState(false);
   if (!h) return null;
   const act = async (path: "/api/accounts/trust-cert" | "/api/sync-retry-account", body: object, ok: string, no: string) => {
@@ -345,6 +364,14 @@ function HealthLine({ h, email, again }: { h: Health | undefined; email: string;
         <Icon name="alert" /> certificate changed{when}: the mail server on this computer showed a different certificate, so MailMind sent no password. If you reinstalled or reset Proton Bridge, trust the new one.{" "}
         <button className="set-mini" disabled={busy} onClick={() => void act("/api/accounts/trust-cert", { email }, `Trusted · re-syncing ${shortAddress(email)}`, "Couldn’t trust it")}>{busy ? "Trusting…" : "Trust it"}</button>
       </div>
+    );
+  }
+  if (h.last_error && h.last_error_kind === "AUTH" && signsIn) {
+    return (
+      <>
+        <div className="set-health err"><Icon name="alert" /> {SIGNS_IN_WITH[signsIn]} wants you to sign in again{when}: until then, no mail comes and none goes.</div>
+        <SignIn email={email} provider={signsIn} again done={(says) => { toast(says ?? `Signed in to ${shortAddress(email)}`); void act("/api/sync-retry-account", { account: email }, `Re-syncing ${shortAddress(email)}`, "Couldn’t retry"); }} />
+      </>
     );
   }
   if (h.last_error && h.last_error_kind) {
@@ -412,7 +439,7 @@ function ConnectionRow({ r, h, live, status, edit, again, testNow, testing, shel
           <Credentials c={credentialOf(r)} shell={shell} />
           {r.disabled && <span>· disabled</span>}
         </div>
-        <HealthLine h={h} email={r.email ?? ""} again={again} />
+        <HealthLine h={h} email={r.email ?? ""} signsIn={credentialOf(r).with} again={again} />
         <div className="set-tested"><TestResult t={tested} /></div>
         {arming && (
           <div className="set-remove">

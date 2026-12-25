@@ -10,8 +10,8 @@ import type { AccountType, CredentialStyle } from "../../lib/api/types";
 const TYPE_WORDS: Partial<Record<AccountType, string>> = { gmail: "Gmail", imap: "Other IMAP", proton: "Proton" };
 
 // The credential styles a person chooses among, by their words: the Bridge's password goes with a Proton account, not
-// chosen, and a webmail person's sign-in (`session`) is no choice at all.
-export type Chosen = Exclude<CredentialStyle, "proton_bridge" | "session">;
+// chosen, and a sign-in, with the account's provider (`signed_in`) or a webmail person's (`session`), is no choice at all.
+export type Chosen = Exclude<CredentialStyle, "proton_bridge" | "signed_in" | "session">;
 const STYLE_WORDS: Record<Chosen, string> = { keychain: "Password", op: "1Password", env: "Env var" };
 const chosen = (style: CredentialStyle): style is Chosen => Object.hasOwn(STYLE_WORDS, style);
 

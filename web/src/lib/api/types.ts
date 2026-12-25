@@ -42,6 +42,7 @@ export type ArchiveFormat = Schemas["ArchiveFormat"];
 export type Density = Schemas["Density"];
 export type AiProvider = Schemas["AiProvider"];
 export type AccountType = Schemas["AccountType"];
+export type SignInWith = Schemas["SignInWith"];
 export type CredentialStyle = Schemas["CredentialStyle"];
 export type AiOff = Schemas["AiOff"];
 export type AiStatus = Schemas["AiStatus"];
