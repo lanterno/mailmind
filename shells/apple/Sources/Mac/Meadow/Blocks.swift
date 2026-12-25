@@ -184,6 +184,8 @@ struct MeadowButtonStyle: ButtonStyle {
     var width: CGFloat?
     /// The side flat against a neighbour, in a split button.
     var joined: HorizontalEdge?
+    /// Whether the button has the keyboard, which `meadowButton` reads from the button itself.
+    var focused = false
 
     func makeBody(configuration: Configuration) -> some View {
         MeadowButtonBody(style: self, label: configuration.label, isPressed: configuration.isPressed)
@@ -208,7 +210,6 @@ private struct MeadowButtonBody: View {
     let isPressed: Bool
     @Environment(\.meadow) private var meadow
     @Environment(\.isEnabled) private var enabled
-    @Environment(\.isFocused) private var focused
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var hovering = false
 
@@ -244,7 +245,7 @@ private struct MeadowButtonBody: View {
             .scaleEffect(isPressed && !still ? 0.98 : 1)
             .brightness(isPressed ? -0.045 : 0)
             .opacity(enabled ? 1 : 0.45)
-            .meadowFocusRing(focused)
+            .meadowFocusRing(style.focused)
             .onHover { hovering = $0 && enabled }
             .animation(still ? nil : .easeOut(duration: 0.12), value: hovering)
             .animation(still ? nil : .easeOut(duration: 0.11), value: isPressed)
@@ -279,12 +280,53 @@ private struct MeadowButtonBody: View {
     }
 }
 
+/// A button in `style`, with Meadow's focus ring in place of the system's. Whether it has the keyboard is the button's
+/// own to say: a style's environment never says it of a button Tab reached. A page that scrolls brings it into sight.
+private struct MeadowButtonLook: ViewModifier {
+    let style: MeadowButtonStyle
+    @FocusState private var focused: Bool
+    @Namespace private var place
+    @Environment(\.revealsFocused) private var reveals
+
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(look)
+            .focused($focused)
+            .focusEffectDisabled()
+            .background { if reveals != nil { Color.clear.id(place) } }
+            .onChange(of: focused) { if focused { reveals?(place) } }
+    }
+
+    private var look: MeadowButtonStyle {
+        var look = style
+        look.focused = focused
+        return look
+    }
+}
+
+extension EnvironmentValues {
+    /// Brings what has the keyboard into sight, by the name of its place, on a page that scrolls (`SettingsPage`).
+    @Entry var revealsFocused: (@MainActor (Namespace.ID) -> Void)?
+}
+
 extension View {
     /// Style a button as one of Meadow's, with its own focus ring in place of the system's.
     func meadowButton(_ kind: MeadowButtonStyle.Kind = .standard, del: Bool = false, small: Bool = false,
                       icon: Bool = false, pressed: Bool = false) -> some View {
-        buttonStyle(MeadowButtonStyle(kind: kind, del: del, small: small, icon: icon, pressed: pressed))
-            .focusEffectDisabled()
+        meadowButton(style: MeadowButtonStyle(kind: kind, del: del, small: small, icon: icon, pressed: pressed))
+    }
+
+    func meadowButton(style: MeadowButtonStyle) -> some View {
+        modifier(MeadowButtonLook(style: style))
+    }
+
+    /// A button there for its key alone: drawn nowhere, said to no one, and passed over by Tab, which would stop on it
+    /// with nothing to show for it.
+    func keyOnly() -> some View {
+        focusable(false)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
     }
 }
 
@@ -559,12 +601,10 @@ struct MeadowSplitButton<Label: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: action, label: label)
-                .buttonStyle(MeadowButtonStyle(kind: kind, joined: .trailing))
-                .focusEffectDisabled()
+                .meadowButton(style: MeadowButtonStyle(kind: kind, joined: .trailing))
                 .help(Text(verbatim: help ?? ""))
             Button(action: more) { MeadowIconView(.down) }
-                .buttonStyle(MeadowButtonStyle(kind: kind, icon: true, width: 32, joined: .leading))
-                .focusEffectDisabled()
+                .meadowButton(style: MeadowButtonStyle(kind: kind, icon: true, width: 32, joined: .leading))
                 .overlay(alignment: .leading) {
                     Rectangle().fill(meadow.onPrimary.opacity(0.25)).frame(width: 1)
                 }

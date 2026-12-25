@@ -102,9 +102,7 @@ struct WindowOverlays: ViewModifier {
                         .background {
                             Button("Close", action: close)
                                 .keyboardShortcut(.cancelAction)
-                                .opacity(0)
-                                .frame(width: 0, height: 0)
-                                .accessibilityHidden(true)
+                                .keyOnly()
                         }
                 }
             }

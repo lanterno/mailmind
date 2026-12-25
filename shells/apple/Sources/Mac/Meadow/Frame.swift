@@ -158,15 +158,11 @@ struct MeadowFrame<Pane: View>: View {
         if (shell.drawerOpen || shell.focus) && !mailbox.typing {
             Button("Leave Focus Reading") { shell.escape() }
                 .keyboardShortcut(.cancelAction)
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
+                .keyOnly()
         } else if app.place == .desk(.ask) && !mailbox.typing {
             Button("Back") { mailbox.leaveAsk() }
                 .keyboardShortcut(.cancelAction)
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
+                .keyOnly()
         }
     }
 

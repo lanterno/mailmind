@@ -592,8 +592,7 @@ struct MeadowPaneBar: View {
             if words { Text(title).fixedSize() }
             if words, fold.keys, let key { MeadowKey(key) }
         }
-        .buttonStyle(MeadowButtonStyle(kind: .quiet, del: del, icon: !fold.labels))
-        .focusEffectDisabled()
+        .meadowButton(.quiet, del: del, icon: !fold.labels)
         .help(help)
         .accessibilityLabel(title)
     }

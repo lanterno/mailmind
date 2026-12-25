@@ -56,9 +56,7 @@ struct SettingsLayout: View {
         .background {
             Button("Close Settings") { dismiss() }
                 .keyboardShortcut(.cancelAction)
-                .opacity(0)
-                .frame(width: 0, height: 0)
-                .accessibilityHidden(true)
+                .keyOnly()
         }
         // The window is sized from the frame below, which stands in the room under its title bar; the paper takes
         // that room as well, up to the window's top, so it runs from edge to edge with no strip of the window's own
@@ -223,27 +221,34 @@ struct SettingsPage<Content: View>: View {
     @Environment(\.meadow) private var meadow
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(tab.title)
-                        .font(.meadow(.display, 28, .semibold))
-                        .foregroundStyle(meadow.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(tab.lede)
-                        .font(.meadow(.ui, 14))
-                        .foregroundStyle(meadow.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.bottom, 4)
-                content()
-            }
-            .padding(.horizontal, 28)
-            .padding(.top, 22)
-            .padding(.bottom, 32)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollViewReader { scroller in
+            // Tab goes on to what is further down than the page shows.
+            let reveal: @MainActor (Namespace.ID) -> Void = { scroller.scrollTo($0) }
+            ScrollView { page }
+                .scrollContentBackground(.hidden)
+                .environment(\.revealsFocused, reveal)
         }
-        .scrollContentBackground(.hidden)
+    }
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(tab.title)
+                    .font(.meadow(.display, 28, .semibold))
+                    .foregroundStyle(meadow.ink)
+                    .accessibilityAddTraits(.isHeader)
+                Text(tab.lede)
+                    .font(.meadow(.ui, 14))
+                    .foregroundStyle(meadow.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.bottom, 4)
+            content()
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 22)
+        .padding(.bottom, 32)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

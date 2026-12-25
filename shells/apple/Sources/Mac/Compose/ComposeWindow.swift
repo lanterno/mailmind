@@ -175,12 +175,11 @@ struct ComposerForm: View {
         HStack {
             Button("Send") { send() }
                 .keyboardShortcut(.return, modifiers: .command)
+                .keyOnly()
             Button("Save Draft") { _ = composer.save() }
                 .keyboardShortcut("s")
+                .keyOnly()
         }
-        .opacity(0)
-        .frame(width: 0, height: 0)
-        .accessibilityHidden(true)
     }
 
     // MARK: The head
