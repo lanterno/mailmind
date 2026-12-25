@@ -60,7 +60,7 @@ def test_an_outlook_address_signs_in_in_a_tab_of_its_own_and_its_mail_comes(page
 
 
 def test_signing_in_as_someone_else_says_what_to_check_with_the_page_that_helps_once(page, app, microsoft, mailbox):
-    microsoft.person = "someone.else@outlook.com"
+    microsoft.person = "zed@outlook.com"
     dialog = adding(page, microsoft)
     signs_in(page, dialog)
     expect(dialog.get_by_role("alert").filter(has_text="Sign in again, with this address")).to_be_visible()

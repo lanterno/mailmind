@@ -113,7 +113,7 @@ def test_signing_in_again_with_the_address_written_otherwise_is_the_same_account
 
 
 def test_signing_in_as_someone_else_saves_nothing(app, microsoft, mailbox):
-    microsoft.person = "someone.else@outlook.com"
+    microsoft.person = "zed@outlook.com"
     failed = sign_in(app)
     assert (failed["state"], failed["account"]) == ("failed", None)
     assert "with this address" in failed["says"] and failed["link"]["url"].startswith("https://support.microsoft.com/")
