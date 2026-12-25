@@ -887,6 +887,7 @@ final class MailboxVerbsTests: XCTestCase {
         await until { mailbox.lane?.loaded == true }
         let lane = try XCTUnwrap(mailbox.lane)
         XCTAssertNil(app.list)
+        XCTAssertEqual(PaneEmptyWords.of(app).title, "Pick a message to read")
         func open() -> Int? { app.selection.copy?.key }
         mailbox.move(by: 1)
         XCTAssertEqual(open(), 1)

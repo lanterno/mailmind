@@ -61,6 +61,27 @@ final class KeyboardTests: HostedCase {
         XCTAssertTrue(window.isKeyWindow)
     }
 
+    /// New Folder… in Move To asks its name with the keyboard in the name's field, though the dialog it takes the place
+    /// of had it until it faded.
+    func testANewFoldersNameIsTypedAtOnceAfterMoveTo() async throws {
+        try await clickFirstRow()
+        try RealKeys.press(UInt16(kVK_ANSI_M), layout: .us, in: window)
+        try await until("Move To up, its field ready") {
+            self.mailbox.moving != nil && (self.window.firstResponder as? NSTextView)?.isFieldEditor == true
+        }
+        let ask = try XCTUnwrap(mailbox.moving)
+        // As its New Folder… does.
+        (mailbox.moving, mailbox.folderAsk) = (nil, .create(ask, name: ""))
+        try await settle()
+        try RealKeys.press(UInt16(kVK_ANSI_Q), layout: .us, in: window)
+        try await until("the name typed") {
+            (DialogFocus.owner(of: self.window.firstResponder) as? NSTextField)?.stringValue == "q"
+        }
+        try RealKeys.press(UInt16(kVK_Escape), layout: .us, in: window)
+        try await until("the dialog gone") { self.mailbox.folderAsk == nil }
+        try await until("the keyboard in the list") { self.window.firstResponder === self.table }
+    }
+
     /// Under Arabic, e and d in the list archive and delete, as the list's single keys, and never reach Edit's Emoji &
     /// Symbols and Start Dictation, the real items AppKit adds to the Edit menu, which a menu matches on e and d alone.
     func testUnderArabicEAndDReachTheListAndNotTheEditMenu() async throws {

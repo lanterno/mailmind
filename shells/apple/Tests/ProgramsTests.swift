@@ -242,6 +242,8 @@ final class ProgramsTests: XCTestCase {
         program.accounts = []
         program.lastAsked = nil
         XCTAssertEqual(ProgramsWords.reads(program), "Reads no account: the ones it had were removed")
+        XCTAssertEqual(ProgramsWords.asked(program, now: Self.now), "Hasn’t asked yet", "let in two weeks ago")
+        program.created = "2026-09-01T09:00:00+00:00"
         XCTAssertEqual(ProgramsWords.asked(program, now: Self.now), "Hasn’t asked in the last 30 days")
         XCTAssertEqual([ProgramsWords.port(" 9001 "), ProgramsWords.port(""), ProgramsWords.port("a")], [9001, nil, nil])
     }
