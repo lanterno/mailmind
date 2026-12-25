@@ -6,7 +6,8 @@
 use std::collections::BTreeMap;
 
 use mm_mailbox::command::{
-    self, At, Command, LANDING, Landing, Message, Outcome, RETURNING, ServerCopy, idempotency_key, takes_a_move,
+    self, At, Command, LANDING, Landing, Message, Outcome, RETURNING, ServerCopy, TOGETHER, idempotency_key, runs,
+    takes_a_move,
 };
 use mm_mailbox::destination::{Destination, Provider, resolve};
 use serde_json::{Value, json};
@@ -45,6 +46,40 @@ fn row() -> Command {
         outcome: json!({}),
         last_error: Some("refused".into()),
     }
+}
+
+// -- what goes together --
+
+#[test]
+fn moves_alike_go_together_and_anything_else_alone_in_the_order_asked() {
+    let archive = |id: i64| Command { id, kind: "archive".into(), state: "queued".into(), ..row() };
+    let to = |id: i64, dest: &str| Command { kind: "move".into(), dest: Some(dest.into()), ..archive(id) };
+    let changes = [
+        archive(1),
+        to(2, "Clients"),
+        archive(3),
+        Command { src_folder: "Clients".into(), ..archive(4) },
+        Command { account: "b@example.test".into(), ..archive(5) },
+        to(6, "Travel"),
+        to(7, "Clients"),
+        // One a try has begun asks first what became of it.
+        Command { begun: true, ..archive(8) },
+        archive(9),
+        // A mark goes before a move of its message asked after it.
+        Command { id: 10, ..row() },
+        Command { id: 11, ..row() },
+        archive(12),
+        archive(13),
+    ];
+    let together: [&[i64]; 9] = [&[1, 3, 9], &[2, 7], &[4], &[5], &[6], &[8], &[10], &[11], &[12, 13]];
+    assert_eq!(runs(&changes), together);
+}
+
+#[test]
+fn no_more_go_together_than_a_turn_of_the_gate_takes() {
+    let last = 2 * i64::try_from(TOGETHER).unwrap() + 1;
+    let many: Vec<Command> = (1..=last).map(|id| Command { id, kind: "trash".into(), ..row() }).collect();
+    assert_eq!(runs(&many).iter().map(Vec::len).collect::<Vec<_>>(), [TOGETHER, TOGETHER, 1]);
 }
 
 // -- which copy it is of --

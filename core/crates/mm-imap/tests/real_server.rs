@@ -622,6 +622,32 @@ fn a_message_is_found_by_its_message_id_quotes_and_all() {
     assert_eq!(by_message_id(&mut s, ""), Ok(None));
 }
 
+/// Many at once: each has the messages a search of its own finds, more of them than one command names, one twice in the
+/// folder, one with quotes to escape, and none for one that isn't there or that no search can name.
+#[test]
+#[ignore = "needs an IMAP server: `just test-dovecot` starts one"]
+fn many_are_found_by_their_message_ids_as_each_alone_is() {
+    let mut case = case();
+    let odd = r#"<quo"te\d@example.test>"#;
+    let mut there: Vec<u32> = (1..=43).map(|n| case.own.seed("INBOX", &message(n), &[])).collect();
+    let second = case.own.seed("INBOX", &message_with_id(44, odd), &[]);
+    let again = case.own.seed("INBOX", &message(1), &["\\Deleted"]);
+    let ids: Vec<String> = (1..=43).map(|n| format!("<m{n}@example.test>")).collect();
+    let mut asked: Vec<&str> = ids.iter().map(String::as_str).collect();
+    asked.extend([odd, "<nowhere@example.test>", "", "<bro\r\nken@example.test>", "<m1@example.test>"]);
+    let mut s = open();
+    s.select("INBOX", true).unwrap();
+    let mut wanted: BTreeMap<String, Vec<u32>> =
+        ids.iter().cloned().zip(there.drain(..).map(|uid| vec![uid])).collect();
+    wanted.insert(odd.to_owned(), vec![second]);
+    assert_eq!(s.under_message_ids(&asked, true), Ok(wanted.clone()));
+    wanted.get_mut("<m1@example.test>").unwrap().push(again);
+    assert_eq!(s.under_message_ids(&asked, false), Ok(wanted));
+    assert_eq!(s.under_message_ids(&["", "<nowhere@example.test>"], false), Ok(BTreeMap::new()));
+    s.select("Archive", true).unwrap();
+    assert_eq!(s.under_message_ids(&asked, false), Ok(BTreeMap::new()), "an empty folder");
+}
+
 #[test]
 #[ignore = "needs an IMAP server: `just test-dovecot` starts one"]
 fn a_message_id_holding_a_line_break_is_refused_before_it_is_sent() {

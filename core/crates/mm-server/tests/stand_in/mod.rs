@@ -541,16 +541,13 @@ impl Connection {
                 };
                 let mut found: Vec<u32> = match criteria.strip_prefix("UID ") {
                     Some(set) => named(set, &held),
-                    None => match criteria.split_once("HEADER Message-ID ") {
-                        Some((_, id)) => {
-                            let id = id.trim_matches('"');
-                            held.iter()
-                                .filter(|(_, raw)| message_id(raw).as_deref() == Some(id))
-                                .map(|(u, _)| *u)
-                                .collect()
-                        }
-                        None => held.keys().copied().collect(),
-                    },
+                    None if criteria.contains("HEADER Message-ID ") => {
+                        // One, or any of several, each of them quoted.
+                        let ids: BTreeSet<&str> = criteria.split('"').skip(1).step_by(2).collect();
+                        let named = |raw: &[u8]| message_id(raw).is_some_and(|id| ids.contains(id.as_str()));
+                        held.iter().filter(|(_, raw)| named(raw)).map(|(u, _)| *u).collect()
+                    }
+                    None => held.keys().copied().collect(),
                 };
                 if undeleted {
                     found.retain(|uid| !deleted.contains(uid));
