@@ -157,7 +157,7 @@ struct MailboxSidebar: View {
 }
 
 /// A folder of the rail's that takes filing takes rows dragged from the list: they move there (`Mailbox.drop`).
-private struct RailDrop: ViewModifier {
+struct RailDrop: ViewModifier {
     let mailbox: Mailbox
     let place: Place
     let id: String
@@ -167,14 +167,33 @@ private struct RailDrop: ViewModifier {
         if case .folder(let account, let name) = place,
            let folder = mailbox.folders(of: account).first(where: { $0.name == name }), folder.takesFiling
         {
-            content.onDrop(of: [.plainText], isTargeted: Binding(get: { on == id }, set: { over in
-                if over, mailbox.takesDrop(folder, of: account) { on = id } else if on == id { on = nil }
-            })) { _ in
-                on = nil
-                return mailbox.drop(on: folder, of: account)
-            }
+            content.onDrop(of: [.plainText],
+                           delegate: Rows(mailbox: mailbox, folder: folder, account: account, id: id, on: $on))
         } else {
             content
+        }
+    }
+
+    /// Rows over the folder. They move, which is all the list lets a drag inside the app do with them; a drop that
+    /// doesn't say asks for a copy, so the two agreed on nothing and no folder ever took one.
+    private struct Rows: DropDelegate {
+        let mailbox: Mailbox
+        let folder: API.RailFolder
+        let account: String
+        let id: String
+        @Binding var on: String?
+
+        func validateDrop(info: DropInfo) -> Bool { mailbox.takesDrop(folder, of: account) }
+
+        func dropEntered(info: DropInfo) { on = id }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+        func dropExited(info: DropInfo) { if on == id { on = nil } }
+
+        func performDrop(info: DropInfo) -> Bool {
+            on = nil
+            return mailbox.drop(on: folder, of: account)
         }
     }
 }
