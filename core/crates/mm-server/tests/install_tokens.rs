@@ -24,16 +24,17 @@ use mm_accounts::directory::InstallMail;
 use mm_accounts::ports::AccessTokens;
 use mm_kernel::errors::Fault;
 use mm_kernel::seams::{Clock, Keychain, KeychainProblem, Moment, Outside, Secret, Tripped};
+use mm_oauth::{OAuthError, Tokens};
 use mm_server::app::{Assembly, Mode};
 use mm_server::environment::{Environment, Settings};
 use mm_server::front::{Front, FrontParts, SignIn};
-use mm_server::install_tokens::{InstallTokens, NOT_KEPT, REFRESH_ITEM, SIGN_IN_NEEDED, TokenGrant};
+use mm_server::held_tokens::{NOT_KEPT, SIGN_IN_NEEDED, TokenGrant};
+use mm_server::install_tokens::{InstallTokens, REFRESH_ITEM};
 use mm_server::people::{People, PeopleParts};
 use mm_server::perimeter::{Own, PublicName};
 use mm_server::person_outside::Reach;
 use mm_server::sessions::COOKIE;
 use mm_server::{App, Seams};
-use mm_stalwart::oidc::{OidcError, Tokens};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use rustls::{ServerConnection, StreamOwned};
@@ -107,7 +108,7 @@ impl Keychain for Sealed {
 #[derive(Debug, Default)]
 struct Endpoint {
     refreshed: Mutex<Vec<String>>,
-    answers: Mutex<VecDeque<OidcError>>,
+    answers: Mutex<VecDeque<OAuthError>>,
 }
 
 impl Endpoint {
@@ -117,7 +118,7 @@ impl Endpoint {
 }
 
 impl TokenGrant for Endpoint {
-    fn refresh(&self, refresh: &Secret) -> Result<Tokens, OidcError> {
+    fn refresh(&self, refresh: &Secret) -> Result<Tokens, OAuthError> {
         std::thread::sleep(Duration::from_millis(50));
         let mut refreshed = self.refreshed.lock().unwrap();
         refreshed.push(refresh.expose().to_owned());
@@ -224,7 +225,7 @@ fn a_refused_token_is_refreshed_at_the_next_ask() {
 #[test]
 fn a_grant_the_provider_ended_needs_a_sign_in_deletes_the_sealed_token_and_signs_out_once() {
     let held = held();
-    held.endpoint.answers.lock().unwrap().push_back(OidcError::InvalidGrant);
+    held.endpoint.answers.lock().unwrap().push_back(OAuthError::InvalidGrant);
     assert_eq!(refusal(held.tokens.access()), Some(SIGN_IN_NEEDED));
     assert_eq!(held.sealed.item(REFRESH_ITEM), None);
     assert_eq!(held.signed_out.load(Ordering::SeqCst), 1);
@@ -248,7 +249,7 @@ fn a_grant_the_provider_ended_needs_a_sign_in_deletes_the_sealed_token_and_signs
 #[test]
 fn a_provider_that_doesnt_answer_signs_no_one_out() {
     let held = held();
-    held.endpoint.answers.lock().unwrap().push_back(OidcError::Unreachable("ConnectionRefused"));
+    held.endpoint.answers.lock().unwrap().push_back(OAuthError::Unreachable("ConnectionRefused"));
     assert_eq!(held.tokens.access().unwrap_err().class, "SignInUnreachable");
     assert_eq!(held.signed_out.load(Ordering::SeqCst), 0);
     assert_eq!(held.tokens.access().unwrap().expose(), "access-2");

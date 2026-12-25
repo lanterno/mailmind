@@ -13,7 +13,8 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use mm_kernel::seams::{Outside, Secret, Tripped};
-use mm_stalwart::oidc::{Client, Issuer, Jwks, Liveness, OidcError, Pkce, Provider, SCOPES, SKEW};
+use mm_oauth::{OAuthError, Pkce};
+use mm_stalwart::oidc::{Client, Issuer, Jwks, Liveness, Provider, SCOPES, SKEW};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Value, json};
@@ -262,7 +263,7 @@ fn claims() -> Value {
     })
 }
 
-fn verify(provider: &Provider, keys: &Jwks, token: &str) -> Result<mm_stalwart::oidc::IdClaims, OidcError> {
+fn verify(provider: &Provider, keys: &Jwks, token: &str) -> Result<mm_stalwart::oidc::IdClaims, OAuthError> {
     provider.verify_id_token(keys, token, CLIENT, NONCE, NOW + 5)
 }
 
@@ -313,37 +314,37 @@ fn discovery_naming_another_issuer_or_an_endpoint_elsewhere_is_refused() {
     let fake = Fake::start();
     let issuer = || Issuer::new(ISSUER, &fake.via()).unwrap();
     fake.route("/.well-known/openid-configuration", 200, &discovery("https://other.example.test").to_string());
-    assert_eq!(Provider::discover(issuer(), Arc::new(Open)).unwrap_err(), OidcError::Refused("discovery_issuer"));
+    assert_eq!(Provider::discover(issuer(), Arc::new(Open)).unwrap_err(), OAuthError::Refused("discovery_issuer"));
 
     let mut elsewhere = discovery(ISSUER);
     elsewhere["token_endpoint"] = json!("https://other.example.test/auth/token");
     fake.route("/.well-known/openid-configuration", 200, &elsewhere.to_string());
-    assert_eq!(Provider::discover(issuer(), Arc::new(Open)).unwrap_err(), OidcError::Refused("discovery_endpoint"));
+    assert_eq!(Provider::discover(issuer(), Arc::new(Open)).unwrap_err(), OAuthError::Refused("discovery_endpoint"));
 
     let mut elsewhere = discovery(ISSUER);
     elsewhere["authorization_endpoint"] = json!("https://other.example.test/login");
     fake.route("/.well-known/openid-configuration", 200, &elsewhere.to_string());
-    assert_eq!(Provider::discover(issuer(), Arc::new(Open)).unwrap_err(), OidcError::Refused("discovery_endpoint"));
+    assert_eq!(Provider::discover(issuer(), Arc::new(Open)).unwrap_err(), OAuthError::Refused("discovery_endpoint"));
 
     let mut hs = discovery(ISSUER);
     hs["id_token_signing_alg_values_supported"] = json!(["HS256"]);
     fake.route("/.well-known/openid-configuration", 200, &hs.to_string());
-    assert_eq!(Provider::discover(issuer(), Arc::new(Open)).unwrap_err(), OidcError::Refused("discovery_algorithm"));
+    assert_eq!(Provider::discover(issuer(), Arc::new(Open)).unwrap_err(), OAuthError::Refused("discovery_algorithm"));
 }
 
 #[test]
 fn a_back_channel_outside_will_not_reach_or_one_in_the_clear_off_machine_is_refused() {
     let fake = Fake::start();
     let issuer = Issuer::new(ISSUER, &fake.via()).unwrap();
-    assert_eq!(Provider::discover(issuer, Arc::new(Closed)).unwrap_err(), OidcError::Unreachable("Refused"));
+    assert_eq!(Provider::discover(issuer, Arc::new(Closed)).unwrap_err(), OAuthError::Unreachable("Refused"));
     assert!(fake.seen().is_empty());
     assert_eq!(
         Issuer::new(ISSUER, "http://stalwart.example.test:8080").unwrap_err(),
-        OidcError::Refused("via_plain_off_machine")
+        OAuthError::Refused("via_plain_off_machine")
     );
     assert_eq!(
         Issuer::new("http://mail.example.test", &fake.via()).unwrap_err(),
-        OidcError::Refused("issuer_plain_off_machine")
+        OAuthError::Refused("issuer_plain_off_machine")
     );
 }
 
@@ -418,14 +419,14 @@ fn the_token_endpoints_refusals_are_classed() {
     let provider = fake.provider();
     let refresh = Secret::new("sw1.refresh-old".to_owned());
     fake.route("/auth/token", 400, r#"{"error":"invalid_grant"}"#);
-    assert_eq!(provider.refresh(&client(), &refresh).unwrap_err(), OidcError::InvalidGrant);
+    assert_eq!(provider.refresh(&client(), &refresh).unwrap_err(), OAuthError::InvalidGrant);
     fake.route("/auth/token", 401, r#"{"error":"invalid_client"}"#);
-    assert_eq!(provider.refresh(&client(), &refresh).unwrap_err(), OidcError::InvalidClient);
+    assert_eq!(provider.refresh(&client(), &refresh).unwrap_err(), OAuthError::InvalidClient);
     fake.route("/auth/token", 503, "{}");
-    assert_eq!(provider.refresh(&client(), &refresh).unwrap_err(), OidcError::Unreachable("ServerError"));
+    assert_eq!(provider.refresh(&client(), &refresh).unwrap_err(), OAuthError::Unreachable("ServerError"));
     fake.route("/auth/token", 400, r#"{"error":"invalid_request"}"#);
     let refused = provider.refresh(&client(), &refresh).unwrap_err();
-    assert_eq!(refused, OidcError::Refused("token_status"));
+    assert_eq!(refused, OAuthError::Refused("token_status"));
     assert!(!refused.to_string().contains("sw1."));
 }
 
@@ -457,11 +458,11 @@ fn userinfo_goes_to_via_and_says_whether_the_person_is_still_there() {
     fake.route("/auth/userinfo", 401, "{}");
     assert_eq!(provider.userinfo(&access).unwrap(), Liveness::Gone);
     fake.route("/auth/userinfo", 502, "{}");
-    assert_eq!(provider.userinfo(&access).unwrap_err(), OidcError::Unreachable("ServerError"));
+    assert_eq!(provider.userinfo(&access).unwrap_err(), OAuthError::Unreachable("ServerError"));
     let count = fake.seen().len();
     assert_eq!(
         provider.userinfo(&Secret::new("sw1 x\r\nX-Evil: 1".to_owned())).unwrap_err(),
-        OidcError::Refused("token_text")
+        OAuthError::Refused("token_text")
     );
     assert_eq!(fake.seen().len(), count);
 }
@@ -494,7 +495,10 @@ fn a_good_id_token_is_verified() {
     let no_kid = json!({"typ": "JWT", "alg": "ES256"});
     assert!(verify(&provider, &keys, &key.sign(&no_kid, &claims())).is_ok());
     let two = jwks(&[key.jwk(Some("default")), SigningKey::new().jwk(Some("next"))]);
-    assert_eq!(verify(&provider, &two, &key.sign(&no_kid, &claims())).unwrap_err(), OidcError::Refused("id_token_kid"));
+    assert_eq!(
+        verify(&provider, &two, &key.sign(&no_kid, &claims())).unwrap_err(),
+        OAuthError::Refused("id_token_kid")
+    );
     assert!(verify(&provider, &two, &key.sign(&header(), &claims())).is_ok());
 }
 
@@ -509,18 +513,18 @@ fn an_id_token_with_wrong_claims_is_refused() {
         change(&mut claims);
         verify(&provider, &keys, &key.sign(&header(), &claims)).unwrap_err()
     };
-    assert_eq!(refused(&|c| c["iss"] = json!("https://other.example.test")), OidcError::Refused("id_token_iss"));
-    assert_eq!(refused(&|c| c["aud"] = json!("another-client")), OidcError::Refused("id_token_aud"));
-    assert_eq!(refused(&|c| c["aud"] = json!(["another-client"])), OidcError::Refused("id_token_aud"));
-    assert_eq!(refused(&|c| c["azp"] = json!("another-client")), OidcError::Refused("id_token_azp"));
-    assert_eq!(refused(&|c| c["aud"] = json!([CLIENT, "another"])), OidcError::Refused("id_token_azp"));
-    assert_eq!(refused(&|c| c["nonce"] = json!("n-other")), OidcError::Refused("id_token_nonce"));
-    assert_eq!(refused(&|c| drop(c.as_object_mut().unwrap().remove("nonce"))), OidcError::Refused("id_token_nonce"));
-    assert_eq!(refused(&|c| c["exp"] = json!(NOW - SKEW)), OidcError::Refused("id_token_expired"));
-    assert_eq!(refused(&|c| drop(c.as_object_mut().unwrap().remove("exp"))), OidcError::Refused("id_token_time"));
-    assert_eq!(refused(&|c| c["nbf"] = json!(NOW + 10 * SKEW)), OidcError::Refused("id_token_not_yet"));
-    assert_eq!(refused(&|c| c["iat"] = json!(NOW + 10 * SKEW)), OidcError::Refused("id_token_not_yet"));
-    assert_eq!(refused(&|c| c["sub"] = json!("")), OidcError::Refused("id_token_sub"));
+    assert_eq!(refused(&|c| c["iss"] = json!("https://other.example.test")), OAuthError::Refused("id_token_iss"));
+    assert_eq!(refused(&|c| c["aud"] = json!("another-client")), OAuthError::Refused("id_token_aud"));
+    assert_eq!(refused(&|c| c["aud"] = json!(["another-client"])), OAuthError::Refused("id_token_aud"));
+    assert_eq!(refused(&|c| c["azp"] = json!("another-client")), OAuthError::Refused("id_token_azp"));
+    assert_eq!(refused(&|c| c["aud"] = json!([CLIENT, "another"])), OAuthError::Refused("id_token_azp"));
+    assert_eq!(refused(&|c| c["nonce"] = json!("n-other")), OAuthError::Refused("id_token_nonce"));
+    assert_eq!(refused(&|c| drop(c.as_object_mut().unwrap().remove("nonce"))), OAuthError::Refused("id_token_nonce"));
+    assert_eq!(refused(&|c| c["exp"] = json!(NOW - SKEW)), OAuthError::Refused("id_token_expired"));
+    assert_eq!(refused(&|c| drop(c.as_object_mut().unwrap().remove("exp"))), OAuthError::Refused("id_token_time"));
+    assert_eq!(refused(&|c| c["nbf"] = json!(NOW + 10 * SKEW)), OAuthError::Refused("id_token_not_yet"));
+    assert_eq!(refused(&|c| c["iat"] = json!(NOW + 10 * SKEW)), OAuthError::Refused("id_token_not_yet"));
+    assert_eq!(refused(&|c| c["sub"] = json!("")), OAuthError::Refused("id_token_sub"));
 }
 
 #[test]
@@ -533,28 +537,28 @@ fn an_id_token_not_signed_es256_by_a_key_of_the_set_is_refused() {
     // alg=none, with no signature and with one.
     let none = json!({"typ": "JWT", "alg": "none", "kid": "default"});
     let unsigned = format!("{}.", signing_input(&none, &claims()));
-    assert_eq!(verify(&provider, &keys, &unsigned).unwrap_err(), OidcError::Refused("id_token_alg"));
-    assert_eq!(verify(&provider, &keys, &key.sign(&none, &claims())).unwrap_err(), OidcError::Refused("id_token_alg"));
+    assert_eq!(verify(&provider, &keys, &unsigned).unwrap_err(), OAuthError::Refused("id_token_alg"));
+    assert_eq!(verify(&provider, &keys, &key.sign(&none, &claims())).unwrap_err(), OAuthError::Refused("id_token_alg"));
 
     // HS256 with the public key as its secret.
     let hs = json!({"typ": "JWT", "alg": "HS256", "kid": "default"});
     let input = signing_input(&hs, &claims());
     let mac = ring::hmac::sign(&ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key.point()), input.as_bytes());
     let forged = format!("{input}.{}", URL_SAFE_NO_PAD.encode(mac.as_ref()));
-    assert_eq!(verify(&provider, &keys, &forged).unwrap_err(), OidcError::Refused("id_token_alg"));
+    assert_eq!(verify(&provider, &keys, &forged).unwrap_err(), OAuthError::Refused("id_token_alg"));
 
     // A kid the set doesn't hold.
     let unknown = json!({"typ": "JWT", "alg": "ES256", "kid": "rotated-away"});
     assert_eq!(
         verify(&provider, &keys, &key.sign(&unknown, &claims())).unwrap_err(),
-        OidcError::Refused("id_token_kid")
+        OAuthError::Refused("id_token_kid")
     );
 
     // Another key under the set's kid, and claims changed after signing.
     let stranger = SigningKey::new();
     assert_eq!(
         verify(&provider, &keys, &stranger.sign(&header(), &claims())).unwrap_err(),
-        OidcError::Refused("id_token_signature")
+        OAuthError::Refused("id_token_signature")
     );
     let token = key.sign(&header(), &claims());
     let mut parts: Vec<&str> = token.split('.').collect();
@@ -562,7 +566,7 @@ fn an_id_token_not_signed_es256_by_a_key_of_the_set_is_refused() {
     changed["email"] = json!("bob@example.test");
     let payload = URL_SAFE_NO_PAD.encode(changed.to_string().as_bytes());
     parts[1] = &payload;
-    assert_eq!(verify(&provider, &keys, &parts.join(".")).unwrap_err(), OidcError::Refused("id_token_signature"));
+    assert_eq!(verify(&provider, &keys, &parts.join(".")).unwrap_err(), OAuthError::Refused("id_token_signature"));
 
-    assert_eq!(verify(&provider, &keys, "not-a-token").unwrap_err(), OidcError::Refused("id_token_shape"));
+    assert_eq!(verify(&provider, &keys, "not-a-token").unwrap_err(), OAuthError::Refused("id_token_shape"));
 }
