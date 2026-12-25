@@ -136,6 +136,8 @@ struct MeadowSearchBox: View {
     @State private var text = ""
     @State private var offers: [API.SearchSuggestion] = []
     @State private var at: Int?
+    /// What was asked for last, for which no suggestions come any more.
+    @State private var asked: String?
     @State private var hovering = false
     @FocusState private var focused: Bool
     @Environment(\.meadow) private var meadow
@@ -181,6 +183,7 @@ struct MeadowSearchBox: View {
         .task(id: text) { await lookUp(text) }
         .onChange(of: text) { _, now in
             at = nil
+            asked = nil
             // Clearing the field leaves the search, as Esc does in the page.
             if now.isEmpty, app.place?.search != nil { mailbox.leaveSearch() }
         }
@@ -188,6 +191,8 @@ struct MeadowSearchBox: View {
             let search = place?.search
             text = search.map { $0.asked ?? $0.q } ?? ""
         }
+        // A message opened while the cursor stays here isn't read under suggestions.
+        .onChange(of: app.selection.copy) { offers = [] }
         // Asked for while the mail window was closed (Mailbox › Search), it is taken as the window opens again, once
         // the window can hold the keyboard.
         .onChange(of: mailbox.searchFocus, initial: true) { _, wanted in
@@ -276,6 +281,7 @@ struct MeadowSearchBox: View {
             return
         }
         offers = []
+        asked = text
         mailbox.submit(text)
     }
 
@@ -303,7 +309,8 @@ struct MeadowSearchBox: View {
         try? await AppSeams.clock.sleep(for: .milliseconds(140))
         guard !Task.isCancelled else { return }
         let found = await mailbox.suggestions(for: typed)
-        guard !Task.isCancelled else { return }
+        // Asked for before they came, the search is on screen, and they would stand over it.
+        guard !Task.isCancelled, asked != typed else { return }
         var seen = Set<String>()
         offers = found.filter { seen.insert($0.value).inserted }
     }
