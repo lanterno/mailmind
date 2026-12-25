@@ -97,7 +97,8 @@ Stalwart, the mail server a webmail install runs beside MailMind — `just test-
 on loopback alone, and puts the data store's `config.json` in place first so it starts set up rather than in its
 wizard. It then provisions it as an install does, with `deploy/stalwart/provision.sh identity` for example.test (the
 domain, the customer's admin with Stalwart's built-in Admin role, MailMind's OAuth client, the OIDC provider signing
-ES256, `/auth/register` answered 403, and the read-only API key), lets Docker's bridge through Stalwart's bans (the
+ES256, `/auth/register` answered 403, and the read-only API key), starts it again as an install does, so that every
+setting is in force, lets Docker's bridge through Stalwart's bans (the
 tests probe paths and fail logins on purpose, and every one of their connections comes from the bridge), makes ada and
 bob, and runs the tests marked `stalwart` (`tests/stalwart`). Those pin what the webmail relies on: the issuer and that
 the browser's endpoints are on its origin, ES256 ID tokens with the key `default`, an hour's access token, a refresh

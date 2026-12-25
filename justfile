@@ -172,15 +172,19 @@ test-stalwart *args:
     docker create --name "$name" --env-file "$tmp/recovery.env" \
         -p 127.0.0.1::8080 -p 127.0.0.1::993 -p 127.0.0.1::465 -p 127.0.0.1::25 "$image" >/dev/null
     docker cp -q "$tmp/config.json" "$name:/etc/stalwart/config.json"
-    docker start "$name" >/dev/null
     port() { docker port "$name" "$1/tcp" | head -1 | sed 's/.*://'; }
-    url="http://127.0.0.1:$(port 8080)"
-    tries=0
-    until [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz/live")" = 200 ]; do
-        tries=$((tries + 1))
-        if [ "$tries" -gt 120 ]; then echo "Stalwart never answered:"; docker logs --tail 40 "$name"; exit 1; fi
-        sleep 0.5
-    done
+    # Each start publishes the ports anew: where Stalwart is then, once it answers there.
+    answers() {
+        url="http://127.0.0.1:$(port 8080)"
+        local tries=0
+        until [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz/live")" = 200 ]; do
+            tries=$((tries + 1))
+            if [ "$tries" -gt 120 ]; then echo "Stalwart never answered:"; docker logs --tail 40 "$name"; exit 1; fi
+            sleep 0.5
+        done
+    }
+    docker start "$name" >/dev/null
+    answers
     # Every request the tests make reaches Stalwart from Docker's bridge, not from 127.0.0.1 as MailMind's do on an
     # install, so the API key is honoured, and the webmail's address never banned, from the bridge's network here. This
     # is the harness's alone: an install names the addresses its webmail connects from (install.sh).
@@ -190,6 +194,10 @@ test-stalwart *args:
     ADMIN_NAME=admin API_KEY_NET="$bridge" WEBMAIL_FROM="$bridge" ADMIN_PASSWORD_FILE="$tmp/admin-password" \
     CLIENT_SECRET_FILE="$tmp/client-secret" RECOVERY_CREDS_FILE="$tmp/recovery" \
         deploy/stalwart/provision.sh identity 3> "$tmp/api-key"
+    # Started again with what it was given, as an install starts its own. The reload provision.sh asks for once left two
+    # of the settings out of force until then: the registration endpoint open, and the webmail's address banned.
+    docker restart "$name" >/dev/null
+    answers
     MAILMIND_STALWART_IMAP_PORT=$(port 993)
     MAILMIND_STALWART_SMTP_PORT=$(port 465)
     MAILMIND_STALWART_MX_PORT=$(port 25)
