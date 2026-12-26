@@ -198,6 +198,32 @@ final class MeadowRailTests: XCTestCase {
         XCTAssertEqual(step(nil, 1, open: false), "brief")
     }
 
+    /// Tab stops once at the rail for all its places, which the arrows go through, and rings the one shown; besides, it
+    /// stops at the accounts' button, each account's name, the labels' fold, Help and Settings.
+    func testTabStopsAtTheRailOnceForAllItsPlaces() async throws {
+        let app = MailApp()
+        app.mailbox.standIn = Fixture.server()
+        await app.mailbox.refresh()
+        app.place = .virtual(.waiting, account: nil)
+        Find.assistive(true)
+        defer { Find.assistive(false) }
+        let (window, host) = try await TabStops.window(
+            MailboxSidebar(app: app, mailbox: app.mailbox).environment(\.meadowRailOpen, true),
+            size: CGSize(width: 224, height: 1300))
+        defer { window.close() }
+        let stops = TabStops.all(in: host)
+        XCTAssertEqual(stops.count, 7, "\(stops.map { host.convert($0.bounds, from: $0) })")
+
+        window.makeFirstResponder(nil)
+        try await TabStops.settle(host)
+        let waiting = try TabStops.button("Waiting", in: window, host: host)
+        XCTAssertFalse(TabStops.ringed(waiting, in: host))
+        let rail = try XCTUnwrap(stops.max { $0.bounds.height < $1.bounds.height })
+        XCTAssertTrue(window.makeFirstResponder(rail))
+        try await TabStops.settle(host)
+        XCTAssertTrue(TabStops.ringed(waiting, in: host), "the place shown is ringed while the rail has the keyboard")
+    }
+
     func testAnAccountFoldsAwayAndItsLabelsOpen() async {
         let mailbox = await mailbox()
         let closed = RailPlaces.entries(mailbox, desk: DeskRail(), closed: [Fixture.ada])

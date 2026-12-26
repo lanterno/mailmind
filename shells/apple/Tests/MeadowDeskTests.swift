@@ -470,6 +470,25 @@ final class MeadowDeskTests: XCTestCase {
         XCTAssertEqual(adaRoutes.sent("POST", "/api/rules").first?["verdict"], .string("block"))
     }
 
+    /// The view that holds the gate's Y and N where no button can take the keyboard shows nothing, so it is no stop of
+    /// Tab's while keyboard navigation is on: Let in has the keyboard then.
+    func testWhatHoldsTheGatesKeysIsNoStopWhileKeyboardNavigationIsOn() async throws {
+        let (model, _) = await gate()
+        let method = try XCTUnwrap(class_getInstanceMethod(
+            NSApplication.self, #selector(getter: NSApplication.isFullKeyboardAccessEnabled)))
+        let original = method_getImplementation(method)
+        defer { method_setImplementation(method, original) }
+        for on in [false, true] {
+            let answer: @convention(block) (NSApplication) -> Bool = { _ in on }
+            method_setImplementation(method, imp_implementationWithBlock(answer))
+            let size = CGSize(width: 1200, height: 900)
+            let (window, host) = try await TabStops.window(ScreenerScreen(model: model), size: size)
+            defer { window.close() }
+            let holding = TabStops.all(in: host).filter { $0.bounds.height > size.height / 2 }
+            XCTAssertEqual(holding.count, on ? 0 : 1, "keyboard navigation \(on ? "on" : "off")")
+        }
+    }
+
     /// The gate holding the keyboard for Y and N draws no button's focus ring: Screen out, which never has the keyboard
     /// as the gate shows, stands with no ring round it, as the mockup draws it (only a button that has the keyboard
     /// draws one, Let in where keyboard navigation is on).

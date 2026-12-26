@@ -1932,3 +1932,66 @@ final class AccountCardTests: XCTestCase {
         }
     }
 }
+
+/// Tab in Settings: where it stops, and that whatever it stops at is ringed whole.
+@MainActor
+final class SettingsTabTests: XCTestCase {
+    /// Settings' places are one stop of Tab's, the column, which has the keyboard as Settings opens and rings nothing
+    /// then; once Tab comes to it, the place open is ringed.
+    func testTabStopsAtSettingsPlacesOnceAndRingsTheOneOpen() async throws {
+        Find.assistive(true)
+        defer { Find.assistive(false) }
+        let (window, host) = try await TabStops.window(HStack {
+            SettingsPlaces(selection: .constant(.ai))
+            TextField("Elsewhere", text: .constant("")).frame(width: 100)
+        }, size: CGSize(width: 400, height: 400))
+        defer { window.close() }
+        let stops = TabStops.all(in: host)
+        XCTAssertEqual(stops.count, 1, "\(stops.map { host.convert($0.bounds, from: $0) })")
+        let open = try TabStops.button("AI", in: window, host: host)
+        XCTAssertTrue(window.firstResponder === stops.first)
+        XCTAssertFalse(TabStops.ringed(open, in: host), "as Settings opens")
+
+        try await TabStops.tab(in: window, host: host) { window.firstResponder is NSText }
+        XCTAssertTrue(window.firstResponder is NSText, "Tab goes on to the field")
+        try await TabStops.tab(in: window, host: host) { window.firstResponder === stops.first }
+        XCTAssertTrue(TabStops.ringed(open, in: host), "Tab came back to the places")
+    }
+
+    /// A page of settings scrolls to what Tab reaches with room for its ring, which an edge of the page would cut off.
+    func testAPageOfSettingsShowsTheWholeRingOfWhatTabReaches() async throws {
+        let (window, host) = try await TabStops.window(SettingsPage(tab: .programs) {
+            TextField("Above", text: .constant("")).meadowComposeField().meadowRinged(radius: 9)
+            Color.clear.frame(height: 700)
+            TextField("Below", text: .constant("")).meadowComposeField().frame(width: 84).meadowRinged(radius: 9)
+            Color.clear.frame(height: 300)
+        }, size: CGSize(width: 500, height: 420))
+        defer { window.close() }
+        func field(_ name: String) -> NSTextField? {
+            func fields(_ view: NSView) -> [NSTextField] {
+                ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields)
+            }
+            return fields(host).first { $0.placeholderString == name }
+        }
+        let below = try XCTUnwrap(field("Below"))
+        window.makeFirstResponder(field("Above"))
+        try await TabStops.tab(in: window, host: host) { below.currentEditor() != nil }
+        XCTAssertTrue(TabStops.ringed(TabStops.box(of: below, width: 84, in: host), in: host))
+    }
+
+    /// The port a program connects to shows that it has the keyboard, as every control on the page does.
+    func testTheProgramsPortIsRingedWhileItHasTheKeyboard() async throws {
+        let status = AppStatus(newMail: NewMailAlerts(notifier: SystemNotifier.Silent(), isActive: { true },
+                                                      badge: { _ in }, announce: { _ in }))
+        let state = API.Programs(on: true, open: true, port: 8722, programs: [], url: "http://127.0.0.1:8722/mcp")
+        let (window, host) = try await TabStops.window(
+            ProgramsPane(status: status, programs: LetInPrograms(state: state)), size: CGSize(width: 666, height: 560))
+        defer { window.close() }
+        window.makeFirstResponder(nil)
+        try await TabStops.tab(in: window, host: host) { window.firstResponder is NSText }
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        XCTAssertEqual(editor.string, "8722")
+        let field = try XCTUnwrap(editor.delegate as? NSView)
+        XCTAssertTrue(TabStops.ringed(TabStops.box(of: field, width: 84, in: host), in: host))
+    }
+}

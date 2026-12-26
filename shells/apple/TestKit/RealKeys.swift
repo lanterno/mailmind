@@ -50,6 +50,9 @@ enum RealKeys {
     static func key(_ window: NSWindow) {
         window.alphaValue = 0
         window.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+        // AppKit animates a window's opening on a thread of the app's pool. On a Mac with its screen locked those were
+        // seen never to end: a suite's windows took all 64 threads, and the next call into the core waited for ever.
+        window.animationBehavior = .none
         window.makeKeyAndOrderFront(nil)
     }
 
@@ -99,6 +102,16 @@ enum RealKeys {
     /// AppKit does it all (`route`).
     static func press(_ typed: String, _ code: UInt16, held: NSEvent.ModifierFlags = [], in window: NSWindow) throws {
         try press(try event(typed, code, held: held, in: window), in: window)
+    }
+
+    /// Have the last key pressed be the app's current event no longer: an event of no kind, taken from the queue, takes
+    /// its place.
+    static func forgetTheLast() {
+        guard NSApp.currentEvent?.type == .keyDown, let none = NSEvent.otherEvent(
+            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+            subtype: 0, data1: 0, data2: 0) else { return }
+        NSApp.postEvent(none, atStart: true)
+        _ = NSApp.nextEvent(matching: .applicationDefined, until: .distantFuture, inMode: .default, dequeue: true)
     }
 
     /// How the last key pressed went: through the app as AppKit sends one, or by the kit's own steps.

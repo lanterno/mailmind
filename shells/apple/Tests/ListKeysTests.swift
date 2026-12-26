@@ -1154,6 +1154,26 @@ final class MessageWindowKeysTests: XCTestCase {
         String(Character(UnicodeScalar(UInt32(key))!))
     }
 
+    /// Tab goes on from what keeps the keyboard in a message's window, and never stops there: nothing would show it.
+    func testTabNeverStopsAtWhatKeepsTheKeyboardInAMessagesWindow() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = try XCTUnwrap(window.contentView)
+        let keys = MessageWindowKeys.Keys(frame: content.bounds)
+        content.addSubview(keys)
+        let fields = [250, 40].map { NSTextField(frame: NSRect(x: 20, y: $0, width: 200, height: 22)) }
+        fields.forEach(content.addSubview)
+        window.recalculateKeyViewLoop()
+        keys.takeIfNowhere()
+        XCTAssertTrue(window.firstResponder === keys)
+        for stop in [fields[0], fields[1], fields[0]] {
+            try RealKeys.press("\t", 48, in: window)
+            XCTAssertTrue(DialogFocus.owner(of: window.firstResponder) === stop)
+        }
+        window.contentView = nil
+    }
+
     func testAMessagesWindowScrollsItsMessageByTheKeyboard() throws {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
                               backing: .buffered, defer: false)

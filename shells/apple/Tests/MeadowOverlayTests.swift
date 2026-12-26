@@ -706,6 +706,36 @@ final class MeadowOverlayTests: XCTestCase {
         probe.removeFromSuperview()
     }
 
+    /// From the probe, Tab goes to the window's first stop and ⇧Tab to its last, though the list has left the window.
+    /// AppKit's own Tab starts at the window's initial first responder, which was the list's table: with that gone it
+    /// found no stop, and the keyboard came back to the probe for ever.
+    func testTabFromTheWindowsProbeGoesOnThoughTheListHasGone() async throws {
+        let (window, table, focus) = listWindow()
+        let content = try XCTUnwrap(window.contentView)
+        let probe = DialogFocusWindow.Probe(focus)
+        content.addSubview(probe)
+        let top = NSTextField(frame: NSRect(x: 320, y: 340, width: 200, height: 22))
+        let foot = NSTextField(frame: NSRect(x: 320, y: 40, width: 200, height: 22))
+        content.addSubview(top)
+        content.addSubview(foot)
+        window.initialFirstResponder = table
+        window.recalculateKeyViewLoop()
+        for (key, held, stop, what) in [("\t", NSEvent.ModifierFlags(), top, "Tab, the first"),
+                                        ("\u{19}", .shift, foot, "⇧Tab, the last")]
+        {
+            content.addSubview(table)
+            focus.settle()
+            table.removeFromSuperview()
+            window.makeFirstResponder(nil)
+            await until { window.firstResponder === probe }
+            try RealKeys.press(key, 48, held: held, in: window)
+            // The probe takes a keyboard left nowhere a moment later.
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertTrue(DialogFocus.owner(of: window.firstResponder) === stop, what)
+        }
+        probe.removeFromSuperview()
+    }
+
     func testTheWindowsProbeHearsTheKeyboardGoNowhereAndKeepsItsWindow() async {
         let (window, table, focus) = listWindow()
         focus.window = nil

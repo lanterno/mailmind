@@ -31,14 +31,8 @@ final class MailFrameTests: XCTestCase {
         }
         shown = []
         // A key WebKit gave back stays the app's current event, and AppKit eases a scroll made under one, so the next
-        // test's reader wouldn't move at once: an event of no kind, taken from the queue, takes its place.
-        if NSApp.currentEvent?.type == .keyDown, let none = NSEvent.otherEvent(
-            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
-            subtype: 0, data1: 0, data2: 0)
-        {
-            NSApp.postEvent(none, atStart: true)
-            _ = NSApp.nextEvent(matching: .applicationDefined, until: .distantFuture, inMode: .default, dequeue: true)
-        }
+        // test's reader wouldn't move at once.
+        RealKeys.forgetTheLast()
         if let core { await core.close() }
         core = nil
         try? FileManager.default.removeItem(at: folder)
@@ -603,6 +597,31 @@ final class MailFrameTests: XCTestCase {
         }
         try RealKeys.press(" ", 49, in: frame.window)
         try await eventually("Space pages again") { reader.contentView.bounds.minY > 100 }
+    }
+
+    /// Tab into the body is told, so the reader rings it, and so is the keyboard's leaving; a click in it is not.
+    func testTabIntoTheBodyIsToldAndAClickIsNot() async throws {
+        let frame = try await frame("<p>Thursday, then.</p>")
+        try await settled(frame)
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
+        let content = NSView(frame: frame.view.frame)
+        frame.window.contentView = content
+        content.addSubview(frame.view)
+        content.addSubview(field)
+        frame.window.recalculateKeyViewLoop()
+        var told: [Bool] = []
+        frame.view.keyed = { told.append($0) }
+
+        XCTAssertTrue(frame.window.makeFirstResponder(field))
+        try RealKeys.press("\t", 48, in: frame.window)
+        XCTAssertTrue(frame.window.firstResponder === frame.view, "Tab stops at the body")
+        XCTAssertEqual(told, [true])
+        XCTAssertTrue(frame.window.makeFirstResponder(field))
+        XCTAssertEqual(told, [true, false])
+
+        told = []
+        XCTAssertTrue(frame.window.makeFirstResponder(frame.view), "as a click gives it the keyboard")
+        XCTAssertEqual(told, [])
     }
 
     /// Tab moves the focus to the quote's toggle at the foot of a long mail: the reader asks the frame where it went
