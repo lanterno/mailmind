@@ -326,6 +326,31 @@ final class ListKeysTests: XCTestCase {
         bare.contentView = nil
     }
 
+    /// The same in a window whose content view has a view controller, as the windows SwiftUI opens do: AppKit keeps the
+    /// controller next after the view, and a catcher put between the two stood in no chain at all.
+    func testTheListsKeysWorkWhereTheContentHasAController() async throws {
+        let (app, controller) = try await table()
+        let window = window(), host = NSHostingController(rootView: Color.clear.frame(width: 860, height: 800))
+        window.contentViewController = host
+        defer { window.contentViewController = nil }
+        host.view.addSubview(controller.scrollView)
+        XCTAssertTrue(host.view.nextResponder === host, "the case at hand")
+        let catcher = UntakenKeys.Catcher.hang(on: window, for: app.mailbox)
+        UntakenKeys.Catcher.hang(on: window, for: app.mailbox)
+        let chain = Array(sequence(first: host.view as NSResponder, next: { $0 === window ? nil : $0.nextResponder })
+            .prefix(20))
+        XCTAssertTrue(chain.last === window, "the chain still ends at the window: \(chain)")
+        XCTAssertEqual(chain.filter { $0 === catcher }.count, 1, "with the catcher in it once: \(chain)")
+        XCTAssertTrue(chain.dropLast().last === catcher, "last before the window: \(chain)")
+
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertTrue(window.makeFirstResponder(host.view), "a click on SwiftUI: the keyboard is its")
+        window.sendEvent(try RealKeys.event("j", 38, in: window))
+        await until { app.selection.copy != nil }
+        XCTAssertEqual(app.selection.copy, MailCopy(try XCTUnwrap(app.list?.row(at: 0))))
+        XCTAssertTrue(window.firstResponder === controller.table, "and the list has the keyboard")
+    }
+
     /// What e on the Inbox's first row does, then d on the one it goes on to, a conversation's.
     private static let archivedThenDeleted: [Command] = [
         .file(verb: .archive, rows: [MailCopy(Fixture.inbox[0]).alone]),

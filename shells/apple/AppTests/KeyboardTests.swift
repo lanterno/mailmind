@@ -82,6 +82,45 @@ final class KeyboardTests: HostedCase {
         try await until("the keyboard in the list") { self.window.firstResponder === self.table }
     }
 
+    /// In a lane, which shows no list, the single keys still work after the click in the rail that opened it, and with
+    /// the keyboard nowhere else: j opens its first message, and / goes to the search field.
+    func testTheSingleKeysWorkInALane() async throws {
+        let lane = try XCTUnwrap(mailbox.views.first { MailLane(view: $0.id) == .papertrail }, "no Paper trail")
+        Find.assistive(true)
+        defer {
+            Find.assistive(false)
+            app.place = .allInboxes
+        }
+        try await settle()
+        try RealMouse.click(try Find.role(.button, lane.name, in: window), in: window)
+        try await until("the lane's mail") { self.mailbox.lane?.hits.isEmpty == false }
+        try await until("no list shown") { ListTable.find(in: self.window.contentView) == nil }
+        try await settle()
+        for nowhere in [false, true] {
+            if nowhere { window.makeFirstResponder(nil) }
+            app.open(nil)
+            try await settle()
+            XCTAssertNil(keyboardIsSomewhere(window))
+            try RealKeys.press(UInt16(kVK_ANSI_J), layout: .us, in: window)
+            XCTAssertEqual(RealKeys.route, .app)
+            do {
+                try await until("a message open") { self.app.selection.copy != nil }
+            } catch {
+                throw KitError("\(error), nowhere: \(nowhere); the keyboard: \(chain())")
+            }
+        }
+        try RealKeys.press(UInt16(kVK_ANSI_Slash), layout: .us, in: window)
+        try await until("the search field typed in") { TypingWatch.types(self.window.firstResponder) }
+        window.makeFirstResponder(nil)
+    }
+
+    /// What a key goes through from the window's first responder on, for a failure to say.
+    private func chain() -> String {
+        guard let first = window.firstResponder else { return "none" }
+        return sequence(first: first, next: { $0.nextResponder }).prefix(40)
+            .map { String(describing: type(of: $0)) }.joined(separator: " → ")
+    }
+
     /// Under Arabic, e and d in the list archive and delete, as the list's single keys, and never reach Edit's Emoji &
     /// Symbols and Start Dictation, the real items AppKit adds to the Edit menu, which a menu matches on e and d alone.
     func testUnderArabicEAndDReachTheListAndNotTheEditMenu() async throws {

@@ -682,6 +682,30 @@ final class MeadowOverlayTests: XCTestCase {
         XCTAssertFalse(window.firstResponder === table, "nor under the first run's welcome")
     }
 
+    /// Where no list is shown, as in a lane, the keyboard left nowhere is kept by the window's probe, so a single key
+    /// goes on from there to what takes the window's; the list shown again takes it from the probe.
+    func testAKeyboardLeftNowhereWithNoListIsKeptInTheWindow() async {
+        let (window, table, focus) = listWindow()
+        let probe = DialogFocusWindow.Probe(focus)
+        window.contentView?.addSubview(probe)
+        table.removeFromSuperview()
+        await until { window.firstResponder === probe }
+        XCTAssertTrue(DialogFocus.nowhere(window.firstResponder, in: window), "whatever wants it may take it")
+        XCTAssertFalse(probe.canBecomeKeyView, "Tab never stops there: nothing would show it")
+        XCTAssertNil(probe.hitTest(.zero), "and a click goes through it")
+
+        let search = field(in: window)
+        focus.settle()
+        XCTAssertTrue(DialogFocus.owner(of: window.firstResponder) === search, "a field keeps what it has")
+        search.removeFromSuperview()
+        await until { window.firstResponder === probe }
+
+        window.contentView?.addSubview(table)
+        focus.settle()
+        XCTAssertTrue(window.firstResponder === table)
+        probe.removeFromSuperview()
+    }
+
     func testTheWindowsProbeHearsTheKeyboardGoNowhereAndKeepsItsWindow() async {
         let (window, table, focus) = listWindow()
         focus.window = nil
