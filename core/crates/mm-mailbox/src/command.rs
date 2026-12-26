@@ -94,7 +94,7 @@ impl Command {
 
     /// What moves that go together (`runs`) have in common, one MOVE on one session carrying them all. None for what
     /// goes alone: a mark, and a move whose try has begun, which first asks what became of that.
-    fn alike(&self) -> Option<Alike<'_>> {
+    pub(crate) fn alike(&self) -> Option<Alike<'_>> {
         let goes = !self.is_mark() && !self.begun;
         goes.then(|| Alike {
             account: &self.account,
@@ -142,7 +142,7 @@ impl Command {
 
 /// Of which account's and which verb a move is, out of which folder, and into which where that is known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Alike<'a> {
+pub(crate) struct Alike<'a> {
     account: &'a str,
     kind: &'a str,
     from: &'a str,

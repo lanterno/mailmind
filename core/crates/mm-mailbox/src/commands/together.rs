@@ -25,12 +25,17 @@ impl MailCommands {
         let tried = || -> Result<CameTo, TryFailed> {
             let mut came_to = CameTo::new();
             let rows = command_ports::read(&*self.store, |tx| {
-                let mut rows = Vec::with_capacity(ids.len());
+                let mut rows: Vec<Command> = Vec::with_capacity(ids.len());
                 for id in ids {
-                    match tx.command(*id)? {
-                        Some(row) if row.begun => {}
-                        Some(row) => rows.push(row),
-                        None => drop(came_to.insert(*id, Outcome::Cancelled)),
+                    let Some(row) = tx.command(*id)? else {
+                        came_to.insert(*id, Outcome::Cancelled);
+                        continue;
+                    };
+                    // Aimed at another folder since they were put together, as an Undo took its message there, its UID
+                    // is another message's in theirs; and one begun since asks first what became of it.
+                    let alike = row.alike();
+                    if alike.is_some() && rows.first().is_none_or(|first| first.alike() == alike) {
+                        rows.push(row);
                     }
                 }
                 Ok(rows)
