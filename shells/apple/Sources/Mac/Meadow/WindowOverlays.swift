@@ -357,9 +357,15 @@ struct DialogFocusWindow: NSViewRepresentable {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func keyDown(with event: NSEvent) {
-            // Tab goes to the window's first stop, as with the keyboard nowhere.
-            if event.specialKey == .tab || event.specialKey == .backTab { window?.makeFirstResponder(nil) }
-            super.keyDown(with: event)
+            // Tab goes to the window's first stop and ⇧Tab to its last, asked for here: AppKit's own Tab from a
+            // keyboard that is nowhere starts at the window's initial first responder. That was the list's table, and
+            // with the table gone it finds no stop, so the keyboard would only come back here.
+            guard let window, let content = window.contentView else { return super.keyDown(with: event) }
+            switch event.specialKey {
+            case .tab: window.selectKeyView(following: content)
+            case .backTab: window.selectKeyView(preceding: content)
+            default: super.keyDown(with: event)
+            }
         }
 
         override func viewDidMoveToWindow() {

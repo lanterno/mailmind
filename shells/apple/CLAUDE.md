@@ -205,4 +205,7 @@ and `mailto:` registration), its Swift module still `MailMind`.
   `AppSeams.pasteboard`, open a link or file with `AppSeams.links`, and post through `AppSeams.notifications`. A test
   moves its own clock (`TestSeams`, `TestClock.advance(by:)`) and never waits for the Mac's. Only measure mode keeps the
   Mac's own time.
+- **Tab never stops where nothing shows it.** With Keyboard navigation on in System Settings, every control Tab
+  reaches is ringed (`meadowRinged`, `meadowFocusRing`). A column of places (the rail, Settings') is one stop, its arrow
+  keys going from place to place, and a view that only holds the keyboard says so (`canBecomeKeyView` false).
 - **Comments say why,** in short plain sentences.

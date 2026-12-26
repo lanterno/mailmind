@@ -372,6 +372,7 @@ struct ProgramsPane: View {
                     .meadowComposeField()
                     .multilineTextAlignment(.trailing)
                     .frame(width: 84)
+                    .meadowRinged(radius: 9)
                     .onSubmit { move(from: state.port) }
                 Button("Change") { move(from: state.port) }
                     .meadowButton(small: true)

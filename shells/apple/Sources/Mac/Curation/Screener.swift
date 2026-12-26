@@ -232,10 +232,11 @@ struct ScreenerScreen: View {
         }
         .scrollContentBackground(.hidden)
         // What holds the keys where no button can, behind the gate rather than around it: a button reads the focus
-        // of the nearest view that can take it, so around them it drew every button's ring at once.
+        // of the nearest view that can take it, so around them it drew every button's ring at once. With keyboard
+        // navigation on, Let in has the keys, and this would only be a stop of Tab's that shows nothing.
         .background {
             Color.clear
-                .focusable()
+                .focusable(!NSApp.isFullKeyboardAccessEnabled)
                 .focused($focus, equals: .screen)
                 .focusEffectDisabled()
         }

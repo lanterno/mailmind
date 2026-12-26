@@ -53,22 +53,26 @@ struct MailFrame: NSViewRepresentable {
     let measured: (CGFloat) -> Void
     /// Where the link the pointer is over goes, as a status line says it; nil once it is over none.
     var hovered: (URL?) -> Void = { _ in }
+    /// Whether Tab brought the keyboard into the mail, which the reader then rings.
+    var keyed: (Bool) -> Void = { _ in }
 
     func makeCoordinator() -> FrameGuard {
         FrameGuard(source: source, url: url, look: look, html: html)
     }
 
-    func makeNSView(context: Context) -> WKWebView {
+    func makeNSView(context: Context) -> FrameWebView {
         let view = Self.webView(context.coordinator, title: title)
         context.coordinator.told = told
+        view.keyed = keyed
         // Find in Message looks in each frame the reader shows.
         context.coordinator.find = context.environment.readerFind
         context.coordinator.find?.add(view)
         return view
     }
 
-    func updateNSView(_ view: WKWebView, context: Context) {
+    func updateNSView(_ view: FrameWebView, context: Context) {
         context.coordinator.told = told
+        view.keyed = keyed
     }
 
     private func told(_ message: FrameMessage) {
@@ -105,7 +109,8 @@ struct MailFrame: NSViewRepresentable {
         return view
     }
 
-    static func dismantleNSView(_ view: WKWebView, coordinator: FrameGuard) {
+    static func dismantleNSView(_ view: FrameWebView, coordinator: FrameGuard) {
+        view.keyed = { _ in }
         view.stopLoading()
         view.navigationDelegate = nil
         coordinator.stop()
@@ -373,6 +378,22 @@ final class FrameWebView: WKWebView {
         override func mouseExited(with event: NSEvent) {
             frame?.walls?.pointerLeft()
         }
+    }
+
+    /// Told as Tab or ⇧Tab gives the view the keyboard, and as it goes. A click in the mail isn't told: it shows
+    /// where the keyboard is itself.
+    var keyed: (Bool) -> Void = { _ in }
+
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        if let window, window.keyViewSelectionDirection != .directSelection { keyed(true) }
+        return true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        keyed(false)
+        return true
     }
 
     /// The keys last handed to WebKit, a few in case one is held. One the document didn't take, WebKit gives back to

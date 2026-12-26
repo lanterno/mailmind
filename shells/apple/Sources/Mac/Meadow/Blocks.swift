@@ -174,7 +174,9 @@ private struct MeadowRinged: ViewModifier {
             .focused($focused)
             .focusEffectDisabled()
             .meadowFocusRing(focused, radius: radius)
-            .background { if reveals != nil { Color.clear.id(place) } }
+            // Its place on the page has room for the ring, or a page scrolled to it cuts the ring off at its edge.
+            // Under an `if` the page would scroll to the place without the room.
+            .background { Color.clear.id(place).padding(-4) }
             .onChange(of: focused) { if focused { reveals?(place) } }
     }
 }

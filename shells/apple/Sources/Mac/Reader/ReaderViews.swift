@@ -34,6 +34,8 @@ struct MessageContent: View {
     var shownImages = ShownImages.shared
     var imageSenders = ImageSenders.shared
     @State private var height: CGFloat?
+    /// Tab brought the keyboard into the body.
+    @State private var keyed = false
     /// Why the choice for this sender's images couldn't be kept, in the server's words.
     @State private var imagesProblem: String?
     @Environment(\.meadow) private var meadow
@@ -115,6 +117,8 @@ struct MessageContent: View {
         // A sheet of the mail's own has its margins inside the frame; mail on the pane's paper has none.
         let pad = look.pad
         let shown = height.map { $0 > 0 ? $0 + pad : minHeight + pad } ?? minHeight
+        // The message, not its copy: filed elsewhere while it is read, its document is the same one.
+        let document = "\(copy.account)\n\(copy.key)\n\(images)\n\(look.css)\n\(look.paper ?? "")"
         return Group {
             if let url {
                 MailFrame(source: .core(core), url: url, look: look, html: opened.hasHtml,
@@ -125,9 +129,9 @@ struct MessageContent: View {
                           measured: { measured in
                               if abs((height ?? -1) - measured) >= 1 { height = measured }
                           },
-                          hovered: { linkHover?.url = $0 })
-                    // The message, not its copy: filed elsewhere while it is read, its document is the same one.
-                    .id("\(copy.account)\n\(copy.key)\n\(images)\n\(look.css)\n\(look.paper ?? "")")
+                          hovered: { linkHover?.url = $0 },
+                          keyed: { keyed = $0 })
+                    .id(document)
                     .frame(height: min(shown, MailFrame.tallest))
                     .clipShape(RoundedRectangle(cornerRadius: look.sheet ? 12 : 0))
                     // A white sheet on Day's pale paper needs its edge drawn.
@@ -137,6 +141,9 @@ struct MessageContent: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                    .meadowFocusRing(keyed, radius: look.sheet ? 12 : 0)
+                    // A document loaded in its place has no keyboard.
+                    .onChange(of: document) { keyed = false }
             }
         }
     }

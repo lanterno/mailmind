@@ -368,6 +368,8 @@ struct MessageWindowKeys: NSViewRepresentable {
         var find: (() -> Void)?
 
         override var acceptsFirstResponder: Bool { true }
+        /// No stop of Tab's: it shows nothing.
+        override var canBecomeKeyView: Bool { false }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()

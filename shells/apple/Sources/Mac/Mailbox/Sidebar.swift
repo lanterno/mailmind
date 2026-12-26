@@ -23,7 +23,13 @@ struct MailboxSidebar: View {
     @State private var menuOpen = false
     /// The place rows are being dragged over, shown as chosen while they are.
     @State private var dropOn: String?
+    /// The rail has the keyboard, or a button in it has.
     @FocusState private var keyed: Bool
+    /// A button in the rail has it (the accounts', an account's name, Labels), and shows so itself.
+    @FocusState private var button: Bool
+
+    /// The rail itself has the keyboard, for its places: the one shown is ringed.
+    private var ringed: Bool { keyed && !button }
 
     var body: some View {
         let entries = RailPlaces.entries(mailbox, desk: desk?.rail ?? DeskRail(),
@@ -46,6 +52,7 @@ struct MailboxSidebar: View {
                     }
                     .padding(.vertical, 10)
                     .padding(.horizontal, 8)
+                    .focused($button)
                 }
                 .scrollIndicators(.automatic)
                 .focusable()
@@ -82,9 +89,11 @@ struct MailboxSidebar: View {
         switch entry.kind {
         case .item(let item):
             RailPlace(item: item, open: open, current: current == entry.id || dropOn == entry.id,
-                      keyed: keyed && current == entry.id) {
+                      keyed: ringed && current == entry.id) {
                 app.place = item.place
             }
+            // The rail is one stop of Tab's, and the arrow keys go from place to place: no place is a stop of its own.
+            .focusable(false)
             .contextMenu {
                 RailPlaceMenu(groups: RailPlaceAct.groups(for: item, mailbox: mailbox, ai: !(desk?.aiTurnedOff ?? true)),
                               syncing: AppStatus.shared.syncing) { run($0, on: item.place) }
@@ -108,10 +117,12 @@ struct MailboxSidebar: View {
                 .accessibilityHidden(true)
         case .views:
             RailPlace(item: RailItem(place: .allInboxes, icon: .search, title: String(localized: "Views")),
-                      open: false, current: current == entry.id, keyed: keyed && current == entry.id, action: unfold)
+                      open: false, current: current == entry.id, keyed: ringed && current == entry.id, action: unfold)
+                .meadowRinged(radius: 10)
         case .folders:
             RailPlace(item: RailItem(place: .allInboxes, icon: .folder, title: String(localized: "Folders")),
-                      open: false, current: current == entry.id, keyed: keyed && current == entry.id, action: unfold)
+                      open: false, current: current == entry.id, keyed: ringed && current == entry.id, action: unfold)
+                .meadowRinged(radius: 10)
         }
     }
 

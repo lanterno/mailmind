@@ -152,7 +152,7 @@ struct MeadowSearchBox: View {
             field
             Button { mailbox.paletteOpen = true } label: { MeadowKey("⌘K") }
                 .buttonStyle(.plain)
-                .focusEffectDisabled()
+                .meadowRinged()
                 .help("Command palette (⌘K)")
                 .accessibilityLabel("Command palette")
         }

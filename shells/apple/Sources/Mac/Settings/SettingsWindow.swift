@@ -135,12 +135,16 @@ extension SettingsTab {
 struct SettingsPlaces: View {
     @Binding var selection: SettingsTab
     @FocusState private var focused: Bool
+    /// Tab brought the keyboard here, so the place open is ringed: not as Settings opens, nor after a click.
+    @State private var ringed = false
     @Environment(\.meadow) private var meadow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(SettingsTab.order, id: \.self) { tab in
-                SettingsPlace(tab: tab, current: tab == selection) { selection = tab }
+                SettingsPlace(tab: tab, current: tab == selection, keyed: ringed && tab == selection) {
+                    selection = tab
+                }
             }
             Spacer(minLength: 0)
         }
@@ -151,10 +155,10 @@ struct SettingsPlaces: View {
         .focusable()
         .focused($focused)
         .focusEffectDisabled()
-        // From the column, or from a place that Tab reached: either way the place open moves.
         .onKeyPress(.downArrow) { step(by: 1) }
         .onKeyPress(.upArrow) { step(by: -1) }
         .onAppear { focused = true }
+        .onChange(of: focused) { ringed = focused && MeadowSplitter.keepsFocus(after: NSApp.currentEvent) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Settings")
     }
@@ -177,6 +181,7 @@ extension SettingsTab {
 private struct SettingsPlace: View {
     let tab: SettingsTab
     let current: Bool
+    let keyed: Bool
     let choose: () -> Void
     @Environment(\.meadow) private var meadow
     @State private var hovering = false
@@ -205,7 +210,9 @@ private struct SettingsPlace: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .meadowRinged(radius: 10)
+        // The places are one stop of Tab's, the column, and the arrow keys go from one to the next.
+        .focusable(false)
+        .meadowFocusRing(keyed, radius: 10)
         .onHover { hovering = $0 }
         .accessibilityAddTraits(current ? .isSelected : [])
     }
