@@ -11,9 +11,12 @@ enum MailSheet {
 
     /// A remote image held back has no source, and WebKit draws one with a size as an empty bordered box. It shows
     /// as its words alone, small and grey, or as nothing when it has none (a tracker's pixel). WebKit strokes that
-    /// box's edge itself, which no border rule reaches, so the edge is clipped away.
-    static let heldImages = "img:not([src]){width:auto!important;height:auto!important;min-width:0!important;"
-        + "min-height:0!important;border:0!important;outline:0!important;padding:0!important;clip-path:inset(1px);"
+    /// box's edge itself, which no border rule reaches, so the edge is clipped away. The width and height a mail gives
+    /// an image are its shape too, which a size of its own would keep: a tracker's pixel, one by one, filled the
+    /// mail's width and as much of its height.
+    static let heldImages = "img:not([src]){width:auto!important;height:auto!important;aspect-ratio:auto!important;"
+        + "min-width:0!important;min-height:0!important;border:0!important;outline:0!important;padding:0!important;"
+        + "clip-path:inset(1px);"
         + #"font:12px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:#8a8a8a}"#
 
     /// What a designed mail is set in where it says nothing: the system's face at a browser's reading size, as the
