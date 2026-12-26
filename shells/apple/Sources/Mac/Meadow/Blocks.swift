@@ -543,12 +543,13 @@ struct MeadowAIMark: View {
 // MARK: Tabs
 
 /// Tabs over a hairline (`.tabs`, `.tab`): the one chosen in ink with an indigo bar under it, each with its count,
-/// which is in sunlight where it counts what needs you. The arrow keys go from one to the next.
+/// which is in sunlight where it counts what needs you. Where they don't all fit, the counts are said short ("2.4K"),
+/// so the names stay whole. The arrow keys go from one to the next.
 struct MeadowTabs<Value: Hashable>: View {
     struct Tab {
         let value: Value
         let title: String
-        var count: String?
+        var count: Int?
         var sun = false
     }
 
@@ -559,19 +560,26 @@ struct MeadowTabs<Value: Hashable>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 2) {
-                ForEach(Array(tabs.enumerated()), id: \.offset) { index, tab in
-                    MeadowTabButton(tab: tab, chosen: tab.value == selection) { selection = tab.value }
-                        .onKeyPress(.rightArrow) { step(from: index, by: 1) }
-                        .onKeyPress(.leftArrow) { step(from: index, by: -1) }
-                }
-                Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                row(short: false)
+                row(short: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 36)
             Rectangle().fill(meadow.line).frame(height: 1)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(label))
+    }
+
+    private func row(short: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(Array(tabs.enumerated()), id: \.offset) { index, tab in
+                MeadowTabButton(tab: tab, short: short, chosen: tab.value == selection) { selection = tab.value }
+                    .onKeyPress(.rightArrow) { step(from: index, by: 1) }
+                    .onKeyPress(.leftArrow) { step(from: index, by: -1) }
+            }
+        }
     }
 
     private func step(from index: Int, by: Int) -> KeyPress.Result {
@@ -583,6 +591,8 @@ struct MeadowTabs<Value: Hashable>: View {
 
 private struct MeadowTabButton<Value: Hashable>: View {
     let tab: MeadowTabs<Value>.Tab
+    /// Its count said short.
+    let short: Bool
     let chosen: Bool
     let choose: () -> Void
     @Environment(\.meadow) private var meadow
@@ -593,7 +603,10 @@ private struct MeadowTabButton<Value: Hashable>: View {
             HStack(spacing: 6) {
                 Text(tab.title)
                 if let count = tab.count {
-                    Text(count).monospacedDigit().foregroundStyle(tab.sun ? meadow.sunInk : meadow.ink3)
+                    Text(short ? count.formatted(.number.notation(.compactName)) : String(count))
+                        .monospacedDigit()
+                        .foregroundStyle(tab.sun ? meadow.sunInk : meadow.ink3)
+                        .accessibilityLabel(Text(verbatim: String(count)))
                 }
             }
             .font(.meadow(.ui, 13.5, .bold))

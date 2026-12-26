@@ -74,13 +74,13 @@ struct MeadowListHead: View {
     }
 
     /// What a tab says it holds, as the view counts it.
-    static func count(_ tab: InboxTab, _ counts: TabCounts?) -> String? {
+    static func count(_ tab: InboxTab, _ counts: TabCounts?) -> Int? {
         let n = switch tab {
         case .needs: counts?.needsYou
         case .all: counts?.everything
         case .unread: counts?.unread
         }
-        return n.map(String.init)
+        return n.map { Int($0) }
     }
 
     /// What the place is, in a sentence (`.lsub`), and how much it holds: either, both, or nil for neither.
