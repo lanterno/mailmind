@@ -96,6 +96,60 @@ final class RowDragTests: XCTestCase {
         XCTAssertNil(lit.id)
     }
 
+    /// The same in the whole window, where the rail stands on glass: the drag finds the folder under the pointer as
+    /// AppKit looks for it, and drops there.
+    func testADragOverTheWindowFindsTheRailsFolder() async throws {
+        let server = Fixture.server(grouped: false)
+        let (app, _) = try await opened(server)
+        let mailbox = app.mailbox
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "RowDragTests"))
+        defer { defaults.removePersistentDomain(forName: "RowDragTests") }
+        let shell = MeadowShell(defaults: defaults)
+        let frame = MeadowFrame(app: app, mailbox: mailbox, shell: shell, status: AppStatus.shared, lights: false) {
+            Color.clear
+        }
+        let size = CGSize(width: 1440, height: 1100)
+        let host = NSHostingView(rootView: frame.environment(Desk()).meadowLight(.day)
+            .frame(width: size.width, height: size.height))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        window.layoutIfNeeded()
+        Find.assistive(true)
+        defer { Find.assistive(false) }
+        func archive() -> Found? {
+            Find.all(in: host).first { $0.role == NSAccessibility.Role.button.rawValue && $0.label == "Archive" }
+        }
+        await until { archive() != nil }
+        let at = try XCTUnwrap(archive()).middle(in: host)
+        let into: any NSDraggingDestination = try XCTUnwrap(Self.takesDrop(in: host, at: at), "no folder is found")
+        let row = NSPasteboardItem()
+        row.setString("Launch date", forType: .string)
+        let drag = Drag(over: window, at: host.convert(at, to: nil), mask: .move, writing: row)
+        defer { drag.draggingPasteboard.releaseGlobally() }
+
+        mailbox.dragging = [Fixture.row(2, account: Fixture.work)]
+        XCTAssertEqual(into.draggingEntered?(drag) ?? [], [], "another account's row")
+        into.draggingExited?(drag)
+        mailbox.dragging = [Fixture.row(1)]
+        _ = into.draggingEntered?(drag)
+        XCTAssertEqual(into.draggingUpdated?(drag) ?? [], .move)
+        XCTAssertTrue((into.prepareForDragOperation?(drag) ?? true) && (into.performDragOperation?(drag) ?? false))
+        await until { !server.commands.isEmpty }
+        XCTAssertEqual(server.commands, [.move(to: "Archive", rows: [MailCopy(Fixture.row(1)).alone])])
+    }
+
+    /// The view a drag at `point` of `view`'s is over, as AppKit looks for it: only inside views whose own frame holds
+    /// the pointer, front first, whatever a click would find there.
+    private static func takesDrop(in view: NSView, at point: NSPoint) -> NSView? {
+        guard !view.isHidden, view.bounds.contains(point) else { return nil }
+        return view.subviews.reversed().lazy.compactMap { takesDrop(in: $0, at: $0.convert(point, from: view)) }.first
+            ?? (view.registeredDraggedTypes.isEmpty ? nil : view)
+    }
+
     @MainActor private final class Lit {
         var id: String?
     }
