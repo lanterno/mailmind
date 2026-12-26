@@ -81,14 +81,17 @@ enum SingleKey {
     }
 }
 
-/// Where a window's catcher of single keys stands in its chain of responders: last before the window, between its
-/// content view and it. A key nothing in the window took then reaches the catcher before the window's own `keyDown`,
-/// which offers a key with no ⌘ to the menu bar as an equivalent: Edit's Emoji & Symbols and Start Dictation, which
-/// AppKit adds, hold fn-E and fn-D, and a menu matches them on e and d alone, so those two never went further.
+/// Where a window's catcher of single keys stands in its chain of responders: last before the window, after its
+/// content view and whatever follows that. A key nothing in the window took then reaches the catcher before the
+/// window's own `keyDown`, which offers a key with no ⌘ to the menu bar as an equivalent: Edit's Emoji & Symbols and
+/// Start Dictation, which AppKit adds, hold fn-E and fn-D, and a menu matches them on e and d alone, so those two never
+/// went further.
 @MainActor
 enum BeforeTheWindow {
-    /// Stand `catcher` last before `window`, where it isn't already: a content view set again stands before the window
-    /// with no catcher, so the catcher goes back in. With no content view it stands after the window.
+    /// Stand `catcher` last before `window`, where it isn't already. The content view of a SwiftUI window has a view
+    /// controller, which AppKit keeps next after it: a next responder set on the view is set on the controller, so a
+    /// catcher put between the two went before and after the controller at once, a loop AppKit refuses. With no
+    /// content view it stands after the window, until it is hung again.
     static func hang(_ catcher: NSResponder, on window: NSWindow) {
         guard let content = window.contentView else {
             if !holds(catcher, from: window.nextResponder, until: nil) {
@@ -97,7 +100,7 @@ enum BeforeTheWindow {
             }
             return
         }
-        guard !holds(catcher, from: content.nextResponder, until: window) else { return }
+        guard !holds(catcher, from: content, until: window) else { return }
         // Once after the window, it comes out of there first, so a key never reaches it twice.
         var before: NSResponder = window
         while let next = before.nextResponder {
@@ -107,8 +110,10 @@ enum BeforeTheWindow {
             }
             before = next
         }
-        catcher.nextResponder = content.nextResponder ?? window
-        content.nextResponder = catcher
+        var last: NSResponder = content
+        while let next = last.nextResponder, next !== window { last = next }
+        catcher.nextResponder = window
+        last.nextResponder = catcher
     }
 
     private static func holds(_ catcher: NSResponder, from start: NSResponder?, until end: NSResponder?) -> Bool {

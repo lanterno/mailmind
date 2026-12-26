@@ -1136,7 +1136,7 @@ struct UntakenKeys: NSViewRepresentable {
             super.viewDidMoveToWindow()
             guard let window else { return }
             Catcher.hang(on: window, for: mailbox)
-            // Again once SwiftUI has set the window's content view, which the catcher stands just after.
+            // Again once SwiftUI has set the window's content view, which the catcher stands after.
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     if let window = self.window { Catcher.hang(on: window, for: self.mailbox) }

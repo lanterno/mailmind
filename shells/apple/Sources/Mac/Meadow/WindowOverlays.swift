@@ -226,10 +226,13 @@ struct WindowOverlays: ViewModifier {
 /// arrows and keys wait behind the scrim and the search field's typing stops, and the dialog takes it; once the last
 /// has gone, the keyboard goes back to what had it before (the list's table, as a rule), unless something the dialog
 /// opened has taken it since. Between dialogs, a keyboard that is nowhere in the window (a field let it go, the list
-/// was swapped for another place's) goes to the list.
+/// was swapped for another place's) goes to the list, or where no list is shown (a lane) to a view that only keeps it.
 @MainActor
 final class DialogFocus {
     weak var window: NSWindow?
+    /// Has the keyboard where nothing else has and no list is shown. Left with the window itself, a key would go to the
+    /// menus first and never to what takes the window's single keys, which stands before it (`BeforeTheWindow`).
+    weak var keeper: DialogFocusWindow.Probe?
     /// What had the keyboard before the dialog came up.
     private weak var before: NSResponder?
     /// What the dialog had as it went: while that or nothing has the keyboard, it goes back.
@@ -264,17 +267,18 @@ final class DialogFocus {
         (before, dialogHad) = (nil, nil)
     }
 
-    /// Nothing in the window has the keyboard: the list takes it, unless a dialog is up or going, which hands it on
-    /// itself.
+    /// Nothing in the window has the keyboard: the list takes it, or the keeper where none is shown, unless a dialog is
+    /// up or going, which hands it on itself.
     func settle() {
-        guard !up, !going, !waits(), let window, Self.nowhere(window.firstResponder, in: window),
-              let table = ListTable.find(in: window.contentView) else { return }
-        window.makeFirstResponder(table)
+        guard !up, !going, !waits(), let window, Self.nowhere(window.firstResponder, in: window) else { return }
+        let taker: NSView? = ListTable.find(in: window.contentView) ?? keeper
+        if let taker, taker !== window.firstResponder { window.makeFirstResponder(taker) }
     }
 
-    /// Whether `responder` leaves the keyboard nowhere in `window`: none, the window itself, or a view no longer in it.
+    /// Whether `responder` leaves the keyboard nowhere in `window`: none, the window itself, the view that only keeps
+    /// it (`keeper`), or one no longer in the window.
     static func nowhere(_ responder: NSResponder?, in window: NSWindow) -> Bool {
-        guard let responder, responder !== window else { return true }
+        guard let responder, responder !== window, !(responder is DialogFocusWindow.Probe) else { return true }
         if let view = responder as? NSView { return view.window !== window }
         return false
     }
@@ -325,7 +329,8 @@ extension View {
     func takesKeyboard(_ focus: FocusState<Bool>.Binding) -> some View { modifier(TakesKeyboard(focus: focus)) }
 }
 
-/// Tells the window's `DialogFocus` which window it is, and when the keyboard moves in it.
+/// Tells the window's `DialogFocus` which window it is, and when the keyboard moves in it, and keeps the keyboard where
+/// nothing else has it (`DialogFocus.keeper`).
 struct DialogFocusWindow: NSViewRepresentable {
     let focus: DialogFocus
 
@@ -344,15 +349,28 @@ struct DialogFocusWindow: NSViewRepresentable {
 
         required init?(coder: NSCoder) { nil }
 
+        override var acceptsFirstResponder: Bool { true }
+        /// No stop of Tab's: it shows nothing.
+        override var canBecomeKeyView: Bool { false }
+
+        /// A click goes through it, as if it weren't there: it takes the keyboard from nothing that has it.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func keyDown(with event: NSEvent) {
+            // Tab goes to the window's first stop, as with the keyboard nowhere.
+            if event.specialKey == .tab || event.specialKey == .backTab { window?.makeFirstResponder(nil) }
+            super.keyDown(with: event)
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             watching = nil
             // SwiftUI may make this view again and take the old one out after the new one is in: the one leaving
             // says nothing, or it would leave the focus with no window.
             guard let window else { return }
-            focus.window = window
+            (focus.window, focus.keeper) = (window, self)
             // Once whatever let the keyboard go has finished moving it (SwiftUI hands a field's focus on a moment
-            // later), a keyboard left nowhere goes to the list.
+            // later), a keyboard left nowhere goes to the list, or to this.
             watching = window.observe(\.firstResponder, options: [.new]) { [weak focus] _, _ in
                 DispatchQueue.main.async { MainActor.assumeIsolated { focus?.settle() } }
             }
