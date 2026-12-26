@@ -160,6 +160,8 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         scrollView.documentView = table
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
+        // No stop of Tab's: it shows nothing, and the list's own keys scroll it.
+        scrollView.verticalScroller?.refusesFirstResponder = true
         scrollView.autohidesScrollers = true
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsets(top: RowMeasure.listTop, left: 0, bottom: RowMeasure.listBottom,
@@ -507,7 +509,7 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         let chosen = table.selectedRowIndexes
         // Rows marked show their checks, even one marked alone; the row the keyboard is on shows as the chosen one.
         let selecting = mailbox?.marking ?? (chosen.count > 1)
-        let keyed = table.keyed && table.window?.firstResponder === table
+        let keyed = table.keyed && table.hasKeyboard
         let cursor = selecting ? mailbox?.app?.selection.copy : nil
         table.enumerateAvailableRowViews { rowView, row in
             let hover = hovered?.row == row
@@ -915,14 +917,22 @@ final class MailboxTableView: NSTableView {
         return (row, cell)
     }
 
+    /// The table has the keyboard, kept here as it comes and goes: the window still says so as the table lets it go,
+    /// and not yet as it takes it, so the row's ring stayed on once Tab had moved on.
+    private(set) var hasKeyboard = false
+
     override func becomeFirstResponder() -> Bool {
-        defer { controller?.refreshStates() }
-        return super.becomeFirstResponder()
+        guard super.becomeFirstResponder() else { return false }
+        hasKeyboard = true
+        controller?.refreshStates()
+        return true
     }
 
     override func resignFirstResponder() -> Bool {
-        defer { controller?.refreshStates() }
-        return super.resignFirstResponder()
+        guard super.resignFirstResponder() else { return false }
+        hasKeyboard = false
+        controller?.refreshStates()
+        return true
     }
 
     private func setKeyed(_ on: Bool) {
