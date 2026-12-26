@@ -92,6 +92,11 @@ final class KeyboardTests: HostedCase {
             app.place = .allInboxes
         }
         try await settle()
+        // In a window as narrow as the runner's screen gives it, the rail is a drawer, behind the top bar's button.
+        if (try? Find.role(.button, lane.name, in: window)) == nil {
+            try RealMouse.click(try Find.role(.button, "Mailboxes", in: window), in: window)
+            try await settle()
+        }
         try RealMouse.click(try Find.role(.button, lane.name, in: window), in: window)
         try await until("the lane's mail") { self.mailbox.lane?.hits.isEmpty == false }
         try await until("no list shown") { ListTable.find(in: self.window.contentView) == nil }
@@ -122,7 +127,14 @@ final class KeyboardTests: HostedCase {
         func shown(_ row: MessageRow) -> Bool { app.list?.position(where: { $0.key == row.key }) != nil }
         await mailbox.fileNow(.archive, rows: [listed])
         try await until("the first gone") { !shown(listed) }
-        try XCTUnwrap(mailbox.opensWindow)(MailCopy(own))
+        let opens = try XCTUnwrap(mailbox.opensWindow)
+        var asked: [MailCopy] = []
+        mailbox.opensWindow = {
+            asked.append($0)
+            opens($0)
+        }
+        defer { mailbox.opensWindow = opens }
+        opens(MailCopy(own))
         try await until("the other in a window of its own") { Self.messageWindow()?.shows.acting == true }
         let opened = try XCTUnwrap(Self.messageWindow()).window
         defer { Self.messageWindow()?.window.performClose(nil) }
@@ -132,17 +144,20 @@ final class KeyboardTests: HostedCase {
         try await until("the other gone, with Undo") { !shown(own) && self.mailbox.toast?.undo != nil }
         try await frontAndKey()
 
-        try RealKeys.press(UInt16(kVK_ANSI_Z), held: .command, layout: .us, in: window)
-        try await until("its window in front again") { Self.messageWindow()?.shows.acting == true }
-        try await until("its message back in the list") { shown(own) }
-        try await settle()
-        let again = try XCTUnwrap(Self.messageWindow()).window
-        try RealKeys.press(UInt16(kVK_ANSI_Z), held: .command, layout: .us, in: again)
         do {
+            try RealKeys.press(UInt16(kVK_ANSI_Z), held: .command, layout: .us, in: window)
+            try await until("its window in front again") { Self.messageWindow()?.shows.acting == true }
+            try await until("its message back in the list") { shown(own) }
+            try await settle()
+            let again = try XCTUnwrap(Self.messageWindow()).window
+            try RealKeys.press(UInt16(kVK_ANSI_Z), held: .command, layout: .us, in: again)
             try await until("the first back too") { shown(listed) }
         } catch {
-            let undo = (try? menuItem(["Edit", "Undo"])).map { "\($0)" } ?? "no Undo by that name"
-            throw KitError("\(error); Edit › Undo: \(undo); said: \(self.mailbox.toast?.text ?? "nothing")")
+            let item = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.items.first
+            let does = item?.action.map(NSStringFromSelector) ?? "nothing"
+            throw KitError("\(error); Edit's first item: \(item?.title ?? "none"), which does \(does);"
+                + " still to undo: \(mailbox.undoes?.name ?? "nothing"); said: \(mailbox.toast?.text ?? "nothing");"
+                + " back: \(shown(own)); windows asked for: \(asked.count); \(Self.whereFocusIs(window))")
         }
     }
 
