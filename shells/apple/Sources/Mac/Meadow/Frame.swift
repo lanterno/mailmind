@@ -211,6 +211,9 @@ private struct MeadowDrawer: ViewModifier {
     }
 }
 
+/// The glass the rail stands on, or paper where there is none. The glass lies behind the rail, never around it: what
+/// `glassEffect` is put around goes into a view of no size, and AppKit looks for where a drag may drop only inside
+/// views that hold the pointer, so rows dragged from the list found no folder.
 private struct MeadowNavigationGlass<Outline: Shape>: ViewModifier {
     let shape: Outline
     @Environment(\.meadow) private var meadow
@@ -219,7 +222,9 @@ private struct MeadowNavigationGlass<Outline: Shape>: ViewModifier {
 
     @ViewBuilder func body(content: Content) -> some View {
         if #available(macOS 26, *), !reduceTransparency, !opaqueSnapshot {
-            content.glassEffect(.regular.tint(meadow.paper.opacity(0.55)), in: shape)
+            content.background {
+                Color.clear.glassEffect(.regular.tint(meadow.paper.opacity(0.55)), in: shape)
+            }
         } else {
             content.background(meadow.paper, in: shape)
         }
