@@ -144,16 +144,22 @@ final class KeyboardTests: HostedCase {
         try await until("the other gone, with Undo") { !shown(own) && self.mailbox.toast?.undo != nil }
         try await frontAndKey()
 
-        // What the window said from ⌘Z on: a toast is gone long before a wait gives up.
+        // What there was to undo, and what the window said, from ⌘Z on: a toast is gone long before a wait gives up.
+        // It ends by itself, as XCTest would name a cancelled sleep in place of what failed.
         let heard = Heard()
-        let hearing = Task {
-            while !Task.isCancelled {
-                if let text = mailbox.toast?.text, heard.said.last != text { heard.said.append(text) }
+        func stands() -> String {
+            let offered = mailbox.offered.map { $0.undo.group + ($0.manager === window.undoManager ? "" : " elsewhere") }
+            return "said \(mailbox.toast?.text ?? "nothing"), answering \(mailbox.isAnswering), offered \(offered),"
+                + " windows asked for \(asked.count), back \(shown(own)), the first \(shown(listed))"
+        }
+        Task {
+            while !heard.enough {
+                let now = stands()
+                if heard.said.last != now { heard.said.append(now) }
                 try? await Task.sleep(for: .milliseconds(20))
             }
         }
-        defer { hearing.cancel() }
-        let before = "answering \(mailbox.isAnswering), offered \(mailbox.offered.map(\.undo.group))"
+        defer { heard.enough = true }
         do {
             try commandZ(in: window)
             try await until("its window in front again") { Self.messageWindow()?.shows.acting == true }
@@ -166,16 +172,14 @@ final class KeyboardTests: HostedCase {
             let item = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.items.first
             let does = item?.action.map(NSStringFromSelector) ?? "nothing"
             throw KitError("\(error); Edit's first item: \(item?.title ?? "none"), which does \(does);"
-                + " as ⌘Z was pressed: \(before); now: answering \(mailbox.isAnswering), offered"
-                + " \(mailbox.offered.map(\.undo.group)); on its window's: \(mailbox.undoManager === window.undoManager);"
-                + " said: \(heard.said); back: \(shown(own)), the first: \(shown(listed));"
-                + " windows asked for: \(asked.count); \(Self.whereFocusIs(window))")
+                + " from ⌘Z on: \(heard.said.joined(separator: " → ")); \(Self.whereFocusIs(window))")
         }
     }
 
-    /// Every toast there was, in turn.
+    /// How things stood, each time they changed, until that is enough.
     @MainActor private final class Heard {
         var said: [String] = []
+        var enough = false
     }
 
     /// ⌘Z as the window server hands it over: the menu bar matches one with no keyboard behind it as ⇧⌘Z, Redo.
