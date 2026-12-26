@@ -144,6 +144,16 @@ final class KeyboardTests: HostedCase {
         try await until("the other gone, with Undo") { !shown(own) && self.mailbox.toast?.undo != nil }
         try await frontAndKey()
 
+        // What the window said from ⌘Z on: a toast is gone long before a wait gives up.
+        let heard = Heard()
+        let hearing = Task {
+            while !Task.isCancelled {
+                if let text = mailbox.toast?.text, heard.said.last != text { heard.said.append(text) }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        defer { hearing.cancel() }
+        let before = "answering \(mailbox.isAnswering), offered \(mailbox.offered.map(\.undo.group))"
         do {
             try commandZ(in: window)
             try await until("its window in front again") { Self.messageWindow()?.shows.acting == true }
@@ -156,9 +166,16 @@ final class KeyboardTests: HostedCase {
             let item = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.items.first
             let does = item?.action.map(NSStringFromSelector) ?? "nothing"
             throw KitError("\(error); Edit's first item: \(item?.title ?? "none"), which does \(does);"
-                + " still to undo: \(mailbox.undoes?.name ?? "nothing"); said: \(mailbox.toast?.text ?? "nothing");"
-                + " back: \(shown(own)); windows asked for: \(asked.count); \(Self.whereFocusIs(window))")
+                + " as ⌘Z was pressed: \(before); now: answering \(mailbox.isAnswering), offered"
+                + " \(mailbox.offered.map(\.undo.group)); on its window's: \(mailbox.undoManager === window.undoManager);"
+                + " said: \(heard.said); back: \(shown(own)), the first: \(shown(listed));"
+                + " windows asked for: \(asked.count); \(Self.whereFocusIs(window))")
         }
+    }
+
+    /// Every toast there was, in turn.
+    @MainActor private final class Heard {
+        var said: [String] = []
     }
 
     /// ⌘Z as the window server hands it over: the menu bar matches one with no keyboard behind it as ⇧⌘Z, Redo.
