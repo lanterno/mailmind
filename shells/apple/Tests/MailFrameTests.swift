@@ -112,16 +112,16 @@ final class MailFrameTests: XCTestCase {
     /// `body` in a frame `width` points wide, in a window of its own, as the reader makes one: the frame's least
     /// height until it is measured, and what it tells kept. `printed`: the copy File › Print makes of it instead, with
     /// a head and the look on paper.
-    private func frame(_ body: String, width: CGFloat = 480, html: Bool = true, printed: Bool = false) async throws
-        -> Shown
+    private func frame(_ body: String, width: CGFloat = 480, html: Bool = true, designed: Bool = false,
+                       printed: Bool = false) async throws -> Shown
     {
         let policy = try await policy()
         XCTAssertTrue(policy.hasPrefix("sandbox allow-same-origin;"), policy)
         XCTAssertFalse(policy.contains("allow-scripts"), "the document's sandbox runs no script: \(policy)")
         let url = try XCTUnwrap(ReaderModel.frameURL(Self.copy))
         let look = printed ? MessagePrinter.look(html: html, prefs: ReadingPrefs())
-            : MailLook.of(html: html, prefs: .init(), darkAppearance: false, dark: ReaderPalette.of(dark: true),
-                          light: ReaderPalette.of(dark: false))
+            : MailLook.of(html: html, designed: designed, prefs: .init(), darkAppearance: false,
+                          dark: ReaderPalette.of(dark: true), light: ReaderPalette.of(dark: false))
         let walls = FrameGuard(source: try source(body), url: url, look: look, html: html)
         if printed { walls.printHead = "<div id=\"printhead\">Your tickets</div>" }
         let view = MailFrame.webView(walls, title: "Email body")
@@ -360,6 +360,22 @@ final class MailFrameTests: XCTestCase {
         _ = try await asked(frame, "document.getElementById(\"code\").style.height = \"700px\"; return null;")
         let grown = try await settled(frame, above: before)
         XCTAssertGreaterThanOrEqual(grown, before + 600, "the image's height counted")
+    }
+
+    /// A remote image held back takes the room of its words and no more: a tracker's pixel, whose width and height are
+    /// the same, leaves no blank space the width of the mail, in one its sender laid out and in a letter alike.
+    func testATrackersPixelHeldBackTakesNoRoom() async throws {
+        for (designed, attributes) in [(true, "width=\"1\" height=\"1\""), (false, "width=\"1\" height=\"1\""),
+                                       (true, "width=\"600\" height=\"900\"")] {
+            var heights: [CGFloat] = []
+            for image in ["", "<img \(attributes)>"] {
+                let frame = try await frame("<div style=\"width:100%\"><h1>Five new patterns</h1>\(image)"
+                                            + "<a href=\"https://loom.example.test/218\">Read online</a></div>",
+                                            width: 900, designed: designed)
+                heights.append(try await settled(frame))
+            }
+            XCTAssertLessThan(heights[1], heights[0] + 40, "\(attributes), designed: \(designed)")
+        }
     }
 
     // MARK: Its links

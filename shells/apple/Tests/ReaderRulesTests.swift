@@ -145,7 +145,8 @@ final class MailLookTests: XCTestCase {
     func testAHeldImageIsItsWordsNotAnEmptyBox() {
         let designed = MailLook.of(html: true, designed: true, prefs: .init(), darkAppearance: false, dark: night)
         for css in [designed.css, look(html: true).css, look(html: true, dark: true).css] {
-            XCTAssertTrue(css.contains("img:not([src]){width:auto!important;height:auto!important;"))
+            XCTAssertTrue(css.contains("img:not([src]){width:auto!important;height:auto!important;"
+                + "aspect-ratio:auto!important;"))
             XCTAssertTrue(css.contains("border:0!important;"))
         }
     }
