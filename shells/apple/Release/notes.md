@@ -1,10 +1,41 @@
-<!-- 0.3.2's news. At the release after 0.3.2, replace this heading and the news under it with that release's. -->
-## What's new in MailMind 0.3.2
+<!-- 0.4.0's news. At the release after 0.4.0, replace this heading and the news under it with that release's. -->
+## What's new in MailMind 0.4.0
 
-- Going to the **Screener** or the **Paper Trail** with a message open now shows the page across the window, as it
-  should, rather than squeezed into the list's column beside a message from somewhere else.
+**Quicker, and steadier**
 
-Everything 0.3.1 brought is in its [release notes](https://github.com/lanterno/mailmind/releases/tag/v0.3.1).
+- A long list scrolls from end to end, with no **Load more**, and keeps its place as mail arrives above it.
+- A message you file leaves the list at your click. Thousands filed at once, and their Undo, take seconds, not minutes.
+- **Undo** says what it is doing when it takes a while, and why when it can't. ⌘Z undoes in the window you are in, and
+  in a message's own window too.
+- A conversation you are reading shows new replies as they come, and stays where you were.
+
+**Reading**
+
+- Newsletters and receipts show as their sender designed them, on a white sheet, whole even when they are wide.
+- **Always for this sender** shows a sender's images from then on. Settings lists those senders, to stop any.
+- Reply opens the answer you had started, after a restart too.
+- Images held back leave no blank space in a message.
+
+**The keyboard and the mouse**
+
+- Drag messages onto a folder in the sidebar: it lights up, and they move there.
+- The single keys (J, K, E, / and the rest) work wherever the keyboard is, under an Arabic or any other layout too.
+- With **Keyboard navigation** on in System Settings, Tab reaches the app's buttons and shows where you are.
+- ⌘-click marks a message without opening it, and Esc clears the marks.
+
+**Keeping the Inbox small**
+
+- Give a sender or a domain a **shelf life** in Curate's rules: its mail goes to the Trash once it is that old.
+- **Feed** leaves out newsletters you archived, and **Paper trail** and Feed leave out the Trash and Junk.
+- The snooze menu says when each choice brings the message back.
+
+**Other programs, if you let them**
+
+- **Settings › Programs** lets a program on this Mac read your mail, through the Model Context Protocol. It is off
+  until you turn it on. You choose each program's accounts, and whether it may write drafts, mark messages or move
+  them. It can never send. Settings shows what each one changed, with Undo.
+
+The first time 0.4.0 opens, it updates your mail's database, and keeps a backup of the old one.
 
 ## Good to know if you are testing
 
