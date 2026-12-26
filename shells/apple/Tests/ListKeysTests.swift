@@ -62,6 +62,29 @@ final class ListKeysTests: XCTestCase {
 
     // MARK: Keys the list doesn't use
 
+    /// The row's ring goes at once as the keyboard leaves the list, and is back as it comes back.
+    func testTheRowsRingGoesWithTheKeyboard() async throws {
+        let (_, controller) = try await table()
+        let table = controller.table, window = window()
+        window.contentView = Host()
+        defer { window.contentView = nil }
+        window.contentView?.addSubview(controller.scrollView)
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
+        window.contentView?.addSubview(field)
+        window.layoutIfNeeded()
+        XCTAssertEqual(controller.scrollView.verticalScroller?.refusesFirstResponder, true, "no stop of Tab's")
+
+        XCTAssertTrue(window.makeFirstResponder(table))
+        press("j", table)
+        table.layoutSubtreeIfNeeded()
+        let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: false) as? MailRowCell)
+        XCTAssertTrue(cell.state.keyed)
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertFalse(cell.state.keyed, "Tab moved on")
+        XCTAssertTrue(window.makeFirstResponder(table))
+        XCTAssertTrue(cell.state.keyed)
+    }
+
     func testAKeyTheListDoesntUseKeepsThePlaceAndOpensNoBrief() async throws {
         let (app, controller) = try await table(brief: true)
         let table = controller.table
