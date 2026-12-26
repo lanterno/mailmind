@@ -179,22 +179,31 @@ extension Mailbox {
 
     // MARK: Undo
 
-    /// Undo what the toast offers, or with none standing the last thing done in the window in front, else the last
-    /// thing done, whichever of a person's apps did it (`undo`): through Edit ▸ Undo where that window holds it there
-    /// next, so the two stay one. What is still being answered is taken back once it has been, and nothing before it
-    /// where it was refused.
+    /// Undo what the toast offers, or with none standing the last thing done in the mail window in front, else the
+    /// last thing done, whichever of a person's apps did it (`undo`): through Edit ▸ Undo where that window holds it
+    /// there next, so the two stay one. What is still being answered is taken back once it has been, and nothing before
+    /// it where it was refused.
     func undo() {
         if isAnswering {
             Task { if await !allAnswered() { undo() } }
             return
         }
         let standing = toast?.undo
-        if let undoManager, undoManager.canUndo, let here = offered.last(where: { $0.manager === undoManager })?.undo,
-           undoManager.undoActionName == here.name, standing == nil || standing == here {
+        if let undoManager, undoManager.canUndo, let here = offeredHere, undoManager.undoActionName == here.name,
+           standing == nil || standing == here {
             undoManager.undo()
         } else {
             Task { await undoNow(standing) }
         }
+    }
+
+    /// What `undo` would take back of what is offered, for a menu to name; nil with nothing offered.
+    var undoes: Undoable? { toast?.undo ?? offeredHere }
+
+    /// The last thing done in the mail window in front that is still offered there.
+    private var offeredHere: Undoable? {
+        guard let undoManager else { return nil }
+        return offered.last { $0.manager === undoManager }?.undo
     }
 
     /// What `undo` names taken back, or with none the last thing done, said as the page says it. What it brings back

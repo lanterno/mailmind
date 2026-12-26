@@ -473,8 +473,9 @@ final class Mailbox {
 
     // MARK: The rows chosen
 
-    /// The table's choice changed: one row opens in the reader, several are marked and none is open.
-    func chose(_ rows: [MessageRow], unheld: IndexSet = []) {
+    /// The table's choice changed: one row opens in the reader, several are marked and none is open, the one added to
+    /// them last being `last`.
+    func chose(_ rows: [MessageRow], unheld: IndexSet = [], last: MailCopy? = nil) {
         // A row chosen beside the brief goes back to the Inbox, whose list it is in.
         if !rows.isEmpty || !unheld.isEmpty, let app, let listed = app.listed, app.place != listed {
             app.place = listed
@@ -693,9 +694,10 @@ final class Mailbox {
         ownWindows.append(OwnWindow(verbs: verbs))
     }
 
-    /// The messages among `copies` that a window of their own shows now, and that `sentAway` would close.
+    /// The messages among `copies` that a window of their own shows now, and that `sentAway` would close: none whose
+    /// window a person has closed, which their Undo would open again.
     func windowsShowing(_ copies: Set<MailCopy>) -> [MailCopy] {
-        ownWindows.compactMap(\.verbs).filter { copies.contains($0.copy) && !$0.left }.map(\.copy)
+        ownWindows.compactMap(\.verbs).filter { copies.contains($0.copy) && $0.open }.map(\.copy)
     }
 
     /// `copies` were sent away from where they were (filed, deleted, junked, moved, snoozed, done with), by a verb
@@ -705,7 +707,7 @@ final class Mailbox {
         wentAway?(copies)
         let gone = shown.union(copies)
         ownWindows.removeAll { $0.verbs == nil }
-        for window in ownWindows.compactMap(\.verbs) where gone.contains(window.copy) && !window.left {
+        for window in ownWindows.compactMap(\.verbs) where gone.contains(window.copy) && window.open {
             window.sentAway()
         }
     }

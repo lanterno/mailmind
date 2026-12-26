@@ -108,9 +108,11 @@ final class MessageWindowVerbs {
     }
 
     /// Whether a verb acts now: not once the message has left, nor while a dialog asks something of the window.
-    var acting: Bool { !left && !closed && moving == nil && attention.choosingTime == nil }
+    var acting: Bool { open && moving == nil && attention.choosingTime == nil }
     /// The window has closed.
     var closed = false
+    /// The window is open, its message in it.
+    var open: Bool { !left && !closed }
 
     /// The message as a verb names it and the menus' words read it: as the server last said it stands, else its copy
     /// and its head.
@@ -405,8 +407,11 @@ struct MessageWindowKeys: NSViewRepresentable {
 
     /// The responder last before a message's window, which the window holds: the single keys nothing in the window
     /// took, run on its message (`MessageWindowVerbs.key`), never while text is typed there. It stands before the
-    /// window, whose own `keyDown` would hand e and d to Edit's menu (`BeforeTheWindow`).
-    final class Catcher: NSResponder {
+    /// window, whose own `keyDown` would hand e and d to Edit's menu (`BeforeTheWindow`), and whose own `undo:` knows
+    /// only what was typed in it: Edit › Undo takes back here what z does, the last thing done to mail, which the mail
+    /// window's undo manager holds. A message's window comes to the front as an Undo opens it again, and the next ⌘Z
+    /// is asked there.
+    final class Catcher: NSResponder, NSMenuItemValidation {
         weak var verbs: MessageWindowVerbs?
         weak var window: NSWindow?
         private nonisolated(unsafe) static var held: UInt8 = 0
@@ -428,6 +433,27 @@ struct MessageWindowKeys: NSViewRepresentable {
             guard let verbs, let window, let key = Self.single(event, in: window, verbs: verbs), verbs.key(key) else {
                 return super.keyDown(with: event)
             }
+        }
+
+        @objc func undo(_ sender: Any?) {
+            verbs?.mailbox.undo()
+        }
+
+        /// While text is typed, Edit › Undo is the text's: it goes on to the window.
+        override func responds(to selector: Selector!) -> Bool {
+            guard selector == #selector(undo(_:)) else { return super.responds(to: selector) }
+            return MainActor.assumeIsolated {
+                guard let verbs, let window else { return false }
+                return !verbs.typing && !UntakenKeys.Catcher.typesText(window.firstResponder)
+            }
+        }
+
+        /// Edit › Undo names what it takes back, as in the mail window, and waits with nothing to.
+        func validateMenuItem(_ item: NSMenuItem) -> Bool {
+            guard item.action == #selector(undo(_:)) else { return true }
+            let undoes = verbs?.mailbox.undoes
+            item.title = UndoManager().undoMenuTitle(forUndoActionName: undoes?.name ?? "")
+            return undoes != nil
         }
 
         /// The single key `event` is, when one of the reader's could be and nothing is typed: a character with no ⌘,
