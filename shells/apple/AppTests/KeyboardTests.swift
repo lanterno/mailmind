@@ -105,7 +105,7 @@ final class KeyboardTests: HostedCase {
             if nowhere { window.makeFirstResponder(nil) }
             app.open(nil)
             try await settle()
-            XCTAssertNil(keyboardIsSomewhere(window))
+            XCTAssertFalse(window.firstResponder === window, "a key would go to the menus first")
             try RealKeys.press(UInt16(kVK_ANSI_J), layout: .us, in: window)
             XCTAssertEqual(RealKeys.route, .app)
             do {
@@ -145,12 +145,12 @@ final class KeyboardTests: HostedCase {
         try await frontAndKey()
 
         do {
-            try RealKeys.press(UInt16(kVK_ANSI_Z), held: .command, layout: .us, in: window)
+            try commandZ(in: window)
             try await until("its window in front again") { Self.messageWindow()?.shows.acting == true }
             try await until("its message back in the list") { shown(own) }
             try await settle()
             let again = try XCTUnwrap(Self.messageWindow()).window
-            try RealKeys.press(UInt16(kVK_ANSI_Z), held: .command, layout: .us, in: again)
+            try commandZ(in: again)
             try await until("the first back too") { shown(listed) }
         } catch {
             let item = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.items.first
@@ -159,6 +159,12 @@ final class KeyboardTests: HostedCase {
                 + " still to undo: \(mailbox.undoes?.name ?? "nothing"); said: \(mailbox.toast?.text ?? "nothing");"
                 + " back: \(shown(own)); windows asked for: \(asked.count); \(Self.whereFocusIs(window))")
         }
+    }
+
+    /// ⌘Z as the window server hands it over: the menu bar matches one with no keyboard behind it as ⇧⌘Z, Redo.
+    private func commandZ(in window: NSWindow) throws {
+        try RealKeys.press(try RealKeys.event(CGKeyCode(kVK_ANSI_Z), .maskCommand), in: window)
+        XCTAssertEqual(RealKeys.route, .app)
     }
 
     /// The message's own window that is key, and what it shows.
