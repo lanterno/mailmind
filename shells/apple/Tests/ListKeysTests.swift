@@ -64,7 +64,7 @@ final class ListKeysTests: XCTestCase {
 
     /// The row's ring goes at once as the keyboard leaves the list, and is back as it comes back.
     func testTheRowsRingGoesWithTheKeyboard() async throws {
-        let (_, controller) = try await table()
+        let (app, controller) = try await table()
         let table = controller.table, window = window()
         window.contentView = Host()
         defer { window.contentView = nil }
@@ -76,13 +76,15 @@ final class ListKeysTests: XCTestCase {
 
         XCTAssertTrue(window.makeFirstResponder(table))
         press("j", table)
+        // As the window does once it draws again.
+        controller.follow(app.mailbox.marks)
         table.layoutSubtreeIfNeeded()
         let cell = try XCTUnwrap(table.view(atColumn: 0, row: 0, makeIfNecessary: false) as? MailRowCell)
-        XCTAssertTrue(cell.state.keyed)
+        XCTAssertTrue(cell.state.keyed, "j chose it")
         XCTAssertTrue(window.makeFirstResponder(field))
         XCTAssertFalse(cell.state.keyed, "Tab moved on")
         XCTAssertTrue(window.makeFirstResponder(table))
-        XCTAssertTrue(cell.state.keyed)
+        XCTAssertTrue(cell.state.keyed, "and came back")
     }
 
     func testAKeyTheListDoesntUseKeepsThePlaceAndOpensNoBrief() async throws {
