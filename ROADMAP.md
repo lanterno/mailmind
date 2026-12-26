@@ -39,6 +39,11 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
   it exits. That run kept nothing else, so its cause is unknown. The check now keeps the simulator's log of the app and
   any crash report (`shells/apple/Measure/smoke.sh`), and the app says each stage of its mailbox's opening and why it
   quits (`OpeningWatch`): find the cause from those the next time it fails.
+- **The Mac list's far jumps, back under 8 ms a frame** · medium value · effort S ·
+  [#126](https://github.com/lanterno/mailmind/issues/126) — `apple.mac_frame_p95_ms` came to 8.27 ms for 0.4.0, and to
+  7.91, 8.10 and 8.91 ms run alone, against 5.8 ms in November: a release goes within its tolerance (8.8 ms), and the
+  next may not. Only jumps far down the benchmark's 100,000 messages are over. Its list has gone through the core's views
+  since (#90), and a jump asks for a new window of rows: look there first.
 - **Real app identifiers** · medium value · effort S · [#15](https://github.com/lanterno/mailmind/issues/15) — `app.mailmind` is a placeholder on Android
   (`shells/android/app/build.gradle.kts`, the Kotlin package in `core/crates/mm-ffi/uniffi.toml`); the Apple app is
   `io.github.lanterno.mailmind`. Android's needs the domain and the entity the store listings will name (#27).
