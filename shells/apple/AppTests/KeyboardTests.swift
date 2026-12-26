@@ -114,6 +114,44 @@ final class KeyboardTests: HostedCase {
         window.makeFirstResponder(nil)
     }
 
+    /// Two messages archived, the second from a window of its own, come back with ⌘Z pressed twice: the first ⌘Z opens
+    /// that window again, in front, and the second is asked there, through the menu bar.
+    func testCommandZTwiceBringsBothMessagesBackThroughAWindowOfItsOwn() async throws {
+        let list = try XCTUnwrap(app.list)
+        let (listed, own) = (try XCTUnwrap(list.row(at: 0)), try XCTUnwrap(list.row(at: 1)))
+        func shown(_ row: MessageRow) -> Bool { app.list?.position(where: { $0.key == row.key }) != nil }
+        await mailbox.fileNow(.archive, rows: [listed])
+        try await until("the first gone") { !shown(listed) }
+        try XCTUnwrap(mailbox.opensWindow)(MailCopy(own))
+        try await until("the other in a window of its own") { Self.messageWindow()?.shows.acting == true }
+        let opened = try XCTUnwrap(Self.messageWindow()).window
+        defer { Self.messageWindow()?.window.performClose(nil) }
+        try await settle()
+        try RealKeys.press(UInt16(kVK_ANSI_E), layout: .us, in: opened)
+        try await until("its window closed") { !opened.isVisible }
+        try await until("the other gone, with Undo") { !shown(own) && self.mailbox.toast?.undo != nil }
+        try await frontAndKey()
+
+        try RealKeys.press(UInt16(kVK_ANSI_Z), held: .command, layout: .us, in: window)
+        try await until("its window in front again") { Self.messageWindow()?.shows.acting == true }
+        try await until("its message back in the list") { shown(own) }
+        try await settle()
+        let again = try XCTUnwrap(Self.messageWindow()).window
+        try RealKeys.press(UInt16(kVK_ANSI_Z), held: .command, layout: .us, in: again)
+        do {
+            try await until("the first back too") { shown(listed) }
+        } catch {
+            let undo = (try? menuItem(["Edit", "Undo"])).map { "\($0)" } ?? "no Undo by that name"
+            throw KitError("\(error); Edit › Undo: \(undo); said: \(self.mailbox.toast?.text ?? "nothing")")
+        }
+    }
+
+    /// The message's own window that is key, and what it shows.
+    private static func messageWindow() -> (window: NSWindow, shows: MessageWindowVerbs)? {
+        guard let window = NSApp.keyWindow, let shows = KeyWindow.shared.message else { return nil }
+        return (window, shows)
+    }
+
     /// What a key goes through from the window's first responder on, for a failure to say.
     private func chain() -> String {
         guard let first = window.firstResponder else { return "none" }
