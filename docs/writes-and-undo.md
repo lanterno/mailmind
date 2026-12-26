@@ -60,9 +60,10 @@
   apart from when it is next due, which a server that answers again brings forward (`release`). A try the process ended
   in the middle of is a silence as well, from the next start (`MailCommands::recover`). An Undo or a Discard in
   a silence says it is done only of what the server has done for certain (`STILL_AT_IT` else, a 502): a message found
-  where it was may leave yet. One limit is left: where a move or its Undo landed unheard and the message has moved on
+  where it was may leave yet. Two limits are left. Where a move or its Undo landed unheard and the message has moved on
   since, what was asked of it before finds nothing at its UID and is taken for done: a mark is lost, and a move leaves
-  the message where the other took it.
+  the message where the other took it. And a message filed again as its folder, numbered afresh, lists it while the
+  first move is at the server goes on from where that leaves it, so an Undo of the second puts it there.
 - A connection failure is a `ServerError::Unreachable`: the worker has the command (`Outcome::Queued`). A refusal that
   someone waits for (`Outcome::wont_happen`: `refused`, `no_folder` or a removed account) leaves nothing behind: they
   hear of it, the message is as it was, and the undo entry and the row go. Where nobody is waiting, on the worker and in

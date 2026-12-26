@@ -78,8 +78,9 @@ struct Way {
     /// How many commands filed something, and what each can undo: the group its Undo is under, and its moves.
     commands: usize,
     undoable: Vec<(String, Vec<i64>)>,
-    /// The message each mark is of, and the marks that took the place of one that may have been at the server.
+    /// The message each mark is of.
     marks: BTreeMap<i64, String>,
+    /// The changes that took the place of one that may have been at the server.
     took_a_place: BTreeSet<i64>,
     given_back: BTreeSet<i64>,
     /// The messages no one can say more of than that they are shown as their server has them: another client had a hand
@@ -192,6 +193,11 @@ impl Walk {
             way.commands.to_string()
         };
         let pks: Vec<i64> = rows.iter().map(|row| row.pk).collect();
+        let at_the_server: Vec<(i64, String)> = {
+            let begun = |id: &i64| self.w.command(*id).is_some_and(|change| change.begun && !change.applied);
+            let way = self.way();
+            way.moves.iter().filter(|(id, _)| begun(id)).map(|(id, (words, _))| (*id, words.clone())).collect()
+        };
         let accepted = self.w.files_each(kind, &pks, named, &group);
         let ids: Vec<i64> = accepted.iter().map(number).collect();
         assert_eq!(ids.len(), rows.len());
@@ -201,6 +207,11 @@ impl Walk {
             // Filed on from where a move has landed unheard, it isn't found any more by the marks asked of it before.
             if shown.iter().any(|other| other.words == row.words && other.pk != row.pk) {
                 way.marked_anyhow.insert(row.words.clone());
+            }
+            // Listed again where its folder was numbered afresh, it is filed from there as an earlier move is at the
+            // server, and goes on from where that leaves it: so an Undo takes it back to there.
+            if at_the_server.iter().any(|(other, words)| *words == row.words && self.w.command(*other).is_none()) {
+                way.took_a_place.insert(*id);
             }
             way.told.push(format!("{how}#{id} {kind} '{}' of {}/{}, by {group}", row.words, row.folder, row.uid));
             way.wanted.get_mut(&row.words).unwrap().folder = to.to_owned();
@@ -442,7 +453,8 @@ impl Walk {
         for id in &ids {
             let (words, from) = way.moves[id].clone();
             if whole {
-                if way.moves.iter().any(|(other, (moved, _))| other > id && *moved == words) {
+                let since = way.moves.iter().any(|(other, (moved, _))| other > id && *moved == words);
+                if since || way.took_a_place.contains(id) {
                     // Filed again since, or as this was at the server: that may still be to come, or done and stand.
                     self.unsure_of(&mut way, &words);
                 }
