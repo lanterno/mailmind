@@ -662,6 +662,38 @@ final class MeadowRowsTests: XCTestCase {
         withExtendedLifetime(app) {}
     }
 
+    /// A message filed from a list scrolled a little, or from its foot, leaves no blank over the first row or under the
+    /// last: the list stands at that end.
+    func testAMessageThatLeavesNearAnEndOfTheListLeavesNoBlankThere() async throws {
+        let rows = (1...60).map { Fixture.row($0) }
+        let (app, list, controller) = try await table(rows: rows, brief: BriefLine(needs: [], waiting: 0, canWait: 0))
+        let window = shown(controller)
+        defer { window.close() }
+        let table = controller.table, clip = controller.scrollView.contentView
+        await until { list.row(at: 59) != nil }
+        func scroll(to y: CGFloat) {
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            controller.scrollView.reflectScrolledClipView(clip)
+            table.layoutSubtreeIfNeeded()
+        }
+
+        scroll(to: 40)
+        XCTAssertEqual(table.row(at: NSPoint(x: 1, y: clip.bounds.minY)), 0, "part of the brief's row is over the edge")
+        list.leave([MailCopy(rows[0])])
+        table.layoutSubtreeIfNeeded()
+        XCTAssertEqual(table.numberOfRows, 60)
+        XCTAssertEqual(clip.bounds.minY, -RowMeasure.listTop, "at its top, with nothing over the brief's row")
+
+        let foot = table.frame.maxY + RowMeasure.listBottom - clip.bounds.height
+        scroll(to: foot)
+        list.leave(Set(rows.suffix(3).map(MailCopy.init)))
+        table.layoutSubtreeIfNeeded()
+        XCTAssertEqual(table.numberOfRows, 57)
+        XCTAssertEqual(clip.bounds.maxY, table.frame.maxY + RowMeasure.listBottom, accuracy: 0.5, "at its foot")
+        XCTAssertLessThan(clip.bounds.minY, foot)
+        withExtendedLifetime(app) {}
+    }
+
     func testANewWidthMeasuresAgainOnlyTheRowsWhoseSummaryChangesLines() async throws {
         let total = 100_000
         // A short summary, then one that fits on one line 420 wide and needs two 300 wide, all the way down.
