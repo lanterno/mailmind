@@ -870,6 +870,33 @@ final class MailboxVerbsTests: XCTestCase {
         }
     }
 
+    /// The answer may come just as ⌘Z is pressed, before what it starts has run: ⌘Z is still about the verb it was
+    /// pressed over, and the one before stays to undo.
+    func testAnUndoPressedJustBeforeTheAnswerIsOfTheVerbThatWaitedForIt() async throws {
+        for refused in [false, true] {
+            let server = Fixture.server(grouped: false)
+            let app = await opened(server), mailbox = app.mailbox, undo = UndoManager()
+            mailbox.undoManager = undo
+            await mailbox.fileNow(.archive, rows: [try XCTUnwrap(app.list?.row(at: 0))])
+            mailbox.verbAsked()
+            undo.undo()
+            if !refused { mailbox.say("Trashed", undo: Undoable(name: "Delete", group: "second")) }
+            mailbox.verbAnswered(refused: refused)
+            if refused {
+                try await Task.sleep(for: .milliseconds(50))
+                XCTAssertEqual(server.commands.count, 1, "nothing is taken back")
+            } else {
+                await until { server.commands.count == 2 }
+                XCTAssertEqual(server.commands.last, .undo(group: "second"))
+            }
+            XCTAssertEqual(undo.undoActionName, "Archive", "refused: \(refused)")
+            mailbox.dismissToast()
+            undo.undo()
+            await until { server.commands.last == .undo(group: "command:1") }
+            XCTAssertFalse(undo.canUndo, "refused: \(refused)")
+        }
+    }
+
     /// ⌘Z on an Undo that didn't go, its mail server away, asks for that one again rather than take back what was done
     /// before it. One with nothing left to take back is no longer offered.
     func testAnUndoThatDidntGoIsTheOneAskedForAgain() async throws {

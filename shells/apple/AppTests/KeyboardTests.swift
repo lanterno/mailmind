@@ -127,14 +127,7 @@ final class KeyboardTests: HostedCase {
         func shown(_ row: MessageRow) -> Bool { app.list?.position(where: { $0.key == row.key }) != nil }
         await mailbox.fileNow(.archive, rows: [listed])
         try await until("the first gone") { !shown(listed) }
-        let opens = try XCTUnwrap(mailbox.opensWindow)
-        var asked: [MailCopy] = []
-        mailbox.opensWindow = {
-            asked.append($0)
-            opens($0)
-        }
-        defer { mailbox.opensWindow = opens }
-        opens(MailCopy(own))
+        try XCTUnwrap(mailbox.opensWindow)(MailCopy(own))
         try await until("the other in a window of its own") { Self.messageWindow()?.shows.acting == true }
         let opened = try XCTUnwrap(Self.messageWindow()).window
         defer { Self.messageWindow()?.window.performClose(nil) }
@@ -144,22 +137,7 @@ final class KeyboardTests: HostedCase {
         try await until("the other gone, with Undo") { !shown(own) && self.mailbox.toast?.undo != nil }
         try await frontAndKey()
 
-        // What there was to undo, and what the window said, from ⌘Z on: a toast is gone long before a wait gives up.
-        // It ends by itself, as XCTest would name a cancelled sleep in place of what failed.
-        let heard = Heard()
-        func stands() -> String {
-            let offered = mailbox.offered.map { $0.undo.group + ($0.manager === window.undoManager ? "" : " elsewhere") }
-            return "said \(mailbox.toast?.text ?? "nothing"), answering \(mailbox.isAnswering), offered \(offered),"
-                + " windows asked for \(asked.count), back \(shown(own)), the first \(shown(listed))"
-        }
-        Task {
-            while !heard.enough {
-                let now = stands()
-                if heard.said.last != now { heard.said.append(now) }
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-        }
-        defer { heard.enough = true }
+        // Pressed as soon as the window has gone, while the core may still be answering: it is of that message.
         do {
             try commandZ(in: window)
             try await until("its window in front again") { Self.messageWindow()?.shows.acting == true }
@@ -169,17 +147,10 @@ final class KeyboardTests: HostedCase {
             try commandZ(in: again)
             try await until("the first back too") { shown(listed) }
         } catch {
-            let item = NSApp.mainMenu?.item(withTitle: "Edit")?.submenu?.items.first
-            let does = item?.action.map(NSStringFromSelector) ?? "nothing"
-            throw KitError("\(error); Edit's first item: \(item?.title ?? "none"), which does \(does);"
-                + " from ⌘Z on: \(heard.said.joined(separator: " → ")); \(Self.whereFocusIs(window))")
+            throw KitError("\(error); still to undo: \(mailbox.offered.map(\.undo.group)), answering"
+                + " \(mailbox.isAnswering); its message is back: \(shown(own)), the first: \(shown(listed));"
+                + " \(Self.whereFocusIs(window))")
         }
-    }
-
-    /// How things stood, each time they changed, until that is enough.
-    @MainActor private final class Heard {
-        var said: [String] = []
-        var enough = false
     }
 
     /// ⌘Z as the window server hands it over: the menu bar matches one with no keyboard behind it as ⇧⌘Z, Redo.
