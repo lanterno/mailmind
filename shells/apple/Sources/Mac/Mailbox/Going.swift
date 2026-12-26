@@ -103,9 +103,12 @@ extension Mailbox {
         }
     }
 
-    /// Where the open message stands among them, or where j and k start while rows are marked and none is open.
+    /// Where the open message stands among them, or where j and k start with none open: while rows are marked, at an
+    /// end of those, and once their marks were cleared, at the one marked last.
     private func standing(_ by: Int, in rows: RowsInOrder) -> Int? {
-        app?.selection.copy.flatMap { rows.position($0) } ?? app?.list.flatMap { markedEnd(by, in: $0) }
+        app?.selection.copy.flatMap { rows.position($0) }
+            ?? app?.list.flatMap { markedEnd(by, in: $0) }
+            ?? markedLast.flatMap { rows.position($0) }
     }
 
     /// The row `by` rows from the open one, or the first. Up from the Inbox's first row is today's brief, over it, as

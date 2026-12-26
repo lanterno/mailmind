@@ -75,6 +75,9 @@ final class Mailbox {
     var marking: Bool {
         chosenRows.count + unheld.count > 1 || (markedAlone && !(chosenRows.isEmpty && unheld.isEmpty))
     }
+    /// The row marked last, or whose mark was taken off last: where j and k go on from once Esc has cleared the marks
+    /// with no message open. Nil once rows are chosen any other way, and when everything was marked at once.
+    @ObservationIgnored private(set) var markedLast: MailCopy?
     /// Whether a verb has anything to act on.
     var hasTarget: Bool { !chosenRows.isEmpty || !unheld.isEmpty || app?.selection.copy != nil }
     /// Positions chosen whose rows weren't held when chosen (Select All in a long list), while those are being read
@@ -477,6 +480,7 @@ final class Mailbox {
             app.place = listed
         }
         choose(rows, unheld: unheld)
+        markedLast = last
         beside = nil
         let one = rows.count == 1 && unheld.isEmpty ? MailCopy(rows[0]) : nil
         app?.open(one)
@@ -487,6 +491,7 @@ final class Mailbox {
     private func choose(_ rows: [MessageRow], unheld: IndexSet = []) {
         choices += 1
         (chosenRows, self.unheld, markedAlone, readingMarks) = (rows, unheld, false, nil)
+        markedLast = nil
         wentOn = [:]
         if !unheld.isEmpty { readMarks() }
     }
@@ -616,6 +621,7 @@ final class Mailbox {
             return
         }
         let copy = MailCopy(row)
+        markedLast = copy
         var rows = chosenRows
         if marking {
             if let at = rows.firstIndex(where: { MailCopy($0) == copy }) { rows.remove(at: at) } else { rows.append(row) }
@@ -654,9 +660,9 @@ final class Mailbox {
         if let opensBrief { opensBrief(deliberately) } else { app?.place = .desk(.brief) }
     }
 
-    /// Mark no rows but the one open.
+    /// Mark no rows but the one open. With none open none opens: j and k go on from the one marked last.
     func clearMarks() {
-        chose(app?.selection.copy.flatMap(row(of:)).map { [$0] } ?? [])
+        chose(app?.selection.copy.flatMap(row(of:)).map { [$0] } ?? [], last: markedLast)
     }
 
     /// Open a message from outside the list: the brief's cards, an answer's mail, the gate, the Document Hub, a

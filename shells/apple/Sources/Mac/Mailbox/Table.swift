@@ -591,24 +591,6 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
         return frame
     }
 
-    /// Esc with several rows chosen: only the one chosen last stays chosen, and opens, so j and k go on from it. One
-    /// row marked alone is chosen alone the same way. The table shows only the marks whose rows are held: with others,
-    /// which was the last isn't known, and the marks go.
-    func keepLastChosen() {
-        let last = table.selectedRow
-        guard last >= 0, table.selectedRowIndexes.count == mailbox?.marks.count, let position = position(last),
-              let mail = list.row(at: position) else {
-            mailbox?.clearMarks()
-            return
-        }
-        if table.selectedRowIndexes == IndexSet(integer: last) {
-            mailbox?.chose([mail])
-            refreshStates()
-        } else {
-            table.selectRowIndexes(IndexSet(integer: last), byExtendingSelection: false)
-        }
-    }
-
     // MARK: NSTableViewDataSource, NSTableViewDelegate
 
     func numberOfRows(in tableView: NSTableView) -> Int {
@@ -673,7 +655,10 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
             let shown = list.positions(of: mailbox.marks)
             rows += mailbox.chosenRows.filter { shown[MailCopy($0)] == nil }
         }
-        mailbox.chose(rows, unheld: unheld)
+        // The one added last, which Select All has none of: its last row is only the list's end.
+        let all = rows.count + unheld.count == list.total
+        let last = all ? nil : position(table.selectedRow).flatMap { list.row(at: $0) }.map(MailCopy.init)
+        mailbox.chose(rows, unheld: unheld, last: last)
     }
 
     /// A swipe's actions, as the page's row has them for the pointer: read or unread from the left; archive and
@@ -996,16 +981,12 @@ final class MailboxTableView: NSTableView {
     }
 
     /// Esc in the list, once nothing over it wants it: rows marked lose their marks, the message open beside them
-    /// staying open, or with none open only the one chosen last stays, open; out of a search, back where it was asked.
+    /// staying open and none opening; out of a search, back where it was asked.
     func escape() {
         guard let mailbox else { return }
         if mailbox.marking {
-            if mailbox.app?.selection.copy != nil || controller == nil {
-                mailbox.clearMarks()
-                controller?.follow(mailbox.marks, scroll: false)
-            } else {
-                controller?.keepLastChosen()
-            }
+            mailbox.clearMarks()
+            controller?.follow(mailbox.marks, scroll: false)
         } else {
             mailbox.leaveSearch()
         }
