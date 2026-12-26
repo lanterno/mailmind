@@ -12,8 +12,18 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/mailmind-release-check.XXXXXX")"
 mounted=""
+# Lets go of the disk image. macOS may be at something on it still, as Spotlight reads one it sees mounted, and then says
+# it is busy: asked again for ten seconds, then made to.
+unmount() {
+    for _ in 1 2 3 4 5; do
+        if hdiutil detach -quiet "$mounted"; then mounted=""; return; fi
+        sleep 2
+    done
+    hdiutil detach -quiet -force "$mounted" && mounted=""
+}
 cleanup() {
-    if [[ -n "$mounted" ]]; then hdiutil detach -quiet "$mounted" || true; fi
+    # Never removed with the image still mounted in it.
+    if [[ -n "$mounted" ]]; then unmount || return; fi
     /bin/rm -rf "$work"
 }
 trap cleanup EXIT
@@ -214,8 +224,7 @@ tampered() {
 check "and so does a feed changed after it was signed" tampered
 check "the release's notes name the version" grep -q "MailMind-$version.dmg" "$work/out/notes.md"
 
-hdiutil detach -quiet "$mounted"
-mounted=""
+unmount
 echo "## the .dmg is $(stat -f %z "$dmg") bytes ($(($(stat -f %z "$dmg") / 1024)) KB)"
 if ((failed > 0)); then
     echo "release check: $failed failed" >&2
