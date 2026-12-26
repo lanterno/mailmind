@@ -1468,6 +1468,25 @@ final class OpenedMessageVerbsTests: XCTestCase {
         XCTAssertEqual(opened, [], "the Undo is the later verb's, which closed no window")
     }
 
+    /// A window a person closed stays closed: a verb on its message later, and that verb's Undo, open none.
+    func testAWindowAPersonClosedIsNotOpenedByALaterUndo() async throws {
+        let world = await world()
+        await inbox(world.app)
+        let row = try XCTUnwrap(world.app.list?.row(at: 2)), copy = MailCopy(row)
+        let window = await window(on: copy, head: Self.head(copy, thread: nil), in: world)
+        XCTAssertEqual(world.mailbox.windowsShowing([copy]), [copy])
+        window.closed = true
+        XCTAssertEqual(world.mailbox.windowsShowing([copy]), [])
+        var opened: [MailCopy] = []
+        world.mailbox.opensWindow = { opened.append($0) }
+        world.mailbox.file(.archive, rows: [row])
+        await waiting(for: "Undo offered") { world.mailbox.toast?.undo != nil }
+        await world.mailbox.undoNow()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(opened, [])
+        XCTAssertFalse(window.left)
+    }
+
     /// Muted from its own window, a message leaves an Inbox: the window closes, and a refusal opens it again. A search
     /// goes on finding it, so there it stays open, whatever the core answers.
     func testAMuteFromAMessagesOwnWindowClosesItOnlyWhereTheMessageLeaves() async throws {

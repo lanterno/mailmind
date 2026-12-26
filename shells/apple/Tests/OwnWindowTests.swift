@@ -227,6 +227,56 @@ final class OwnWindowTests: XCTestCase {
         window.contentView = nil
     }
 
+    /// Edit › Undo in the window takes back what z does, one thing done to mail after another, though the mail window's
+    /// undo manager holds them: an Undo that opens a message's window again leaves it in front, and the next ⌘Z is
+    /// asked there. It names what it takes back, waits with nothing to, and is the text's while text is typed.
+    func testCommandZInTheWindowTakesBackWhatTheMailWindowHolds() async throws {
+        let server = OpenedMessageVerbsTests.server()
+        let mailbox = await mailbox(server), verbs = verbs(mailbox, server), mail = UndoManager()
+        mail.groupsByEvent = false
+        mailbox.undoManager = mail
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: window.contentLayoutRect)
+        window.contentView = content
+        defer { window.contentView = nil }
+        let catcher = MessageWindowKeys.Catcher.hang(on: window)
+        catcher.verbs = verbs
+        XCTAssertTrue(window.makeFirstResponder(content))
+        let commandZ = Selector(("undo:"))
+        func item() -> (enabled: Bool, title: String) {
+            let item = NSMenuItem(title: "Undo", action: commandZ, keyEquivalent: "z")
+            return (catcher.validateMenuItem(item), item.title)
+        }
+        XCTAssertFalse(item().enabled, "nothing to take back yet")
+
+        for (row, verb) in [(1, FilingVerb.archive), (2, .trash)] {
+            mail.beginUndoGrouping()
+            await mailbox.fileNow(verb, rows: [Fixture.row(row)])
+            mail.endUndoGrouping()
+        }
+        for (name, group) in [("Delete", "command:2"), ("Archive", "command:1")] {
+            XCTAssertEqual(item().title, mail.undoMenuTitle(forUndoActionName: name))
+            XCTAssertTrue(item().enabled)
+            let asked = server.commands.count
+            XCTAssertTrue(window.firstResponder?.tryToPerform(commandZ, with: nil) == true, "⌘Z")
+            await until { server.commands.count == asked + 1 && mailbox.toast?.text.hasSuffix("undone") == true }
+            XCTAssertEqual(server.commands.last, .undo(group: group))
+        }
+        XCTAssertFalse(item().enabled)
+        XCTAssertFalse(mail.canUndo, "the mail window's Edit › Undo has none of it left")
+
+        XCTAssertTrue(catcher.responds(to: commandZ))
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
+        content.addSubview(field)
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertFalse(catcher.responds(to: commandZ), "typed in a field: ⌘Z is the field's")
+        XCTAssertTrue(window.makeFirstResponder(content))
+        verbs.typing = true
+        XCTAssertFalse(catcher.responds(to: commandZ), "nor from the reply box")
+    }
+
     /// Under a layout whose letters aren't Latin (Arabic's characters on the US key codes, as macOS hands them over),
     /// a key nothing took is the reader's as the key it stands on: س stars and ث archives, as s and e do. With ⌘ held
     /// it is the menus', and a field gets the Arabic typed in it.
