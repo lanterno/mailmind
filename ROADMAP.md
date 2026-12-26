@@ -31,14 +31,6 @@ The server is `core/crates/mm-server` ([docs/clients.md](docs/clients.md)); the 
 
 ## The clients
 
-- **Why the iPhone smoke check once ended before its first rows** · medium value · effort S ·
-  [#14](https://github.com/lanterno/mailmind/issues/14) — `just apple smoke` passes on CI's iPhone simulator, but in one
-  of the nine runs that reached it since 2026-11-29 (47452095120) the app ended on its own, well inside the five
-  minutes, with no word on standard output or error: no `first_rows_ms`, no `stuck:` line, no Swift or Rust panic
-  message. The 72 seconds the log seemed to show were the simulator shutting down: simctl prints the app's pid only as
-  it exits. That run kept nothing else, so its cause is unknown. The check now keeps the simulator's log of the app and
-  any crash report (`shells/apple/Measure/smoke.sh`), and the app says each stage of its mailbox's opening and why it
-  quits (`OpeningWatch`): find the cause from those the next time it fails.
 - **The Mac list's far jumps, back under 8 ms a frame** · medium value · effort S ·
   [#126](https://github.com/lanterno/mailmind/issues/126) — `apple.mac_frame_p95_ms` came to 8.27 ms for 0.4.0, and to
   7.91, 8.10 and 8.91 ms run alone, against 5.8 ms in November: a release goes within its tolerance (8.8 ms), and the

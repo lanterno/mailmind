@@ -27,7 +27,7 @@ final class Measure {
         started = true
         awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "measuring")
         emit("first_rows_ms", shown.timeIntervalSince(Self.processStart()) * 1000)
-        if mode == "start" { exit(0) }
+        if mode == "start" { await quit(0) }
         if mode == "scroll" { await scrollFar(model) }
 
         try? await Task.sleep(for: .seconds(3))
@@ -78,7 +78,7 @@ final class Measure {
         emit("after_jumps_footprint_mb", Self.footprintMB())
         emit("held_rows", Double(model.holding))
         await pause("done")
-        exit(0)
+        await quit(0)
     }
 
     /// Step 0's mailbox on its way to the first rows, said as it goes (`OpeningWatch`), until they are on screen. A run
@@ -97,7 +97,7 @@ final class Measure {
             case .end(let line):
                 print(line)
                 fflush(stdout)
-                exit(3)
+                await quit(3)
             }
             try? await Task.sleep(for: .milliseconds(50))
         }
@@ -118,14 +118,23 @@ final class Measure {
             if let first = shown.map(\.position).min(), first >= model.total * 85 / 100, shown.allSatisfy(\.real) {
                 emit("scrolled_ms", Double((ContinuousClock.now - started) / .milliseconds(1)))
                 emit("shown_rows", Double(shown.count))
-                exit(0)
+                await quit(0)
             }
         }
         let shown = shownRows()
         print("stuck: \(shown.filter(\.real).count) of \(shown.count) rows on screen show mail,"
               + " the first at \(shown.map(\.position).min() ?? -1) of \(model.total)")
         fflush(stdout)
-        exit(3)
+        await quit(3)
+    }
+
+    /// End the run, once what it said last has been heard: in a simulator, `simctl launch --console` hands the app's
+    /// lines on a moment after they are written, and those the app wrote just before it quit were lost with it.
+    private func quit(_ code: Int32) async -> Never {
+        #if os(iOS)
+        try? await Task.sleep(for: .seconds(1))
+        #endif
+        exit(code)
     }
 
     #if os(macOS)
