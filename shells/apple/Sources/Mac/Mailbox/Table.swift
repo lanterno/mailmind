@@ -366,7 +366,8 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
     /// Run a change to the rows or their heights, then put the messages on screen back where they stood, unless the
     /// list is at its top, where new rows show. Mail that came in above moves each message to another row, so they are
     /// found by what the rows show, the first of them the list still has. Where it has none, so much came in at once,
-    /// they are as many rows further down as the list grew.
+    /// they are as many rows further down as the list grew. The list never stands past either end for it: with the
+    /// first message gone from a list scrolled a little, the next can't stay where it stood without a blank over it.
     private func keepingPlace(_ change: () -> Void) {
         let clip = scrollView.contentView
         let top = clip.bounds.minY
@@ -391,7 +392,10 @@ final class MailboxTableController: NSObject, NSTableViewDataSource, NSTableView
             (row, offset) = (gone.row + max(rows - before, 0), gone.offset)
         }
         guard row < rows else { return }
-        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: table.rect(ofRow: row).minY + offset))
+        let insets = scrollView.contentInsets
+        let end = table.frame.maxY + insets.bottom - clip.bounds.height
+        let place = max(min(table.rect(ofRow: row).minY + offset, end), -insets.top)
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: place))
         scrollView.reflectScrolledClipView(clip)
     }
 
