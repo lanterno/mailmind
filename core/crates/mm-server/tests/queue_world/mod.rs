@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use mm_kernel::errors::{Failure, Fault};
 use mm_kernel::seams::{Clock, Moment, Outside, Tripped};
-use mm_mailbox::command::{Accepted, Command, Outcome};
+use mm_mailbox::command::{self, Accepted, Command, Outcome};
 use mm_mailbox::command_ports::{self, MoveAccount, MoveAccounts, Tokens, Tx};
 use mm_mailbox::commands::{CameTo, CommandParts, MailCommands, TakenBack, Told};
 use mm_mailbox::destination::Provider;
@@ -1097,11 +1097,15 @@ impl World {
         self.commands.submit_after_answer(accepted, Duration::ZERO).unwrap()
     }
 
-    /// The tries after the answer of moves alike, as `Filing::try_accepted` runs them: together, then each alone that
-    /// can't go so. What each came to, by its change.
+    /// The tries after the answer of what one command filed, as `Filing::try_accepted` runs them: moves alike together,
+    /// then each alone that can't go so. What each came to, by its change.
     pub fn tries_together(&self, accepted: &[Accepted]) -> CameTo {
         let rows: Vec<&Command> = accepted.iter().filter_map(|one| one.claimed.as_ref()).collect();
-        let mut came_to = self.commands.submit_together(&rows, Told::Later, Duration::ZERO).unwrap();
+        let mut came_to = CameTo::new();
+        for run in command::runs(rows.iter().copied()) {
+            let run: Vec<&Command> = rows.iter().copied().filter(|row| run.contains(&row.id)).collect();
+            came_to.extend(self.commands.submit_together(&run, Told::Later, Duration::ZERO).unwrap());
+        }
         for one in accepted {
             came_to.entry(number(one)).or_insert_with(|| self.tries(one));
         }

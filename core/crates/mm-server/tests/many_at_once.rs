@@ -8,10 +8,12 @@ mod queue_world;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use mm_kernel::errors::Kind;
 use mm_kernel::events::Topic;
-use mm_mailbox::command::{Accepted, Outcome, TOGETHER};
+use mm_mailbox::command::{Accepted, Command, Outcome, TOGETHER};
+use mm_mailbox::commands::Told;
 use mm_mailbox::sync_ports::MailboxEvent;
 use queue_world::{ADA, ALL_MAIL, Doing, GMAIL, PROTON, Trouble, World, number};
 
@@ -224,6 +226,27 @@ fn what_isnt_where_the_rest_are_goes_alone() {
     assert_eq!((undone.reversed, undone.failed, count(&w, ADA, "INBOX")), (3, 2, (3, 3)));
 }
 
+/// One of them is of another folder by the time they are tried, as an Undo took its message there: its UID names another
+/// message where the rest are, so it goes alone, from where it is.
+#[test]
+fn one_that_is_of_another_folder_by_now_takes_no_other_message_with_it() {
+    let w = adas(MANY, 3);
+    w.server.arrives(ADA, "Clients", "<client@example.test>", "a client's");
+    w.sync(ADA, &["Clients"]);
+    let pks = [w.row(ADA, "INBOX 2").pk, w.row(ADA, "a client's").pk];
+    let filed = w.files_each("archive", &pks, None, "g");
+    let run: Vec<&Command> = filed.iter().map(|one| one.claimed.as_ref().unwrap()).collect();
+    let came_to = w.commands.submit_together(&run, Told::Later, Duration::ZERO).unwrap();
+    assert_eq!(
+        came_to.into_iter().collect::<Vec<_>>(),
+        [(number(&filed[0]), Outcome::Applied)],
+        "the other goes alone"
+    );
+    assert_eq!((count(&w, ADA, "INBOX"), w.server.at(ADA, "a client's")[0].0.as_str()), ((2, 2), "Clients"));
+    assert_eq!(w.tries(&filed[1]), Outcome::Applied);
+    assert_eq!((count(&w, ADA, "INBOX"), count(&w, ADA, "Archive")), ((2, 2), (2, 2)));
+}
+
 /// The folder numbered afresh since they were filed: no UID says which is which, so each is found by its Message-ID.
 #[test]
 fn many_in_a_folder_numbered_afresh_are_each_found_by_their_message_id() {
@@ -249,7 +272,7 @@ fn an_undo_that_catches_them_on_their_way_takes_back_what_landed_and_drops_the_r
             && let Some(w) = within.upgrade()
         {
             *pressed.lock().unwrap() = Some(std::thread::spawn(move || w.undone("g")));
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::thread::sleep(Duration::from_millis(100));
         }
     })));
     w.passes();
