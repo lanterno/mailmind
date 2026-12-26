@@ -991,7 +991,7 @@ final class Mailbox {
     }
 
     /// Put what was just done on Edit ▸ Undo, as "Undo Archive": ⌘Z there and the toast's Undo (`undo`) take it back
-    /// once between them. A verb asked since and not answered yet is what they take back first.
+    /// once between them. A verb asked since and not answered yet as ⌘Z is pressed is what they take back first.
     private func offer(_ undo: Undoable) {
         offers += 1
         guard let undoManager else { return }
@@ -999,10 +999,18 @@ final class Mailbox {
         undoManager.registerUndo(withTarget: offer) { [weak self] offer in
             guard let self else { return }
             offered.removeAll { $0 === offer }
+            let waits = isAnswering
+            // Later, as an undo manager keeps what is put on it during an undo for Redo.
             Task {
-                guard self.isAnswering else { return await self.undoNow(undo) }
-                self.offer(undo)
-                self.undo()
+                guard waits else { return await self.undoNow(undo) }
+                if self.isAnswering {
+                    self.offer(undo)
+                    self.undo()
+                } else {
+                    // The answer came between the two: what it was about is on top now, unless it was refused.
+                    if !self.refusedLast { self.undo() }
+                    self.offer(undo)
+                }
             }
         }
         undoManager.setActionName(undo.name)
