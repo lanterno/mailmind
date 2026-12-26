@@ -8,7 +8,7 @@ final class MarksTests: XCTestCase {
     private let rows = (1...450).map { Fixture.row($0) }
     private var every: [RowName] { rows.map { MailCopy($0).alone } }
 
-    /// Ada's Inbox of 450 messages in a window, each window of its rows waiting at a gate.
+    /// Ada's Inbox in a window, of 450 messages unless a test names its own, each window of its rows waiting at a gate.
     @MainActor private struct World {
         let server: FakeCore
         let app: MailApp
@@ -24,8 +24,8 @@ final class MarksTests: XCTestCase {
         }
     }
 
-    private func world() async throws -> World {
-        let server = Fixture.server(rows: rows, grouped: false), gate = Gate(shut: false), app = MailApp()
+    private func world(_ listed: [MessageRow]? = nil) async throws -> World {
+        let server = Fixture.server(rows: listed ?? rows, grouped: false), gate = Gate(shut: false), app = MailApp()
         app.mailbox.standIn = server
         await app.mailbox.refresh()
         app.mailbox.tab = .all
@@ -106,7 +106,7 @@ final class MarksTests: XCTestCase {
         XCTAssertNil(world.app.selection.copy)
     }
 
-    /// Esc after Select All: which row was chosen last isn't known, so none opens, and none is marked read by it.
+    /// Esc after Select All: the marks go, and no message opens, which would mark it read; j starts at the top.
     func testEscAfterSelectAllOpensNothing() async throws {
         let world = try await world(), mailbox = world.mailbox, controller = table(world)
         for read in [false, true] {
@@ -115,13 +115,26 @@ final class MarksTests: XCTestCase {
             XCTAssertEqual(mailbox.chosenRows.count + mailbox.unheld.count, 450)
             if read { await until { mailbox.unheld.isEmpty } }
             controller.follow(mailbox.marks)
-            controller.keepLastChosen()
-            controller.follow(mailbox.marks)
+            controller.table.escape()
             XCTAssertNil(world.app.selection.copy, "read: \(read)")
             XCTAssertFalse(mailbox.hasTarget, "read: \(read)")
             XCTAssertTrue(controller.table.selectedRowIndexes.isEmpty)
             world.gate.open()
         }
+        mailbox.move(by: 1)
+        XCTAssertEqual(world.app.selection.copy, MailCopy(rows[0]))
+    }
+
+    /// The same with every row held, where the table knows which it chose last: that is only the list's end.
+    func testEscAfterSelectAllOfAShortListOpensNothing() async throws {
+        let few = Array(rows.prefix(6)), world = try await world(few), controller = table(world)
+        controller.table.selectAll(nil)
+        XCTAssertEqual(world.mailbox.chosenRows, few)
+        controller.table.escape()
+        XCTAssertNil(world.app.selection.copy)
+        XCTAssertFalse(world.mailbox.hasTarget)
+        XCTAssertTrue(controller.commandClick(row: 2))
+        XCTAssertEqual(world.mailbox.marked, [MailCopy(few[2])], "a ⌘-click then marks one row, not two")
     }
 
     /// The table shows the marks whose rows are held, and those still being read at their places.
@@ -143,7 +156,7 @@ final class MarksTests: XCTestCase {
         let world = try await world(), mailbox = world.mailbox, controller = table(world)
         controller.table.selectAll(nil)
         await until { mailbox.unheld.isEmpty }
-        controller.keepLastChosen()
+        controller.table.escape()
         XCTAssertFalse(mailbox.hasTarget)
 
         XCTAssertTrue(controller.commandClick(row: 2))

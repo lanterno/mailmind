@@ -560,7 +560,9 @@ final class ListKeysTests: XCTestCase {
         XCTAssertFalse(QuickLookShown.isUp, "a preview closed some other way is no longer up")
     }
 
-    func testEscWithSeveralChosenKeepsTheOneChosenLast() async throws {
+    /// Esc with several rows marked and no message open clears the marks and opens none, which would mark it read; j
+    /// goes on from the one marked last.
+    func testEscWithSeveralChosenOpensNoneAndJGoesOnFromTheLast() async throws {
         let (app, controller) = try await table()
         let table = controller.table
         table.selectRowIndexes(IndexSet(integer: 1), byExtendingSelection: false)
@@ -569,10 +571,20 @@ final class ListKeysTests: XCTestCase {
         table.selectRowIndexes(IndexSet(integer: 3), byExtendingSelection: true)
         XCTAssertEqual(app.mailbox.chosenRows.count, 3)
         press("\u{1b}", table, code: 53)
-        XCTAssertEqual(table.selectedRowIndexes, IndexSet(integer: 3))
-        XCTAssertEqual(app.selection.copy?.key, 4, "the row clicked last stays, open")
+        XCTAssertTrue(table.selectedRowIndexes.isEmpty)
+        XCTAssertNil(app.selection.copy, "no message opens")
         press("j", table)
-        XCTAssertEqual(app.selection.copy?.key, 5, "and j goes on from it, not from the top")
+        XCTAssertEqual(app.selection.copy?.key, 5, "and j goes on from the row clicked last, not from the top")
+    }
+
+    /// The same for rows marked by ⌘-clicks alone, in any order.
+    func testEscAfterCommandClicksGoesOnFromTheLastOne() async throws {
+        let (app, controller) = try await table()
+        for row in [4, 1, 2] { XCTAssertTrue(controller.commandClick(row: row)) }
+        press("\u{1b}", controller.table, code: 53)
+        XCTAssertNil(app.selection.copy)
+        press("k", controller.table)
+        XCTAssertEqual(app.selection.copy?.key, 2, "k goes up from the third row")
     }
 
     // MARK: Marks
