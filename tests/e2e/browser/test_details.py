@@ -534,6 +534,34 @@ def test_the_rail_keeps_its_order_and_all_inboxes_is_one_inbox(page, world):
     clean(page)
 
 
+def test_the_rail_folded_to_icons_tells_its_built_in_views_apart(page, world):
+    opened(page)
+    icons = page.locator('#folderrail [data-view^="__"] use').evaluate_all("us => us.map((u) => u.getAttribute('href'))")
+    assert len(icons) > 5 and len(set(icons)) == len(icons), icons
+    assert page.evaluate("ids => ids.filter((id) => !document.querySelector(id))", icons) == [], "each is on the sheet"
+    clean(page)
+
+
+def test_the_inboxs_tabs_stand_with_no_count_under_their_line(page, world):
+    opened(page)
+    line = page.locator("#lhTabs").bounding_box()
+    head = page.locator(".listhead").bounding_box()
+    assert head["y"] + head["height"] - (line["y"] + line["height"]) < 3, "nothing under the tabs but the head's own edge"
+    page.locator("#folderrail .frow", has_text="Sent").click()
+    expect(page.locator("#count")).to_be_in_viewport()          # a folder with no tabs says how many it holds
+    assert page.locator("#count").bounding_box()["width"] > 20
+    clean(page)
+
+
+def test_a_rows_buttons_leave_its_subject_whole(page, world):
+    opened(page)
+    row = page.locator("#rows .row").first
+    row.hover()
+    buttons, subject = row.locator(".racts").bounding_box(), row.locator(".r2sub").bounding_box()
+    assert buttons["y"] + buttons["height"] <= subject["y"]
+    clean(page)
+
+
 def test_a_saved_view_doesnt_offer_to_be_saved_again(page, world):
     opened(page)
     asked = []
