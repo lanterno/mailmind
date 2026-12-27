@@ -548,7 +548,8 @@ def test_the_inboxs_tabs_stand_with_no_count_under_their_line(page, world):
     head = page.locator(".listhead").bounding_box()
     assert head["y"] + head["height"] - (line["y"] + line["height"]) < 3, "nothing under the tabs but the head's own edge"
     page.locator("#folderrail .frow", has_text="Sent").click()
-    expect(page.locator("#count")).to_be_in_viewport()          # a folder with no tabs says how many it holds
+    expect(page.locator("#count")).to_have_text(re.compile(r"^\d+ "))      # a folder with no tabs says how many it holds
+    expect(page.locator("#count")).to_be_in_viewport()
     assert page.locator("#count").bounding_box()["width"] > 20
     clean(page)
 
