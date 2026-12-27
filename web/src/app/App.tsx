@@ -11,9 +11,10 @@ import { backFromDigest, BriefRow } from "../features/assistant/Brief";
 import { READING, summarizing } from "../features/assistant/model";
 import { cameBack, lookedAt, NewMailPill } from "../features/assistant/NewMail";
 import { Panels } from "../features/assistant/Panels";
+import { BulkBar } from "./BulkBar";
 import { ComposerHost, SendFloatView } from "../features/compose/Composer";
 import { composerHasKeys } from "../features/compose/place";
-import { clearMarks, readOnly, undo, type BulkVerb } from "../features/mailbox/actions";
+import { clearMarks, readOnly, undo } from "../features/mailbox/actions";
 import { searchScope, setSearchScope } from "../features/mailbox/data";
 import { FirstRead } from "../features/mailbox/FirstRead";
 import { windowOf } from "../features/mailbox/heldScroll";
@@ -108,29 +109,6 @@ function TranslatedChip({ source }: { source: Extract<ListSource, { kind: "searc
         go({ source: { kind: "search", q: words, account: source.account }, opened: null });
       }}>×</button>
     </span>
-  );
-}
-
-function BulkBar({ m }: { m: Mailbox }) {
-  const n = m.marks.size;
-  if (!n) return null;
-  const verb = (name: string, v: BulkVerb, icon?: string, danger?: boolean) => (
-    <button className={danger ? "bb bb-del" : "bb"} onClick={() => m.bulk(v)}>{icon && <Icon name={icon} />} {name}</button>
-  );
-  return (
-    <div className="bulkbar" id="bulkbar">
-      <span className="bcount">{n} selected</span>
-      {verb("Archive", "archive", "archive")}
-      {verb("Delete", "trash", "trash", true)}
-      {verb("Mark read", "read")}
-      {verb("Mark unread", "unread")}
-      {verb("Star", "star", "star")}
-      {verb("Junk", "junk", "ban", true)}
-      <button className="bb" onClick={(e) => snoozeAsk.set({ about: m.markedRows.map(m.nameOf), anchor: e.currentTarget, canUnsnooze: false })}><Icon name="clock" /> Snooze</button>
-      <button className="bb" id="bbMove" onClick={m.askMove}><Icon name="folder" /> Move</button>
-      {verb("Mute", "mute", "bell-off")}
-      <button className="bclear" onClick={clearMarks}>Clear</button>
-    </div>
   );
 }
 
@@ -379,8 +357,8 @@ export function App() {
               </div>
             )}
             {!documents && <div className={tabbed && !filling ? "visually-hidden" : "lh-row"}><span id="count">{asked ? (asked.state === "loading" ? "asking…" : asked.state === "answer" ? `${asked.answer.sources?.length ?? 0} source${asked.answer.sources?.length === 1 ? "" : "s"}` : "") : (screening ? screener.isSuccess : list.isSuccess) ? count : "—"}</span></div>}
+            <BulkBar m={m} />
           </div>
-          <BulkBar m={m} />
           <NewMailPill />
           {asked ? <AskPane at={asked} m={m} /> : documents ? <Hub m={m} /> : screening ? <ScreenerPane account={m.account} /> : lane === "feed" ? <FeedRiver m={m} /> : lane === "papertrail" ? <PaperTrail m={m} /> : <MessageList
             key={where}

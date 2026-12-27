@@ -23,26 +23,23 @@ function scrollerOf(el: Element | null): HTMLElement | null {
   return null;
 }
 
-// Bring a row into sight, clear of the list's head and the marked rows' bar, which stay over the rows as they scroll.
+// Bring a row into sight, clear of the list's head, which stays over the rows as they scroll.
 export function intoView(row: Element | null) {
   const scroller = scrollerOf(row);
   if (!row || !scroller) return;
-  const over = [...scroller.querySelectorAll<HTMLElement>(":scope > .listhead, :scope > .bulkbar")].map((el) => el.offsetHeight);
-  scroller.style.scrollPaddingTop = `${Math.max(0, ...over)}px`;
+  scroller.style.scrollPaddingTop = `${scroller.querySelector<HTMLElement>(":scope > .listhead")?.offsetHeight ?? 0}px`;
   row.scrollIntoView({ block: "nearest" });
 }
 
-// A row on screen, how far down the list's content it stood, and how far down its rows began, under the marked rows' bar or
-// without it: the list keeps the row there as others come and go above it.
-interface Anchor { el: Element; y: number; from: number; bar: boolean }
+// A row on screen, and how far down the list's content it stood: the list keeps it there as others come and go above it.
+interface Anchor { el: Element; y: number }
 
 const yIn = (el: Element, scroller: HTMLElement) => el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-const anchored = (el: Element, list: HTMLElement, scroller: HTMLElement, bar: boolean): Anchor => ({ el, y: yIn(el, scroller), from: yIn(list, scroller), bar });
+const anchored = (el: Element, scroller: HTMLElement): Anchor => ({ el, y: yIn(el, scroller) });
 
 // The list `held` scrolling, its `rows` the ones its view holds, each with its place (`at`), drawn inside `box` as elements
-// saying their place in `data-at`, after the space `lead` and before the space after them: how tall each space is. `bar`:
-// the bar of marked rows is shown over them.
-export function useHeldScroll(held: HeldWindow | null, rows: readonly { at?: number }[], bar: boolean) {
+// saying their place in `data-at`, after the space `lead` and before the space after them: how tall each space is.
+export function useHeldScroll(held: HeldWindow | null, rows: readonly { at?: number }[]) {
   const box = useRef<HTMLDivElement>(null);
   const lead = useRef<HTMLDivElement>(null);
   const [tall, setTall] = useState(ROW_GUESS);
@@ -50,16 +47,16 @@ export function useHeldScroll(held: HeldWindow | null, rows: readonly { at?: num
   const frame = useRef(0);
   // Whatever moved the rows since the list last looked (others come or gone above, its width, a word over them, the list
   // shown again), the row on screen goes back where it stood. At its very top the list shows what comes there, new mail or a
-  // word of it, and only the marked rows' bar, which a click on a row brings, moves nothing. What it scrolls in, and none
-  // while it is hidden (a phone reading, focus reading): every row would measure 0, and seem past the screen.
+  // word of it. What it scrolls in, and none while it is hidden (a phone reading, focus reading): every row would measure 0,
+  // and seem past the screen.
   const hold = useEffectEvent(() => {
     const list = box.current, scroller = scrollerOf(list), was = anchor.current;
     if (!held || !list || !scroller?.clientHeight) return null;
     if (was) {
       const stays = was.el.isConnected;
-      const moved = stays && scroller.scrollTop > 0 ? yIn(was.el, scroller) - was.y : bar === was.bar ? 0 : yIn(list, scroller) - was.from;
+      const moved = stays && scroller.scrollTop > 0 ? yIn(was.el, scroller) - was.y : 0;
       if (Math.abs(moved) > 0.5) scroller.scrollTop += moved;
-      anchor.current = stays ? anchored(was.el, list, scroller, bar) : null;
+      anchor.current = stays ? anchored(was.el, scroller) : null;
     }
     return { list, scroller };
   });
@@ -80,7 +77,7 @@ export function useHeldScroll(held: HeldWindow | null, rows: readonly { at?: num
     const start = lead.current?.getBoundingClientRect().top ?? screen.top;
     const shown = onScreen(options, screen, start, tall, held.total);
     const top = options.find((o) => o.bottom > screen.top);
-    anchor.current = top ? anchored(top.el, list, scroller, bar) : null;
+    anchor.current = top ? anchored(top.el, scroller) : null;
     if (shown) held.show(shown.first, shown.count);
   });
   const soon = useEffectEvent(() => {

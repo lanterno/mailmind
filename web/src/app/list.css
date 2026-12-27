@@ -2,15 +2,20 @@
   /* where you are: heads the list */
   .client-ctx{font-size:13px;color:var(--soft);line-height:1.4}
   .client-ctx b{color:var(--ink);font-weight:700}
-  .bulkbar{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
-    padding:8px 12px;background:var(--sel);border-bottom:1px solid var(--line-hi);box-shadow:var(--sh-1)}
-  .bulkbar .bcount{font-size:12px;color:var(--primary-ink);font-weight:600;margin-right:2px;font-variant-numeric:tabular-nums}
-  .bulkbar .bb{background:var(--panel);border:none;color:var(--soft);box-shadow:var(--sh-1);
-    border-radius:var(--r-sm);font:inherit;font-size:12px;font-weight:500;padding:6px 11px;cursor:pointer;transition:background var(--t-fast),color var(--t-fast)}
+  .list{container:list / inline-size}
+  /* over the foot of the list's head, the Inbox's tabs or all of another list's, so that marking a row moves nothing. One line at any
+     width: under 460 the verbs are their icons, but Archive and Delete */
+  .bulkbar{position:absolute;inset:auto 0 -1px;z-index:1;display:flex;align-items:center;gap:4px;height:43px;padding:0 8px 0 16px;background:var(--sel)}
+  .listhead:not(:has(.lh-tabs)) .bulkbar{top:0;height:auto}
+  .bulkbar .bcount{margin-right:auto;font-size:13px;color:var(--primary-ink);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .bulkbar .bb{flex:none;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:none;border-radius:var(--r-sm);background:var(--panel);
+    font:500 12.5px/1 var(--font-ui);color:var(--soft);cursor:pointer;transition:background var(--t-fast),color var(--t-fast)}
   .bulkbar .bb:hover{color:var(--ink);background:var(--raise-hi)}
   .bulkbar .bb-del:hover{background:color-mix(in srgb,var(--err) 14%,transparent);color:var(--err)}
-  .bulkbar .bclear{margin-left:auto;color:var(--faint);font-size:12px;cursor:pointer;background:none;border:none}
-  .bulkbar .bclear:hover{color:var(--soft)}
+  .bulkbar .bb .ico{font-size:14px}
+  .bulkbar .bclear{padding:0 9px;background:none;font-size:18px;color:var(--mute)}
+  @container list (max-width:460px){ .bulkbar{gap:3px;padding-right:4px}   .bulkbar .bb{padding:0 7px;gap:5px}   .bulkbar .bb:nth-of-type(n+3):not(.bclear){font-size:0;gap:0} }
+  @container list (max-width:320px){ .bulkbar .bb:not(.bclear){font-size:0;gap:0;padding:0 8px} }
   .listhead{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);
     padding:10px 16px 8px;font-size:11.5px;font-weight:500;color:var(--faint);display:flex;flex-direction:column;gap:4px;z-index:2;font-variant-numeric:tabular-nums}
   .listhead .lh-row{display:flex;justify-content:space-between;align-items:center}

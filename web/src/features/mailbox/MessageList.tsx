@@ -114,7 +114,7 @@ export function MessageList({ above, rows, held, mine, openId, openedAs, marks, 
   }, [openId, openedAs, rows]);
 
   // A held list draws the rows its view holds between two spaces standing in for the rest, and says which it shows.
-  const { box, lead, before, after } = useHeldScroll(held, rows, marks.size > 0);
+  const { box, lead, before, after } = useHeldScroll(held, rows);
 
   if (!rows.length) return <div id="rows">{above}{empty}</div>;
   const active = openId !== null && rows.some((r) => r.id === openId) ? rowId(openId) : undefined;

@@ -11,7 +11,7 @@ const accountOf = (m: Mailbox, r: Row) => m.aliases[r.account] || shortAddress(r
 
 // A lane is a search held as the core's view: it draws the rows its view holds between two spaces standing in for the
 // rest, and says which it shows as it scrolls, as the message list does.
-const useHeldLane = (m: Mailbox) => useHeldScroll(windowOf(m.list), m.rows, m.marks.size > 0);
+const useHeldLane = (m: Mailbox) => useHeldScroll(windowOf(m.list), m.rows);
 
 // j and k move here too, so what opens stays in view. `open` is the open copy (`copyId`).
 function useOpenInView(open: Copy | null) {
