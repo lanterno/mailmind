@@ -154,9 +154,21 @@ refused() {
   fi
 }
 
-identity() {
-  local domain mail_name webmail_name admin net from admin_password client_secret recovery tmp page
+# Signs in to Stalwart, at STALWART_URL, as the recovery admin: curl's credentials for it in recovery.curl, in `tmp`, a
+# folder of this run's own that goes however it ends. The caller declares `tmp`.
+recovery_admin() {
+  local recovery
   STALWART_URL=$(setting STALWART_URL)
+  recovery=$(secret RECOVERY_CREDS_FILE)
+  case $recovery in ?*:?*) ;; *) fail "$EXIT_SETTING" "RECOVERY_CREDS_FILE must hold name:password";; esac
+  tmp=$(umask 077 && mktemp -d)
+  # shellcheck disable=SC2064 # $tmp is fixed now, and must be removed however this ends
+  trap "/bin/rm -rf '$tmp'" EXIT
+  (umask 077 && printf 'user = %s\n' "$(curl_string "$recovery")" > "$tmp/recovery.curl")
+}
+
+identity() {
+  local domain mail_name webmail_name admin net from admin_password client_secret tmp page
   domain=$(setting MAIL_DOMAIN)
   mail_name=$(setting MAIL_NAME)
   webmail_name=$(setting WEBMAIL_NAME)
@@ -165,16 +177,10 @@ identity() {
   from=$(webmail_from)
   admin_password=$(secret ADMIN_PASSWORD_FILE)
   client_secret=$(secret CLIENT_SECRET_FILE)
-  recovery=$(secret RECOVERY_CREDS_FILE)
-  case $recovery in ?*:?*) ;; *) fail "$EXIT_SETTING" "RECOVERY_CREDS_FILE must hold name:password";; esac
   { true >&3; } 2>/dev/null || fail "$EXIT_NO_KEY" "file descriptor 3 isn't open: run it with 3>api-key"
 
-  tmp=$(umask 077 && mktemp -d)
-  # shellcheck disable=SC2064 # $tmp is fixed now, and must be removed however this ends
-  trap "/bin/rm -rf '$tmp'" EXIT
-  (umask 077
-   printf 'user = %s\n' "$(curl_string "$recovery")" > "$tmp/recovery.curl"
-   printf 'user = %s\n' "$(curl_string "$admin:$admin_password")" > "$tmp/admin.curl")
+  recovery_admin
+  (umask 077 && printf 'user = %s\n' "$(curl_string "$admin:$admin_password")" > "$tmp/admin.curl")
 
   # Made once: a second run would make again what the first made, or be refused part-way through, so a Stalwart that
   # holds the domain is left as it is.
@@ -269,13 +275,10 @@ id_of() {
 }
 
 network() {
-  local acme recovery tmp listeners domains http https proxied gone id update create='' destroy='' behind
+  local acme tmp listeners domains http https proxied gone id update create='' destroy='' behind
   local domain='' mail_name='' email='' domain_id=''
-  STALWART_URL=$(setting STALWART_URL)
   acme=$(setting STALWART_ACME on)
   case $acme in on|off) ;; *) fail "$EXIT_SETTING" "STALWART_ACME is on or off";; esac
-  recovery=$(secret RECOVERY_CREDS_FILE)
-  case $recovery in ?*:?*) ;; *) fail "$EXIT_SETTING" "RECOVERY_CREDS_FILE must hold name:password";; esac
   if [ "$acme" = on ]; then
     domain=$(setting MAIL_DOMAIN)
     mail_name=$(setting MAIL_NAME)
@@ -283,10 +286,7 @@ network() {
     case $email in ?*@?*.?*) ;; *) fail "$EXIT_SETTING" "ACME_EMAIL is not an address";; esac
   fi
 
-  tmp=$(umask 077 && mktemp -d)
-  # shellcheck disable=SC2064 # $tmp is fixed now, and must be removed however this ends
-  trap "/bin/rm -rf '$tmp'" EXIT
-  (umask 077 && printf 'user = %s\n' "$(curl_string "$recovery")" > "$tmp/recovery.curl")
+  recovery_admin
 
   # What there is: the listeners Stalwart was made with, by name, and the customer's domain.
   {
@@ -354,16 +354,9 @@ network() {
 # The webmail's addresses on the allowed list, WEBMAIL_FROM's in place of those put there before: the old ones destroyed
 # first, in a call of their own, as Stalwart makes before it destroys and refuses an address it holds already.
 allowed() {
-  local from recovery tmp object id gone=''
-  STALWART_URL=$(setting STALWART_URL)
+  local from tmp object id gone=''
   from=$(webmail_from)
-  recovery=$(secret RECOVERY_CREDS_FILE)
-  case $recovery in ?*:?*) ;; *) fail "$EXIT_SETTING" "RECOVERY_CREDS_FILE must hold name:password";; esac
-
-  tmp=$(umask 077 && mktemp -d)
-  # shellcheck disable=SC2064 # $tmp is fixed now, and must be removed however this ends
-  trap "/bin/rm -rf '$tmp'" EXIT
-  (umask 077 && printf 'user = %s\n' "$(curl_string "$recovery")" > "$tmp/recovery.curl")
+  recovery_admin
 
   printf '{%s,"methodCalls":[["x:AllowedIp/get",{"properties":["reason"]},"found"]]}' "$USING" \
     | jmap "$tmp/recovery.curl" "$tmp/found.json"
