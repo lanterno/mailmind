@@ -21,14 +21,14 @@ def mailbox(world):
 def settings(page):
     page.goto(f"/m/{w.ADA}/INBOX")
     page.locator("#settingsBtn").click()
-    return page.get_by_role("dialog", name="Email connections")
+    return page.get_by_role("dialog", name="Settings", exact=True)
 
 
 def adding(page, microsoft):
     # The tests' browser reaches the app alone: this one goes to the sign-in's page too, which sends it back.
     page.pw.context.route(microsoft.url + "/authorize?*", lambda route: route.continue_())
     dialog = settings(page)
-    dialog.get_by_role("button", name="+ Add a connection").click()
+    dialog.get_by_role("button", name="+ Add an account").click()
     dialog.get_by_label("Email", exact=True).fill(DEE)
     expect(dialog.get_by_role("button", name="Sign in with Microsoft")).to_be_visible()
     return dialog
@@ -46,7 +46,7 @@ def test_an_outlook_address_signs_in_in_a_tab_of_its_own_and_its_mail_comes(page
     expect(dialog.get_by_role("button", name="Other IMAP", exact=True)).to_have_count(0)
     for label in ("Password", "Host", "Outgoing host"):
         expect(dialog.get_by_label(label, exact=True)).to_have_count(0)
-    expect(dialog.get_by_role("button", name="Save connection")).to_have_count(0)
+    expect(dialog.get_by_role("button", name="Save account")).to_have_count(0)
     expect(dialog.locator(".set-note")).to_contain_text("MailMind never sees your password")
     expect(dialog.get_by_role("link", name="How to turn on IMAP at Outlook.com")).to_be_visible()
     dialog.get_by_label("Alias (optional)").fill("Dee")
@@ -94,7 +94,7 @@ def test_a_connection_signed_in_to_is_edited_without_its_servers(page, app, micr
     for label in ("Password", "Host", "Outgoing host"):
         expect(dialog.get_by_label(label, exact=True)).to_have_count(0)
     dialog.get_by_label("Alias (optional)").fill("Dee at home")
-    dialog.get_by_role("button", name="Save connection").click()
+    dialog.get_by_role("button", name="Save account").click()
     row = dialog.locator(f'.set-row[data-email="{DEE}"]')
     expect(row.locator(".nm")).to_have_text("Dee at home")
     expect(row.locator(".set-cred")).to_have_text("signed in with Microsoft")

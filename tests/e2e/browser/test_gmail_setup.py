@@ -22,7 +22,7 @@ def settings(page):
     page.get_by_role("tab", name=re.compile("^Everything")).click()
     expect(page.get_by_role("option").first).to_be_visible()
     page.locator("#settingsBtn").click()
-    return page.get_by_role("dialog", name="Email connections")
+    return page.get_by_role("dialog", name="Settings", exact=True)
 
 
 def clean(page):
@@ -33,7 +33,7 @@ def clean(page):
 def test_an_address_google_takes_the_mail_of_is_offered_gmails_settings_and_how_to_make_an_app_password(page, dns):
     dns.mx("acme.example.test", ["aspmx.l.google.com", "alt1.aspmx.l.google.com"])
     dialog = settings(page)
-    page.get_by_role("button", name="+ Add a connection").click()
+    page.get_by_role("button", name="+ Add an account").click()
     expect(dialog.get_by_label("Email", exact=True)).to_be_focused()
     expect(dialog.get_by_role("group", name="Type")).to_have_count(0)          # no type until the address says which
     dialog.get_by_label("Email", exact=True).fill("dee@acme.example.test")
@@ -66,7 +66,7 @@ def test_an_address_google_takes_the_mail_of_is_offered_gmails_settings_and_how_
 
 def test_an_icloud_address_takes_its_servers_and_its_app_specific_passwords_page_is_beside_the_password(page):
     dialog = settings(page)
-    page.get_by_role("button", name="+ Add a connection").click()
+    page.get_by_role("button", name="+ Add an account").click()
     dialog.get_by_label("Email", exact=True).fill("dee@icloud.com")
     expect(dialog.get_by_role("button", name="Other IMAP", exact=True)).to_have_attribute("aria-pressed", "true")
     expect(dialog.get_by_label("Host", exact=True)).to_have_value("imap.mail.me.com")
@@ -82,18 +82,18 @@ def test_an_icloud_address_takes_its_servers_and_its_app_specific_passwords_page
 
 def test_a_microsoft_address_is_told_it_cant_be_added_yet_before_any_password_is_asked(page):
     dialog = settings(page)
-    page.get_by_role("button", name="+ Add a connection").click()
+    page.get_by_role("button", name="+ Add an account").click()
     dialog.get_by_label("Email", exact=True).fill("dee@outlook.com")
     expect(dialog.locator(".set-note")).to_have_text("Outlook, Hotmail, Live and Microsoft 365 accounts need Microsoft's own "
                                                      "sign-in, which MailMind doesn't support yet.")
     expect(dialog.get_by_label("Password", exact=True)).to_have_count(0)
-    expect(dialog.get_by_role("button", name="Save connection")).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Save account")).to_be_disabled()
     clean(page)
 
 
 def test_a_proton_account_is_tested_once_it_is_added_and_then_as_it_is_saved(page):
     dialog = settings(page)
-    page.get_by_role("button", name="+ Add a connection").click()
+    page.get_by_role("button", name="+ Add an account").click()
     dialog.get_by_label("Email", exact=True).fill(DEE)
     expect(dialog.get_by_role("button", name="Other IMAP", exact=True)).to_have_attribute("aria-pressed", "true")
     expect(dialog.get_by_role("button", name="Test connection")).to_be_enabled()
@@ -114,7 +114,7 @@ def test_any_other_address_is_other_imap_with_its_outgoing_server_sent_as_typed(
     entry = world.add_account(DEE, password="dee-password")
     fake_keychain.delete(f"account:{DEE}")
     dialog = settings(page)
-    page.get_by_role("button", name="+ Add a connection").click()
+    page.get_by_role("button", name="+ Add an account").click()
     dialog.get_by_label("Email", exact=True).fill(DEE)
     expect(dialog.get_by_role("button", name="Other IMAP", exact=True)).to_have_attribute("aria-pressed", "true")
     dialog.get_by_label("Host", exact=True).fill(entry["host"])
@@ -123,7 +123,7 @@ def test_any_other_address_is_other_imap_with_its_outgoing_server_sent_as_typed(
     dialog.get_by_label("Outgoing host").fill(entry["smtp_host"])
     dialog.get_by_label("Outgoing port").fill(str(entry["smtp_port"]))
     dialog.get_by_label("Password", exact=True).fill("dee-password")
-    dialog.get_by_role("button", name="Save connection").click()
+    dialog.get_by_role("button", name="Save account").click()
     row = dialog.locator(f'.set-row[data-email="{DEE}"]')
     expect(row.locator(".set-status")).to_have_text("✓ Connected")
     assert len([c for c in world.smtp.commands_for("QUIT") if c["user"] == DEE]) >= 1
@@ -137,14 +137,14 @@ def test_a_connection_is_tested_as_soon_as_it_is_saved_and_a_refusal_said_plainl
     world.server.fail("LOGIN", "NO [ALERT] Application-specific password required: "
                       "https://support.google.com/accounts/answer/185833 (Failure)", user=DEE, times=None)
     dialog = settings(page)
-    page.get_by_role("button", name="+ Add a connection").click()
+    page.get_by_role("button", name="+ Add an account").click()
     dialog.get_by_label("Email", exact=True).fill(DEE)
     expect(dialog.get_by_role("button", name="Other IMAP", exact=True)).to_have_attribute("aria-pressed", "true")
     dialog.get_by_label("Host", exact=True).fill(entry["host"])
     dialog.get_by_label("Port", exact=True).fill(str(entry["port"]))
     dialog.get_by_role("group", name="Incoming server security").get_by_role("button", name="STARTTLS").click()
     dialog.get_by_label("Password", exact=True).fill("my google password")
-    dialog.get_by_role("button", name="Save connection").click()
+    dialog.get_by_role("button", name="Save account").click()
     row = dialog.locator(f'.set-row[data-email="{DEE}"]')
     expect(row.locator(".set-status")).to_have_text("✕ Gmail needs an App Password here, not your Google password. If Google "
                                                     "offers none, Advanced Protection or a Workspace admin has switched them off.")
@@ -158,7 +158,7 @@ def test_a_refused_password_says_what_to_do_next_with_its_class_in_small_type(pa
     fake_keychain.delete(f"account:{DEE}")
     world.server.fail("LOGIN", "NO [AUTHENTICATIONFAILED] Invalid credentials (Failure)", user=DEE, times=None)
     dialog = settings(page)
-    page.get_by_role("button", name="+ Add a connection").click()
+    page.get_by_role("button", name="+ Add an account").click()
     dialog.get_by_label("Email", exact=True).fill(DEE)
     expect(dialog.get_by_role("button", name="Other IMAP", exact=True)).to_have_attribute("aria-pressed", "true")
     dialog.get_by_label("Host", exact=True).fill(entry["host"])

@@ -72,7 +72,7 @@ def test_settings_lists_the_senders_kept_and_lets_one_go(page, app):
     page.get_by_role("tab", name=re.compile("^Everything")).click()
     expect(page.get_by_role("option").first).to_be_visible()
     page.locator("#settingsBtn").click()
-    page.get_by_role("tab", name="Preferences").click()
+    page.get_by_role("tab", name="General").click()
     kept = page.get_by_role("list", name="Senders whose images always show")
     expect(kept.get_by_role("listitem")).to_have_text([re.compile(LIN), re.compile(LOOM)])
     kept.get_by_role("button", name=f"Stop always showing images from {LOOM}").click()

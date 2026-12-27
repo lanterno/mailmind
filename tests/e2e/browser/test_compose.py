@@ -284,6 +284,26 @@ def test_a_reply_on_a_phone_has_the_whole_screen(page, world):
     clean(page)
 
 
+@pytest.mark.parametrize("answering", [False, True], ids=["new", "reply"])
+def test_on_a_phone_the_composer_fills_the_screen_and_every_button_is_on_it(page, world, answering):
+    page.pw.set_viewport_size({"width": 390, "height": 844})
+    opened(page)
+    if answering:
+        row(page, world, LUNCH[1]).click()
+        page.locator(".ireply-line").click()
+    else:
+        page.get_by_role("button", name=re.compile("^Compose")).click()
+    box = page.locator("#composeModal")
+    expect(box).to_be_visible()
+    assert box.bounding_box() == {"x": 0, "y": 0, "width": 390, "height": 844}
+    for button in box.get_by_role("button").all():
+        if button.is_visible() and not button.evaluate("b => !!b.closest('.cmp-airow')"):      # the rewrites scroll across
+            at = button.bounding_box()
+            assert at["x"] >= 0 and at["x"] + at["width"] <= 390 and at["y"] + at["height"] <= 844, (button.inner_text(), at)
+    expect(send_button(page)).to_be_in_viewport(ratio=1)
+    clean(page)
+
+
 def test_keys_reply_reply_all_and_forward(page, world):
     opened(page)
     row(page, world, LUNCH[1]).click()

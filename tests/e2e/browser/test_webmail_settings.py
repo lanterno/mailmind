@@ -41,18 +41,18 @@ def page(chromium, webmail):
 
 def settings(page):
     page.locator("#settingsBtn").click()
-    dialog = page.get_by_role("dialog", name="Email connections")
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
     expect(dialog).to_be_visible()
     return dialog
 
 
 def test_the_connections_offer_no_new_account_and_keep_the_install_mailbox(page):
     dialog = settings(page)
-    expect(dialog.locator("#setSub")).to_have_text("Kept for you on this webmail’s server")
+    expect(dialog.locator("#setSub")).to_have_text("Kept for you on this webmail’s server.")
     row = dialog.locator(f'.set-row[data-email="{ADA}"]')
     expect(row).to_have_count(1)
     expect(dialog.locator(".set-row")).to_have_count(1)
-    expect(dialog.get_by_role("button", name="+ Add a connection")).to_have_count(0)
+    expect(dialog.get_by_role("button", name="+ Add an account")).to_have_count(0)
     expect(row.get_by_role("button", name="Remove")).to_have_count(0)
     expect(dialog.get_by_text("Backup (.db)")).to_have_count(0)
     expect(row).not_to_contain_text(MAC_WORDS)
@@ -69,13 +69,13 @@ def test_the_connections_offer_no_new_account_and_keep_the_install_mailbox(page)
 
     # What is the person's own still changes: the alias, sent back with the mailbox's settings as they stand.
     form.locator("#setAlias").fill("Ada at the office")
-    form.get_by_role("button", name="Save connection").click()
+    form.get_by_role("button", name="Save account").click()
     expect(row.locator(".nm")).to_have_text("Ada at the office")
 
 
 def test_the_ai_tab_offers_no_provider_key_or_model_on_the_install_machine(page):
     settings(page).get_by_role("tab", name="AI").click()
-    dialog = page.get_by_role("dialog", name="AI")
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
     expect(dialog.locator("#setSub")).to_have_text("Kept for you on this webmail’s server. The AI key is the install’s, which its admin keeps.")
     if not dialog.get_by_role("checkbox", name="AI mode").is_checked():
         dialog.get_by_text("AI mode", exact=True).click()

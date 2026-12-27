@@ -506,7 +506,7 @@ def test_the_account_menu_names_itself_marks_yours_says_who_cant_connect_and_lea
     expect(switch.locator("small.err")).to_have_text(re.compile(r"^1 of \d can’t connect$"))
     switch.click()
     page.locator(".acct-menu .am-item", has_text="Add or manage accounts").click()
-    expect(page.get_by_role("heading", name="Email connections")).to_be_visible()
+    expect(page.get_by_role("heading", name="Settings", exact=True)).to_be_visible()
     clean(page)
 
 
@@ -618,7 +618,7 @@ def test_aborting_a_sweep_says_so_and_escape_aborts_it(page, world):
 def test_escape_in_settings_steps_back_one_thing_at_a_time(page, world):
     opened(page)
     page.locator("#settingsBtn").click()
-    title = page.get_by_role("heading", name="Email connections")
+    title = page.get_by_role("heading", name="Settings", exact=True)
     expect(title).to_be_visible()
     page.locator("#setAdd").click()
     field = page.locator("#setList input").first
@@ -908,9 +908,9 @@ def test_settings_says_what_each_inbox_holds_and_what_stops_one_answering(page, 
     opened(page)
     page.locator("#settingsBtn").click()
     ada = page.locator(f'.set-row[data-email="{w.ADA}"]')
-    expect(ada.locator(".acts .set-count")).to_have_text(str(held[w.ADA]))
+    expect(ada.locator(".acts .set-count")).to_have_text(f"{held[w.ADA]} in the Inbox")
     bea = page.locator(f'.set-row[data-email="{w.BEA}"]')
-    expect(bea.locator(".acts .set-count")).to_have_text("LoginFailedForGood")
+    expect(bea.locator(".acts .set-count")).to_have_text("Can’t connect")
     expect(bea.locator(".chip-dot")).to_have_class(re.compile(r"\berror\b"))
     expect(ada.locator(".chip-dot")).not_to_have_class(re.compile(r"\berror\b"))
     clean(page)
@@ -1165,7 +1165,7 @@ def test_a_list_or_a_search_that_fails_says_so(page, app, world):
 def test_the_question_mark_opens_help_over_settings_and_escape_comes_back(page, world):
     opened(page)
     page.locator("#settingsBtn").click()
-    title = page.get_by_role("heading", name="Email connections")
+    title = page.get_by_role("heading", name="Settings", exact=True)
     expect(title).to_be_visible()
     page.keyboard.press("?")
     keys = page.get_by_role("dialog", name="Keyboard")

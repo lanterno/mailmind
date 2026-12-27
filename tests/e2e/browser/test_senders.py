@@ -196,7 +196,7 @@ def test_with_ai_off_a_sender_summary_says_so(page, app, world):
     expect(card.get_by_role("button", name="Summarize this sender")).to_have_count(0)
     card.get_by_role("button", name="Set up AI in Settings").click()
     expect(card).to_have_count(0)
-    expect(page.get_by_role("dialog", name="AI")).to_be_visible()
+    expect(page.get_by_role("dialog", name="Settings", exact=True)).to_be_visible()
 
 
 def test_the_sender_opens_a_card_that_says_who_they_are(page, world):

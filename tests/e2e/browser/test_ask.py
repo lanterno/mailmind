@@ -91,7 +91,7 @@ def test_turning_ai_off_takes_an_answer_off_the_screen_with_its_ask_again(page, 
     page.locator("#settingsBtn").click()
     page.get_by_role("tab", name="AI").click()
     with page.pw.expect_response(lambda r: r.url.endswith("/api/digest") and r.request.method == "GET"):
-        page.get_by_role("dialog", name="AI").get_by_label("AI mode", exact=True).uncheck()
+        page.get_by_role("dialog", name="Settings", exact=True).get_by_label("AI mode", exact=True).uncheck()
     page.locator("#setClose").click()
     expect(page.locator(".ask-wrap")).to_have_count(0)
     expect(page.get_by_role("button", name="↻ Ask again")).to_have_count(0)

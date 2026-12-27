@@ -144,7 +144,7 @@ def test_with_ai_off_the_brief_and_the_review_say_so_and_ask_for_nothing(page, a
     expect(page.locator("#rvBody")).to_have_text("AI is off: there’s no key for Claude, so there is no review. Set up AI in Settings")
     page.locator("#rvBody").get_by_role("button", name="Set up AI in Settings").click()
     expect(page.locator("#rvBody")).to_have_count(0)
-    expect(page.get_by_role("dialog", name="AI")).to_be_visible()
+    expect(page.get_by_role("dialog", name="Settings", exact=True)).to_be_visible()
     expect(page.locator("#aiKey")).to_be_visible()
     assert anthropic_api.requests == []
     assert all("409" in p for p in page.problems)      # the review it was asked for
@@ -163,7 +163,7 @@ def test_turning_ai_on_writes_the_brief_that_ai_off_left_unwritten(page, app, wo
 
     page.locator("#settingsBtn").click()
     page.get_by_role("tab", name="AI").click()
-    dialog = page.get_by_role("dialog", name="AI")
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
     dialog.get_by_label("AI mode", exact=True).check()
     dialog.get_by_label("API key", exact=True).fill(anthropic_api.KEY)
     dialog.get_by_role("button", name="Keep key").click()
@@ -215,9 +215,9 @@ def ai_turned_off(page):
     page.locator("#settingsBtn").click()
     page.get_by_role("tab", name="AI").click()
     with page.pw.expect_response(lambda r: r.url.endswith("/api/digest") and r.request.method == "GET"):
-        page.get_by_role("dialog", name="AI").get_by_label("AI mode", exact=True).uncheck()
+        page.get_by_role("dialog", name="Settings", exact=True).get_by_label("AI mode", exact=True).uncheck()
     page.locator("#setClose").click()
-    expect(page.get_by_role("dialog", name="AI")).to_have_count(0)
+    expect(page.get_by_role("dialog", name="Settings", exact=True)).to_have_count(0)
 
 
 def test_with_ai_turned_off_a_card_and_r_open_a_plain_reply_though_one_was_written_ahead(page, app, world, ai):

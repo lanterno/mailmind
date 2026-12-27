@@ -73,14 +73,14 @@ describe("where a secret is said to be kept", () => {
     expect(keptShort(desktop)).toBe("in the Keychain");
     expect(testing(desktop)).toBe("Testing… (approve Touch ID if asked)");
     expect(here(desktop)).toBe("on this Mac");
-    expect(settingsKept(desktop)).toBe("Stored locally in mailmind.config.json · never leaves this machine");
+    expect(settingsKept(desktop)).toBe("Kept on this computer.");
   });
   it("is on the server, sealed, where the shell seals them, and the webmail never names this Mac or the Keychain", () => {
     expect(keptIn(webmail)).toBe("on the server, sealed under the install’s key");
     expect(keptShort(webmail)).toBe("sealed on the server");
     expect(testing(webmail)).toBe("Testing…");
     expect(here(webmail)).toBe("on the server");
-    expect(settingsKept(webmail)).toBe("Kept for you on this webmail’s server");
+    expect(settingsKept(webmail)).toBe("Kept for you on this webmail’s server.");
     for (const words of [keptIn(webmail), keptShort(webmail), testing(webmail), here(webmail), settingsKept(webmail)]) {
       expect(words).not.toMatch(/Mac|Keychain|Touch ID|mailmind\.config\.json/);
     }
@@ -107,18 +107,18 @@ describe("the connection form", () => {
     expect(html).not.toMatch(/Keychain|1Password|Proton/);
     expect(html).toContain('id="setAlias"');
     expect(html).toContain('id="setSig"');
-    expect(html).toContain("Save connection");
+    expect(html).toContain("Save account");
   });
 });
 
 describe("the connections", () => {
   it("may be added to on the desktop", () => {
-    expect(shown(desktop, <Connections />)).toContain("+ Add a connection");
+    expect(shown(desktop, <Connections />)).toContain("+ Add an account");
   });
   it("can't be added to in the webmail, which reads only the mailbox a person signed in with", () => {
-    expect(shown(webmail, <Connections />)).not.toContain("Add a connection");
+    expect(shown(webmail, <Connections />)).not.toContain("Add an account");
   });
   it("offer no add before the shell has come", () => {
-    expect(shown(undefined, <Connections />)).not.toContain("Add a connection");
+    expect(shown(undefined, <Connections />)).not.toContain("Add an account");
   });
 });

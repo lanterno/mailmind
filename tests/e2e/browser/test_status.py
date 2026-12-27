@@ -75,7 +75,7 @@ def test_an_account_that_cant_connect_says_so_and_settings_trusts_a_new_certific
     expect(row).to_contain_text("certificate changed")
     expect(row).to_contain_text("MailMind sent no password")
     row.get_by_role("button", name="Trust it").click()
-    expect(row).to_contain_text("✓ synced", timeout=10_000)
+    expect(row).to_contain_text("✓ Synced", timeout=10_000)
     assert bea(file_of(world))["tls_pins"] == {where: "sha256:" + world.server.cert_sha256}
     clean(page)
 
@@ -83,22 +83,22 @@ def test_an_account_that_cant_connect_says_so_and_settings_trusts_a_new_certific
 def test_settings_adds_edits_tests_and_removes_a_connection(page, world):
     opened(page)
     page.locator("#settingsBtn").click()
-    dialog = page.get_by_role("dialog", name="Email connections")
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
     expect(dialog.locator(".set-row")).to_have_count(3)
     expect(dialog.locator("#exportPlan")).to_contain_text("messages")
     expect(dialog.locator("#exportPlan")).to_contain_text(re.compile(r" · \d+(\.\d)? (KB|MB) on this Mac$"))
     assert w.ADA in dialog.locator(".set-row").first.get_attribute("data-email")
 
-    page.get_by_role("button", name="+ Add a connection").click()
+    page.get_by_role("button", name="+ Add an account").click()
     expect(dialog.get_by_label("Email", exact=True)).to_be_focused()
-    dialog.get_by_role("button", name="Save connection").click()
+    dialog.get_by_role("button", name="Save account").click()
     expect(dialog.locator(".err")).to_have_text("A valid email is required.")
     dialog.get_by_label("Email", exact=True).fill("dee@example.test")
     expect(dialog.get_by_role("button", name="Other IMAP", exact=True)).to_have_attribute("aria-pressed", "true")
-    dialog.get_by_role("button", name="Save connection").click()
+    dialog.get_by_role("button", name="Save account").click()
     expect(dialog.locator(".err")).to_have_text("A host is required for an Other IMAP account.")
     dialog.get_by_label("Host", exact=True).fill("imap.example.test")
-    dialog.get_by_role("button", name="Save connection").click()
+    dialog.get_by_role("button", name="Save account").click()
     expect(dialog.locator(".err")).to_have_text("Set a password (or 1Password ref / env var).")
     dialog.get_by_role("button", name="Cancel").click()
     expect(dialog.locator(".set-row")).to_have_count(3)
@@ -106,7 +106,7 @@ def test_settings_adds_edits_tests_and_removes_a_connection(page, world):
     row = dialog.locator(f'.set-row[data-email="{w.BEA}"]')
     row.get_by_role("button", name="Edit").click()
     dialog.get_by_label("Alias (optional)").fill("Bea at work")
-    dialog.get_by_role("button", name="Save connection").click()
+    dialog.get_by_role("button", name="Save account").click()
     expect(row.locator(".nm")).to_have_text("Bea at work")
 
     row.get_by_role("button", name="Test").click()
@@ -133,8 +133,8 @@ def test_a_password_typed_into_settings_goes_to_the_keychain_and_never_to_the_fi
     fake_keychain.delete("account:dee@example.test")      # what the fake server's own entry kept
     opened(page)
     page.locator("#settingsBtn").click()
-    dialog = page.get_by_role("dialog", name="Email connections")
-    page.get_by_role("button", name="+ Add a connection").click()
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
+    page.get_by_role("button", name="+ Add an account").click()
     dialog.get_by_label("Email", exact=True).fill("dee@example.test")
     expect(dialog.get_by_role("button", name="Other IMAP", exact=True)).to_have_attribute("aria-pressed", "true")
     dialog.get_by_label("Host", exact=True).fill(entry["host"])
@@ -144,7 +144,7 @@ def test_a_password_typed_into_settings_goes_to_the_keychain_and_never_to_the_fi
     dialog.get_by_label("Outgoing port").fill(str(entry["smtp_port"]))
     expect(dialog.get_by_text("Kept in your login Keychain, never in a file.")).to_be_visible()
     dialog.get_by_label("Password", exact=True).fill("dee-password")
-    dialog.get_by_role("button", name="Save connection").click()
+    dialog.get_by_role("button", name="Save account").click()
     row = dialog.locator('.set-row[data-email="dee@example.test"]')
     expect(row).to_contain_text("in the Keychain")
     assert fake_keychain.find("account:dee@example.test") == "dee-password"
@@ -221,10 +221,10 @@ def test_axe_finds_nothing_on_status_help_or_settings(page, world, every_theme):
     page.locator("#settingsBtn").click()
     expect(page.locator(".set-row").first).to_be_visible()
     assert found() == {}
-    page.get_by_role("button", name="+ Add a connection").click()
+    page.get_by_role("button", name="+ Add an account").click()
     assert found() == {}
     page.get_by_role("button", name="Cancel").click()
-    page.get_by_role("tab", name="Preferences").click()
+    page.get_by_role("tab", name="General").click()
     expect(page.locator("#prefsBody")).to_be_visible()
     assert found() == {}
     page.get_by_role("tab", name="AI").click()
@@ -253,8 +253,8 @@ def file_of(world):
 def preferences_open(page):
     opened(page)
     page.locator("#settingsBtn").click()
-    page.get_by_role("tab", name="Preferences").click()
-    dialog = page.get_by_role("dialog", name="Preferences")
+    page.get_by_role("tab", name="General").click()
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
     expect(dialog).to_be_visible()
     return dialog
 
@@ -265,20 +265,23 @@ def ai_open(page, app):
     opened(page)
     page.locator("#settingsBtn").click()
     page.get_by_role("tab", name="AI").click()
-    dialog = page.get_by_role("dialog", name="AI")
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
     expect(dialog).to_be_visible()
     return dialog
 
 
-def test_settings_has_a_preferences_tab_beside_connections_that_steps_back_on_esc(page, world):
+def test_settings_places_stand_beside_each_other_and_esc_steps_back(page, world):
     opened(page)
     page.locator("#settingsBtn").click()
-    dialog = page.get_by_role("dialog", name="Email connections")
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
     expect(dialog.locator(".set-row")).to_have_count(3)
-    page.get_by_role("tab", name="Preferences").click()
-    expect(page.get_by_role("dialog", name="Preferences")).to_be_visible()
+    page.get_by_role("tab", name="General").click()
+    expect(page.get_by_role("dialog", name="Settings", exact=True)).to_be_visible()
     expect(page.locator("#prefsBody")).to_contain_text("Theme")
-    page.get_by_role("tab", name="Connections").click()
+    page.keyboard.press("ArrowDown")                       # the places are a column: down goes to the next
+    expect(page.get_by_role("tab", name="Notifications")).to_have_attribute("aria-selected", "true")
+    expect(page.locator("#notifyBody")).to_contain_text("Quiet hours")
+    page.get_by_role("tab", name="Accounts").click()
     expect(dialog.locator(".set-row")).to_have_count(3)
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
@@ -480,6 +483,7 @@ def test_tidy_by_itself_is_off_until_it_is_ticked_and_then_it_goes_in_the_file(p
 
 def test_notification_choices_and_quiet_hours_go_in_the_file(page, world):
     dialog = preferences_open(page)
+    page.get_by_role("tab", name="Notifications").click()
     held = lambda: file_of(world).get("preferences", {})
     expect(dialog.get_by_label("Quiet from")).to_have_count(0)
     dialog.get_by_label("New mail").uncheck()

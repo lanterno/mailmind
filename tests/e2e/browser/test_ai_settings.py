@@ -52,7 +52,7 @@ def ai_open(page, app=None):
     expect(page.get_by_role("option").first).to_be_visible()
     page.locator("#settingsBtn").click()
     page.get_by_role("tab", name="AI").click()
-    dialog = page.get_by_role("dialog", name="AI")
+    dialog = page.get_by_role("dialog", name="Settings", exact=True)
     expect(dialog).to_be_visible()
     return dialog
 
@@ -80,8 +80,8 @@ def test_a_fresh_install_starts_with_ai_mode_off_and_turned_on_says_how_ai_stand
     expect(credit).to_have_attribute("href", "https://console.anthropic.com/settings/billing")
     expect(dialog.get_by_text("Keep a key for Claude, and its models are listed here.")).to_be_visible()
     expect(page.locator("#aiStanding")).to_have_text("AI is off: there’s no key for Claude.")
-    page.get_by_role("tab", name="Preferences").click()           # what the file holds: not the AI tab's words
-    expect(page.locator("#setSub")).to_have_text("Stored locally in mailmind.config.json · never leaves this machine")
+    page.get_by_role("tab", name="General").click()           # what the file holds: not the AI tab's words
+    expect(page.locator("#setSub")).to_have_text("Kept on this computer.")
     clean(page)
 
 
@@ -393,7 +393,7 @@ def test_with_ai_turned_off_nothing_only_ai_can_do_is_offered_and_nothing_says_w
     page.locator("#settingsBtn").click()
     page.get_by_role("tab", name="AI").click()
     with page.pw.expect_response(lambda r: r.url.endswith("/api/digest") and r.request.method == "GET"):
-        page.get_by_role("dialog", name="AI").get_by_label("AI mode", exact=True).uncheck()
+        page.get_by_role("dialog", name="Settings", exact=True).get_by_label("AI mode", exact=True).uncheck()
     page.locator("#setClose").click()
     calls = len(ai.requests)
 
