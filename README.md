@@ -283,12 +283,13 @@ and the AI provider you chose (Claude by default).
   the inbox while keeping it searchable; and a **Waiting** folder that tracks what you
   owe and are owed ("Sent 3d ago · no reply", "Awaiting your reply") and auto-resolves
   when a reply lands. A draft of your reply doesn't count: a pin stays until it goes out.
-- **The Screener.** First-contact senders are gated one decision at a time — Allow
-  keeps, Screen-out blocks — and each decision becomes a rule, so the same sender is
-  never re-litigated. On your click, the AI suggests a verdict for the senders it's sure of; you still decide.
+- **The Screener.** First-contact senders are gated one decision at a time — Let in
+  keeps, Screen out blocks — and each decision becomes a rule, so the same sender is
+  never re-litigated. Their mail is a click away before you decide. On your click, the AI suggests a verdict for the senders it's sure of; you still decide.
 - **Purpose-built lanes.** **Feed** reads as a calm newsletter river of summary cards
   with read-and-archive, and one archived leaves it; **Paper trail** reads as a money
-  ledger with extracted amounts, refunds and monthly totals, and keeps what is archived.
+  ledger with extracted amounts, refunds and monthly totals, and keeps what is archived. In a browser each has the
+  window's whole width, as the Screener and the Document Hub do, until you open a message of it.
 - **Saved searches as smart folders.** Any search can be pinned to the rail with one
   key. Ships with Unread, Flagged, Has attachments and Last 7 days, plus five
   auto-label lanes — Feed, Paper trail, Notifications, Action needed, Finance —

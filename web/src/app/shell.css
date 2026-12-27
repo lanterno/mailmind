@@ -51,8 +51,16 @@
     body .splitter::after{content:"";position:absolute;left:calc(50% - 1px);top:50%;width:2px;height:44px;margin-top:-22px;
       border-radius:2px;background:var(--mute);opacity:0;transition:opacity var(--t-fast)}
     body .splitter:hover::after,body .splitter:focus-visible::after,body .splitter.drag::after{opacity:.7}
+    /* a place read whole (a lane, the Screener, the documents) takes the reader's room with the list's while no message is open */
+    body .split.across>.list{grid-column:2 / -1}
+    body .split.across>:is(.reader,.splitter){display:none}
+    body .split.across .listhead>*{width:min(820px,100%);margin-inline:auto}
+    body .split.across .client-ctx b{margin-right:4px;font:700 21px/1.4 var(--font-display)}   body .split.across .client-ctx>.ico{display:none}
     /* focus reading: the pane takes the whole width */
     body.read-focus .split{grid-template-columns:minmax(0,1fr)}
     body.read-focus .folderrail,body.read-focus .list,body.read-focus .splitter{display:none}
   }
-  @media (min-width:821px) and (max-width:1100px){ body .splitter{left:calc(var(--gap) + var(--list-w))} }   /* the rail is a drawer here */
+  @media (min-width:821px) and (max-width:1100px){   /* the rail is a drawer here */
+    body .splitter{left:calc(var(--gap) + var(--list-w))}
+    body .split.across>.list{grid-column:1 / -1}
+  }

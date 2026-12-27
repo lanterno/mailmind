@@ -266,6 +266,8 @@ export function App() {
   const lane = source?.kind === "search" ? source.lane : undefined;
   const screening = folder === "__screener__";
   const documents = source?.kind === "documents";
+  // A place read whole rather than a message at a time has the list's room and the reader's, until a message of it is opened.
+  const across = !m.opened && (lane !== undefined || screening || documents);
   const screener = useScreener(screening ? m.account : undefined);
   const toScreen = screener.data?.total ?? 0;
   const laneNoun = lane === "feed" ? "newsletter" : "receipt";
@@ -297,7 +299,7 @@ export function App() {
     <>
       <TopBar m={m} readOnly={isReadOnly} />
       <AccountAlert m={m} />
-      <main className="split">
+      <main className={across ? "split across" : "split"}>
         <FolderRail accounts={accounts} aliases={aliases} colours={m.digest?.colours ?? {}} source={source} down={badAccounts(m.digest)} />
         <Splitter />
         <section className="list" id="list" data-mm="list">
@@ -315,7 +317,7 @@ export function App() {
                 <Icon name={lane === "feed" ? "book" : "receipt"} /> <b>{title}</b> · {lane === "feed" ? "a calm reading river" : "receipts & invoices"} · <ScopeToggle account={source?.kind === "search" ? source.account : ""} />
               </div>
             )}
-            {screening && <div className="client-ctx" id="clientCtx"><b>Screener</b> · {toScreen} new sender{toScreen === 1 ? "" : "s"} awaiting a decision</div>}
+            {screening && <div className="client-ctx" id="clientCtx"><b>Screener</b></div>}
             {searching && !lane && source?.kind === "search" && (
               <div className="client-ctx" id="clientCtx">
                 <Icon name="search" /> <b>{source.q}</b> · {all.length} {!source.thread && <ScopeToggle account={source.account} />}<ConversationScope m={m} source={source} /> <TranslatedChip source={source} />
