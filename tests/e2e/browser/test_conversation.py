@@ -63,6 +63,21 @@ def lunch(page, n=3):
     return r
 
 
+def test_mail_that_arrives_in_the_conversation_leaves_the_reply_being_written_under_it(page, app, world):
+    everything(page)
+    lunch(page)
+    page.keyboard.press("r")
+    box = page.locator("#reader #composeModal").get_by_role("textbox", name="message body")
+    expect(box).to_be_visible()
+    page.keyboard.type("See you there")
+    lands(app, world, "Re: Lunch on Thursday?", "moved", "<lunch-3@lin.example.test>")
+    expect(turns(page)).to_have_count(4)
+    expect(box).to_have_value(re.compile("^See you there"))
+    page.keyboard.type("!")                                     # and the cursor with it
+    expect(box).to_have_value(re.compile("^See you there!"))
+    clean(page)
+
+
 def test_mail_that_arrives_in_the_conversation_open_waits_under_what_is_read_and_its_row_stays_chosen(page, app, world):
     everything(page)
     lunch(page)

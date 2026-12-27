@@ -252,8 +252,8 @@ def test_with_ai_turned_off_a_card_and_r_open_a_plain_reply_though_one_was_writt
 
     lunch.get_by_role("button", name="Read").click()
     expect(page.locator('#reader [data-ca="reply"], #reader [data-tca="reply"]')).to_be_visible()
-    page.keyboard.press("r")                            # the key: a plain reply too
-    expect(page.locator("#cmpSubject")).to_have_value(re.compile("^Re:"))
+    page.keyboard.press("r")                            # the key: a plain reply too, under the message
+    expect(page.locator("#reader #composeModal")).to_be_visible()
     page.heard_all_asked()
     expect(page.get_by_role("textbox", name="message body")).not_to_have_value(re.compile(ahead))
     assert asked == []

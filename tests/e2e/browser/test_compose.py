@@ -192,7 +192,6 @@ def test_a_reply_answers_the_sender_and_threads(page, app, world):
     expect(page.locator(".rd-subj")).to_be_visible()
     page.locator('#reader [data-tca="reply"],#reader [data-ca="reply"]').click()
     expect(page.get_by_role("heading", name="Reply", exact=True)).to_be_visible()
-    expect(subject(page)).to_have_value(re.compile("^Re: "))
     expect(page.locator("#cmpTo .cm-chip")).to_have_count(1)
     assert page.evaluate("document.activeElement.id") == "cmpBody"
     body(page).fill("See you there.")
@@ -204,6 +203,87 @@ def test_a_reply_answers_the_sender_and_threads(page, app, world):
     clean(page)
 
 
+def reading_lunch(page, world):
+    opened(page)
+    row(page, world, LUNCH[1]).click()
+    expect(page.locator(".ireply-say")).to_have_text("Reply to Lin…")
+    return page
+
+
+def test_a_reply_is_written_under_its_message_and_pops_out_as_it_stands(page, world):
+    reading_lunch(page, world)
+    page.locator(".ireply-line").click()
+    here = page.locator("#reader #composeModal")
+    expect(here).to_be_visible()
+    expect(page.locator(".ireply-line")).to_have_count(0)
+    expect(page.locator('[role="dialog"]')).to_have_count(0)                 # no window over the mail
+    page.keyboard.type("See you there")
+    page.keyboard.press("Home")
+    page.keyboard.type("Yes! ")
+    page.get_by_role("button", name="Pop out").click()
+    expect(page.get_by_role("dialog", name="Reply")).to_be_visible()
+    expect(here).to_have_count(0)
+    expect(subject(page)).to_have_value(re.compile("^Re: "))
+    page.keyboard.type("Of course. ")                                        # the cursor is where it was
+    expect(body(page)).to_have_value(re.compile("^Yes! Of course. See you there"))
+    clean(page)
+
+
+def test_going_on_to_another_message_saves_the_reply_under_the_one_before(page, world):
+    reading_lunch(page, world)
+    page.keyboard.press("r")
+    expect(page.locator("#reader #composeModal")).to_be_visible()
+    page.keyboard.type("See you there")
+    page.locator("#rows .row[data-key]").filter(has_text="Your receipt for order 1042").click()
+    expect(page.locator(".rd-subj")).to_contain_text("receipt")
+    expect(page.locator("#composeModal")).to_have_count(0)
+    until(page, lambda: copies(world, "Lunch"), "the reply was never saved")
+    row(page, world, LUNCH[1]).click()
+    expect(page.locator(".ireply-line")).to_be_visible()
+    page.keyboard.press("r")
+    expect(body(page)).to_have_value(re.compile("^See you there"))
+    clean(page)
+
+
+def test_a_new_message_started_beside_a_reply_saves_the_reply_first(page, world):
+    reading_lunch(page, world)
+    page.keyboard.press("r")
+    expect(page.locator("#reader #composeModal")).to_be_visible()
+    page.keyboard.type("See you there")
+    page.get_by_role("button", name=re.compile("^Compose")).click()
+    expect(page.get_by_role("dialog", name="New message")).to_be_visible()
+    until(page, lambda: copies(world, "Lunch"), "the reply was never saved")
+    clean(page)
+
+
+def test_the_apps_keys_act_beside_a_reply_and_never_from_in_it(page, world):
+    reading_lunch(page, world)
+    page.keyboard.press("r")
+    expect(page.locator("#reader #composeModal")).to_be_visible()
+    page.locator("#cmpSnippetsBtn").focus()
+    page.keyboard.press("e")                                                 # on one of its buttons: it files nothing
+    page.wait_for_timeout(200)
+    expect(row(page, world, LUNCH[1])).to_be_visible()
+    expect(page.locator("#reader #composeModal")).to_be_visible()
+    page.locator("#rows .rows-box").focus()
+    page.keyboard.press("r")                                                 # from the list, r goes back to it
+    until(page, lambda: page.evaluate("document.activeElement.id") == "cmpBody", "r never went back to the reply")
+    page.locator("#rows .rows-box").focus()
+    page.keyboard.press("k")
+    expect(page.locator("#composeModal")).to_have_count(0)
+    clean(page)
+
+
+def test_a_reply_on_a_phone_has_the_whole_screen(page, world):
+    page.pw.set_viewport_size({"width": 390, "height": 844})
+    opened(page)
+    row(page, world, LUNCH[1]).click()
+    page.locator(".ireply-line").click()
+    expect(page.get_by_role("dialog", name="Reply")).to_be_visible()
+    expect(page.locator("#reader #composeModal")).to_have_count(0)
+    clean(page)
+
+
 def test_keys_reply_reply_all_and_forward(page, world):
     opened(page)
     row(page, world, LUNCH[1]).click()
@@ -211,11 +291,11 @@ def test_keys_reply_reply_all_and_forward(page, world):
     page.keyboard.press("r")
     expect(page.get_by_role("heading", name="Reply", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
-    expect(subject(page)).to_be_hidden()
+    expect(page.locator("#composeModal")).to_have_count(0)
     page.keyboard.press("a")
     expect(page.get_by_role("heading", name="Reply all")).to_be_visible()
     page.keyboard.press("Escape")
-    expect(subject(page)).to_be_hidden()
+    expect(page.locator("#composeModal")).to_have_count(0)
     page.keyboard.press("f")
     expect(page.get_by_role("heading", name="Forward")).to_be_visible()
     expect(subject(page)).to_have_value(re.compile("^Fwd: "))
@@ -1061,7 +1141,10 @@ def test_axe_finds_nothing_in_the_composer_with_its_check_and_its_menu_open(page
     row(page, world, LUNCH[1]).click()
     expect(page.locator(".rd-subj")).to_be_visible()
     page.keyboard.press("a")
-    expect(body(page)).to_be_visible()
+    expect(page.locator("#reader #composeModal")).to_be_visible()
+    assert findings() == {}
+    page.get_by_role("button", name="Pop out").click()
+    expect(page.get_by_role("dialog", name="Reply all")).to_be_visible()
     assert findings() == {}
     subject(page).fill("")
     send_button(page).click()

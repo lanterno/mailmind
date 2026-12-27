@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mineSet } from "../../lib/mine";
-import { originOf, saidWhen, toWhom } from "./words";
+import { originOf, peopleIn, replyLine, saidWhen, toWhom } from "./words";
 
 const mine = mineSet(["ada@example.test"]);
 
@@ -17,6 +17,18 @@ describe("whom a message is to", () => {
   it("names one of yours in a draft, and no one while it goes to no one", () => {
     expect(toWhom("ada@example.test", mine, true)).toBe("to ada@example.test");
     expect(toWhom("", mine, true)).toBe("");
+  });
+});
+
+describe("the line a reply starts from", () => {
+  it("names who wrote, a person by their first name and an organisation whole", () => {
+    expect(replyLine({ name: "Lin Mori", addr: "lin@example.test" }, [], mine)).toBe("Reply to Lin…");
+    expect(replyLine({ name: "Parcel Service", addr: "news@parcel.example.test" }, [], mine)).toBe("Reply to Parcel Service…");
+    expect(replyLine({ name: "", addr: "bo@example.test" }, [], mine)).toBe("Reply to bo@example.test…");
+  });
+  it("follows up your own mail with whom it went to, not you", () => {
+    expect(replyLine({ name: "Ada", addr: "Ada@example.test" }, peopleIn("ada@example.test, Lin Mori <lin@example.test>"), mine)).toBe("Follow up with Lin…");
+    expect(replyLine({ name: "Ada", addr: "ada@example.test" }, [], mine)).toBe("Reply…");
   });
 });
 

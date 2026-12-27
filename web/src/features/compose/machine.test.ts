@@ -916,6 +916,21 @@ describe("from the mail", () => {
     expect(d.autoCc).toEqual(["cy@example.test"]);
   });
 
+  it("goes back to the reply being written on Reply again, and saves it before anything else opens", async () => {
+    const LUNCH = { key: 5, folder: "INBOX", uid: 2 };
+    const { m, posted, focused } = setup({ get: async () => mail });
+    const c = (await m.reply(LUNCH))!;
+    m.edit("body", "Thursday suits me.");
+    focused.length = 0;
+    expect((await m.reply(LUNCH))!.id).toBe(c.id);
+    expect(focused).toEqual(["body"]);
+    expect(posted("/api/draft")).toEqual([]);
+    const next = m.open()!;
+    expect(next.id).not.toBe(c.id);
+    await vi.waitFor(() => expect(posted("/api/draft").map((d: Json) => d.text ?? d.body)).toEqual(["Thursday suits me."]));
+    expect(m.view.get()!.id).toBe(next.id);
+  });
+
   describe("a message with a reply saved to it", () => {
     const LUNCH = { key: 5, folder: "INBOX", uid: 2 };
     const saved = (reply_draft: Json) => async (p: string) => (p.startsWith("/api/message/body") ? { ...mail, reply_draft } : { ok: true });
