@@ -304,6 +304,19 @@ def test_a_conversation_warns_of_a_reply_to_too(page, world):
     clean(page)
 
 
+def test_the_screener_has_the_whole_window_and_shows_a_senders_mail_before_you_decide(page, world):
+    screener(page)
+    room, rail = page.locator("#list").bounding_box(), page.locator("#rail").bounding_box()
+    assert room["x"] + room["width"] > page.pw.viewport_size["width"] - 20 and room["x"] > rail["x"]
+    expect(page.locator("#reader")).to_be_hidden()
+    page.locator(f'.scr-row[data-scr="{THIMBLE}"]').get_by_role("button", name="Their mail").click()
+    expect(page.locator("#rows .row[data-key]")).to_have_count(1)
+    expect(page.locator("#rows")).to_contain_text("Your receipt for order 1042")
+    page.pw.go_back()
+    expect(page.locator(f'.scr-row[data-scr="{THIMBLE}"]')).to_be_visible()      # nothing was decided by looking
+    clean(page)
+
+
 def test_the_screener_and_the_card_pass_axe(page, world, every_theme):
     found = lambda: [(v["id"], [n["html"][:90] for n in v["nodes"]]) for v in Axe().run(page.pw, options={"iframes": False}).response["violations"]]
     screener(page)

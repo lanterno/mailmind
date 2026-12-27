@@ -63,6 +63,25 @@ def test_the_feed_reads_as_a_river_and_a_reload_keeps_it(page, world):
     clean(page)
 
 
+@pytest.mark.parametrize("view,row", [("feed", ".fr-card"), ("papertrail", ".pt-row")])
+@pytest.mark.parametrize("width", [1000, 1440])
+def test_a_lane_has_the_whole_window_until_a_message_of_it_is_opened(page, world, view, row, width):
+    page.pw.set_viewport_size({"width": 1440, "height": 900})
+    lane(page, view)
+    page.pw.set_viewport_size({"width": width, "height": 900})     # under 1100 the rail is a drawer, and the lane starts at the edge
+    expect(page.locator(row).first).to_be_visible()
+    wide = page.locator("#list").bounding_box()
+    assert wide["x"] + wide["width"] > width - 20 and wide["x"] < 100
+    expect(page.locator("#reader")).to_be_hidden()
+    page.locator(row).first.click()
+    expect(page.locator("#reader .rd-subj")).to_be_visible()
+    assert page.locator("#list").bounding_box()["width"] < width / 2
+    page.keyboard.press("Escape")
+    expect(page.locator("#reader")).to_be_hidden()
+    assert page.locator("#list").bounding_box() == wide
+    clean(page)
+
+
 def test_a_card_opens_and_says_so(page, world):
     lane(page, "feed")
     page.get_by_role("button", name="This week: five new patterns", exact=True).click()
