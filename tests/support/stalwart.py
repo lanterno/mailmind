@@ -10,6 +10,11 @@ The recipe names it in these variables, which tests/conftest.py lets through to 
     MAILMIND_STALWART_ADMIN_FILE        the customer's admin, `name:password`, a file of its own (0600)
     MAILMIND_STALWART_CLIENT_SECRET_FILE  the webmail's OAuth client secret
     MAILMIND_STALWART_API_KEY_FILE      the read-only API key provision.sh made
+    MAILMIND_STALWART_RECOVERY_FILE     the recovery admin, `name:password`, which provision.sh signs in with
+    MAILMIND_STALWART_CONTAINER         its container
+    MAILMIND_STALWART_HOST_ADDRESS      this machine's address as that container reaches it, by the name RELAY_NAME
+    MAILMIND_STALWART_RELAY_CA_FILE     the authority Stalwart trusts beside the real ones, its key and certificate:
+                                        a fake relay's certificate comes from it (test_relay.py)
 
 Each secret stays in its file until a call needs it; none is printed. Everything here takes a base URL, so the same
 flow can be driven through the proxy in front of Stalwart as well as straight at it.
@@ -21,7 +26,8 @@ There a sign-in also opens the page the webmail sent the browser to, and asks th
 
 Run as a program, `python tests/support/stalwart.py prepare` is the harness's step after provisioning: it lets the
 tests' own address through Stalwart's bans (they probe paths and fail logins on purpose, and every one of their
-connections comes from Docker's bridge) and makes ada and bob.
+connections comes from Docker's bridge) and makes ada and bob. `relay-ca FILE`, its step before Stalwart's last start,
+writes a new authority's key and certificate to FILE and prints the certificate, for Stalwart to trust.
 """
 import base64
 import hashlib
@@ -44,6 +50,8 @@ DOMAIN = "example.test"
 ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ISSUER = "https://mail.example.test"
 CLIENT_ID = "mailmind-webmail"
+# The name the harness's Stalwart reaches this machine by, where a test runs a fake relay (its container's --add-host).
+RELAY_NAME = "relay.example.test"
 REDIRECT_URI = "https://webmail.example.test/auth/callback"
 SCOPE = "openid offline_access urn:ietf:params:oauth:scope:mail"
 USING = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
@@ -103,6 +111,10 @@ class Stalwart:
     api_key_file: str | None = None
     # STALWART_RECOVERY_ADMIN's name:password, which provision.sh signs in with.
     recovery_file: str | None = None
+    # The harness's too: what a fake relay on this machine needs.
+    container: str | None = None
+    host_address: str | None = None
+    relay_ca_file: str | None = None
     # How `url`'s name is reached when it is an install's public one (`behind`); None for a URL on loopback.
     route: Route | None = None
 
@@ -119,7 +131,10 @@ class Stalwart:
                    admin_file=env["MAILMIND_STALWART_ADMIN_FILE"],
                    client_secret_file=env["MAILMIND_STALWART_CLIENT_SECRET_FILE"],
                    api_key_file=env["MAILMIND_STALWART_API_KEY_FILE"],
-                   recovery_file=env["MAILMIND_STALWART_RECOVERY_FILE"])
+                   recovery_file=env["MAILMIND_STALWART_RECOVERY_FILE"],
+                   container=env["MAILMIND_STALWART_CONTAINER"],
+                   host_address=env["MAILMIND_STALWART_HOST_ADDRESS"],
+                   relay_ca_file=env["MAILMIND_STALWART_RELAY_CA_FILE"])
 
     @classmethod
     def behind(cls, route, admin_file, imap_port=993, smtp_port=465, mx_port=25):
@@ -265,12 +280,14 @@ class Stalwart:
         return s
 
     def deliver(self, sender, to, subject, body="Hello from the harness.\r\n"):
-        """Sends a message as `sender` (a person the harness made) over submission with AUTH PLAIN."""
-        message = (f"From: {address(sender)}\r\nTo: {address(to)}\r\nSubject: {subject}\r\n"
+        """Sends a message as `sender` (a person the harness made) over submission with AUTH PLAIN, to one of its
+        people, or to a whole address elsewhere."""
+        to = to if "@" in to else address(to)
+        message = (f"From: {address(sender)}\r\nTo: {to}\r\nSubject: {subject}\r\n"
                    f"Message-ID: <{secrets.token_hex(8)}@{DOMAIN}>\r\n\r\n{body}")
         with self.smtp() as s:
             s.login(address(sender), password(sender))
-            s.sendmail(address(sender), [address(to)], message)
+            s.sendmail(address(sender), [to], message)
 
 
 class SignIn:
@@ -427,9 +444,21 @@ def prepare(stalwart, allowed):
         stalwart.create_account(name, secret, full_name)
 
 
+def relay_ca(path):
+    """A new authority, its key and certificate in one PEM file at `path`, this user's alone; its certificate, as PEM."""
+    import trustme
+    ca = trustme.CA()
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+        f.write(ca.private_key_pem.bytes() + ca.cert_pem.bytes())
+    return ca.cert_pem.bytes().decode()
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["relay-ca"] and len(sys.argv) == 3:
+        print(relay_ca(sys.argv[2]))
+        sys.exit()
     if sys.argv[1:2] != ["prepare"] or len(sys.argv) != 3:
-        sys.exit("usage: stalwart.py prepare <the network to let through, e.g. 172.17.0.0/16>")
+        sys.exit("usage: stalwart.py prepare <the network to let through, e.g. 172.17.0.0/16> | relay-ca <a new file>")
     harness = Stalwart.from_env()
     if harness is None:
         sys.exit("MAILMIND_STALWART_URL is not set: `just test-stalwart` sets it")

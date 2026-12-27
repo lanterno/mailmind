@@ -13,6 +13,11 @@ token was given to (fakes/oidc_server.py's `FakeOIDC.holder`), or None for one i
 logs in is that person, whatever user the response names. A token it doesn't take gets an error
 challenge (`334` and RFC 7628's JSON) and, once the client has answered it, 535.
 
+It plays a relay too, which a Stalwart in Docker hands its mail to (tests/stalwart/test_relay.py): at the address `host`
+such a container reaches this machine by, with a certificate `ca` gives it for `names`. With `hides_starttls` it is
+what someone between the two would show instead: no STARTTLS, and a login asked for in the clear, which it refuses
+once it was given one (`commands` says whether it was).
+
 Every message accepted is kept in `messages` (who logged in, the envelope, the bytes), and every
 command in `commands`, with AUTH secrets redacted. `on_message`, when set, is called with each
 accepted message: the world uses it to file Gmail's own Sent copy, as Gmail does.
@@ -96,7 +101,9 @@ class _Session:
 
     def do_EHLO(self, arg):
         lines = ["fake-smtp", "SIZE 52428800", "8BITMIME", "SMTPUTF8"]
-        if not self.tls:
+        if self.srv.hides_starttls:
+            lines.append("AUTH PLAIN LOGIN")
+        elif not self.tls:
             lines.append("STARTTLS")
         else:
             lines.append("AUTH PLAIN LOGIN" + (" OAUTHBEARER XOAUTH2" if self.srv.tokens is not None else ""))
@@ -253,9 +260,13 @@ class _TCP(socketserver.ThreadingTCPServer):
 
 
 class FakeSMTPServer:
-    def __init__(self, *, implicit_tls=False, tokens=None):
+    def __init__(self, *, implicit_tls=False, tokens=None, host="127.0.0.1", ca=None,
+                 names=("127.0.0.1", "localhost"), hides_starttls=False):
         """implicit_tls: TLS from the first byte, as on port 465. tokens: whom an access token was given to, or None
-        (FakeOIDC.holder), for token logins; with none, none is taken."""
+        (FakeOIDC.holder), for token logins; with none, none is taken. host: the address it answers at. ca: the
+        trustme.CA its certificate comes from, one of its own when None, and names: those the certificate holds.
+        hides_starttls: it offers a login in the clear and no STARTTLS."""
+        self.host, self.names, self.hides_starttls = host, names, hides_starttls
         self.implicit_tls = implicit_tls
         self.tokens = tokens
         self.token_logins = []    # (mechanism, who logged in or None)
@@ -266,7 +277,7 @@ class FakeSMTPServer:
         self.lock = threading.RLock()
         self._faults = []
         self._queued = 0
-        self.ca = trustme.CA()
+        self.ca = ca or trustme.CA()
         self.new_certificate()
         self._tcp = None
         self.port = None
@@ -274,7 +285,7 @@ class FakeSMTPServer:
     def new_certificate(self):
         """Present a certificate of its own, newly made, to each connection from now on, as Stalwart does at each of its
         starts when it has no certificate of Let's Encrypt's."""
-        cert = self.ca.issue_cert("127.0.0.1", "localhost")
+        cert = self.ca.issue_cert(*self.names)
         context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         cert.configure_cert(context)
         self.tls_context = context
@@ -326,7 +337,7 @@ class FakeSMTPServer:
         return n
 
     def start(self):
-        self._tcp = _TCP(("127.0.0.1", 0), _Handler)
+        self._tcp = _TCP((self.host, 0), _Handler)
         self._tcp.fake = self
         self.port = self._tcp.server_address[1]
         threading.Thread(target=self._tcp.serve_forever, kwargs={"poll_interval": POLL},

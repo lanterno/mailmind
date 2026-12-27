@@ -169,7 +169,8 @@ test-stalwart *args:
     chmod 644 "$tmp/config.json"
     # Bridged, with each port published on this machine's loopback alone. The install runs Stalwart on the host's
     # network and binds its listeners (provision.sh network); the harness leaves them as they are.
-    docker create --name "$name" --env-file "$tmp/recovery.env" \
+    # It reaches this machine by a relay's name, for the tests that run one here (tests/stalwart/test_relay.py).
+    docker create --name "$name" --env-file "$tmp/recovery.env" --add-host relay.example.test:host-gateway \
         -p 127.0.0.1::8080 -p 127.0.0.1::993 -p 127.0.0.1::465 -p 127.0.0.1::25 "$image" >/dev/null
     docker cp -q "$tmp/config.json" "$name:/etc/stalwart/config.json"
     port() { docker port "$name" "$1/tcp" | head -1 | sed 's/.*://'; }
@@ -194,6 +195,15 @@ test-stalwart *args:
     ADMIN_NAME=admin API_KEY_NET="$bridge" WEBMAIL_FROM="$bridge" ADMIN_PASSWORD_FILE="$tmp/admin-password" \
     CLIENT_SECRET_FILE="$tmp/client-secret" RECOVERY_CREDS_FILE="$tmp/recovery" \
         deploy/stalwart/provision.sh identity 3> "$tmp/api-key"
+    # The authority the fake relay's certificate comes from, trusted beside the real ones, which Stalwart reads as it
+    # starts.
+    uv run python tests/support/stalwart.py relay-ca "$tmp/relay-ca.pem" \
+        | docker exec -i -u 0 "$name" sh -c 'cat >> /etc/ssl/certs/ca-certificates.crt'
+    # Where that name leads: on Linux the bridge's own address, and in Docker Desktop's machine back to this one.
+    host_address=127.0.0.1
+    if [ "$(uname)" = Linux ]; then
+        host_address=$(docker network inspect bridge -f '{{{{(index .IPAM.Config 0).Gateway}}')
+    fi
     # Started again with what it was given, as an install starts its own. The reload provision.sh asks for once left two
     # of the settings out of force until then: the registration endpoint open, and the webmail's address banned.
     docker restart "$name" >/dev/null
@@ -203,7 +213,9 @@ test-stalwart *args:
     MAILMIND_STALWART_MX_PORT=$(port 25)
     export MAILMIND_STALWART_URL="$url" MAILMIND_STALWART_IMAP_PORT MAILMIND_STALWART_SMTP_PORT MAILMIND_STALWART_MX_PORT \
         MAILMIND_STALWART_ADMIN_FILE="$tmp/admin" MAILMIND_STALWART_CLIENT_SECRET_FILE="$tmp/client-secret" \
-        MAILMIND_STALWART_API_KEY_FILE="$tmp/api-key" MAILMIND_STALWART_RECOVERY_FILE="$tmp/recovery"
+        MAILMIND_STALWART_API_KEY_FILE="$tmp/api-key" MAILMIND_STALWART_RECOVERY_FILE="$tmp/recovery" \
+        MAILMIND_STALWART_CONTAINER="$name" MAILMIND_STALWART_HOST_ADDRESS="$host_address" \
+        MAILMIND_STALWART_RELAY_CA_FILE="$tmp/relay-ca.pem"
     uv run python tests/support/stalwart.py prepare "$bridge"
     uv run pytest -m stalwart tests/stalwart "$@"
 

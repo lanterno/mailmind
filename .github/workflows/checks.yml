@@ -183,8 +183,8 @@ jobs:
   # provisioned with no wizard and on the host's network, MailMind's image as deploy/Dockerfile builds it, and Caddy in
   # front, with certificates from its own authority (ci/Caddyfile.internal) and none from Let's Encrypt
   # (STALWART_ACME=off), as nothing here is public. Then what the install shows the internet (tests/install, marked
-  # install), its people signing in and each reading only their own mail, MailMind stopping at a SIGTERM with 0 and
-  # starting again on its sealed key, the install backed up and restored from its backup, its watch, and its update,
+  # install), its people signing in and each reading only their own mail, its mail leaving through a relay, MailMind
+  # stopping at a SIGTERM with 0 and starting again on its sealed key, the install backed up and restored from its backup, its watch, and its update,
   # rolled back when the new version doesn't come up.
   install:
     name: install (a customer's install on Linux, behind Caddy, and its perimeter)
@@ -226,6 +226,9 @@ jobs:
           CADDYFILE=./ci/Caddyfile.runner
           MAILMIND_MAIL_HOST=127.0.0.1
           NAMES
+          # Where the relay of tests/install/test_relay.py answers, for Stalwart's container too, which starts with a
+          # copy of this file.
+          echo '127.0.0.1 relay.example.test' | sudo tee -a /etc/hosts > /dev/null
 
       # As our team installs a customer, asking nothing. The admin's password it shows once is kept for the tests
       # alone, in a file of its own; the rest of what it said is printed.
@@ -246,7 +249,8 @@ jobs:
         run: >-
           uv run pytest -m install tests/install --ignore=tests/install/test_people_e2e.py
           --ignore=tests/install/test_backup_drill.py --ignore=tests/install/test_watch.py
-          --ignore=tests/install/test_update.py --basetemp="$RUNNER_TEMP/pytest"
+          --ignore=tests/install/test_update.py --ignore=tests/install/test_relay.py
+          --basetemp="$RUNNER_TEMP/pytest"
 
       # Then its people: the admin makes them, mail reaches them, and each signs in through Stalwart, all by the install's
       # public names through Caddy, and reads only their own (tests/install/test_people_e2e.py).
@@ -256,6 +260,14 @@ jobs:
           MAILMIND_INSTALL: "1"
           MAILMIND_INSTALL_ADMIN_FILE: ${{ runner.temp }}/admin
         run: uv run pytest -m install tests/install/test_people_e2e.py --basetemp="$RUNNER_TEMP/pytest-e2e"
+
+      # Its mail handed to a relay on this runner, and then no longer, by relay.sh (tests/install/test_relay.py).
+      - name: The install's mail leaving through a relay
+        timeout-minutes: 15
+        env:
+          MAILMIND_INSTALL: "1"
+          MAILMIND_INSTALL_ADMIN_FILE: ${{ runner.temp }}/admin
+        run: uv run pytest -m install tests/install/test_relay.py --basetemp="$RUNNER_TEMP/pytest-relay"
 
       # Linux has no Keychain, so the OAuth client's secret is sealed with the install key; the second start opens it.
       # In people mode the API answers 401 to anyone not signed in, and the page sends them to sign in.

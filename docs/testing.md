@@ -112,7 +112,11 @@ mail host 127.0.0.1, where the loopback pin takes Stalwart's own certificate), a
 reads the mail sent to them, one the admin disables is signed out and refused, and each reads only their own;
 `test_directory.py` pins what `mm-stalwart`'s directory reads with the API key (the accounts a page at a time, roles,
 quotas, the `sub` a token names); and `test_reconcile.py` has a person deleted from Stalwart marked absent by one run
-and removed by the next on a later day, and a disabled one's App closed with their folder kept. The recipe builds
+and removed by the next on a later day, and a disabled one's App closed with their folder kept. `test_relay.py` has
+Stalwart hand its mail to a relay, the fake SMTP server on this machine by a name its container is given
+(`relay.example.test`), with a certificate from an authority the recipe has Stalwart trust: signed in, the install's own
+mail kept back, and no password given to a relay with another certificate or no TLS. Where this machine's firewall drops
+what comes from Docker's bridge, those three skip and say so; in CI they fail instead. The recipe builds
 `mm-served` first for those. The harness's secrets are throwaway files in a temp folder of its own, in
 `MAILMIND_STALWART_*` (`tests/support/stalwart.py` lists them; `tests/conftest.py` lets them through), and the
 container and the folder go as the run ends. A run that
@@ -131,12 +135,13 @@ Ubuntu runner: it builds the image, writes `deploy/.env` with example.test's nam
 two addresses the tests ask, as a runner may hold 443 on another; `MAILMIND_MAIL_HOST=127.0.0.1`,
 where the webmail pins Stalwart's own certificate on loopback), runs `INSTALL_NONINTERACTIVE=1 deploy/install.sh` as
 root, keeps the admin's password for the tests alone, and then runs, a step each: the perimeter (`-m install
-tests/install` without the three below: the names Caddy answers and refuses, registration shut, the API key and the
+tests/install` without the files named below: the names Caddy answers and refuses, registration shut, the API key and the
 PROXY listener out of reach from outside, the listeners where the install binds them, no code in Caddy's output, the
 recovery admin gone, and a browser sent to Stalwart's sign-in by its public name), the install end to end
 (`test_people_e2e.py`: the admin makes people, mail reaches them, each signs in through Caddy and reads only their
-own, Sign out ends that session alone), MailMind stopped with a SIGTERM and started again on its sealed secrets, the
-backup and restore drill (`test_backup_drill.py`), and the watch (`test_watch.py`). Those proofs run on Linux alone: they
+own, Sign out ends that session alone), its mail handed to a relay on the runner and then no longer (`test_relay.py`:
+`relay.sh`), MailMind stopped with a SIGTERM and started again on its sealed secrets, the backup and restore drill
+(`test_backup_drill.py`), the watch (`test_watch.py`), and the update and its way back (`test_update.py`). Those proofs run on Linux alone: they
 need what only an install has, Stalwart, MailMind and Caddy on the host's network, 25, 465 and 993 bound on every
 address, the PROXY v2 header Caddy adds, a request from the machine's outward address, systemd's timers. Docker Desktop's
 host network isn't Linux's, so on a Mac `just test-stalwart` proves what doesn't depend on it, and the rest waits for
