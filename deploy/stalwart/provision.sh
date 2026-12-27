@@ -45,7 +45,7 @@
 #   RELAY_PORT           its port (default 587): TLS from the first byte on 465, and STARTTLS on any other
 #   RELAY_USER           who to sign in to it as
 #   RELAY_PASSWORD_FILE  a file holding that one's password, which Stalwart then keeps in its own store
-# `direct` reads STALWART_URL and RECOVERY_CREDS_FILE alone. Each ends with a reload, so it holds from the next message.
+# `direct` reads STALWART_URL and RECOVERY_CREDS_FILE alone. No reload after either: Stalwart takes it at its next start.
 #
 # `network` reads STALWART_URL and RECOVERY_CREDS_FILE as `identity` does, and STALWART_ACME (on, the default, or off);
 # with ACME on, MAIL_DOMAIN, MAIL_NAME and ACME_EMAIL (Let's Encrypt's contact for the certificate) too. It leaves
@@ -411,14 +411,10 @@ relay_found() {
   tls=$(id_of "$RELAY" "$(named "$tmp/found.json" 'x:MtaTlsStrategy/get')")
 }
 
-# Stalwart's outbound strategy set to $1, its fields, and reloaded.
+# Stalwart's outbound strategy set to $1, its fields.
 send_by() {
-  {
-    printf '{%s,"methodCalls":[' "$USING"
-    printf '["x:MtaOutboundStrategy/set",{"update":{"singleton":{%s}}},"strategy"],' "$1"
-    printf '["x:Action/set",{"create":{"reload":{"@type":"ReloadSettings"}}},"reload"]'
-    printf ']}'
-  } | jmap "$tmp/recovery.curl" "$tmp/strategy.json"
+  printf '{%s,"methodCalls":[["x:MtaOutboundStrategy/set",{"update":{"singleton":{%s}}},"strategy"]]}' "$USING" "$1" \
+    | jmap "$tmp/recovery.curl" "$tmp/strategy.json"
   refused "$tmp/strategy.json"
 }
 
@@ -463,7 +459,7 @@ relay() {
 
   # Only once both are there: Stalwart sends to each address's own server, and says nothing, by a route it doesn't know.
   send_by "$(routed_by "$RELAY"),\"tls\":{\"match\":{},\"else\":$(json "'$RELAY'")}"
-  say "Stalwart hands its mail for other servers to $host, on port $port"
+  say "Stalwart hands its mail for other servers to $host, on port $port, from its next start"
 }
 
 direct() {
@@ -479,7 +475,7 @@ direct() {
     printf '{%s,"methodCalls":[%s]}' "$USING" "$gone" | jmap "$tmp/recovery.curl" "$tmp/gone.json"
     refused "$tmp/gone.json"
   fi
-  say "Stalwart sends its mail to each address's own server, on port 25"
+  say "Stalwart sends its mail to each address's own server, on port 25, from its next start"
 }
 
 case ${1:-} in
