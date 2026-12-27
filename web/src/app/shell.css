@@ -17,7 +17,6 @@
     background:var(--grain),var(--panel);border:none;border-radius:var(--r-lg);box-shadow:var(--sh-panel)}
   body .folderrail{background:var(--grain),color-mix(in srgb,var(--panel) 86%,transparent);backdrop-filter:blur(16px)}
   body .listhead{background:var(--panel)}
-  body .rd-extbar{background:var(--panel)}
   body .railtoggle{display:inline-flex;align-items:center;justify-content:center;
     width:34px;height:34px;flex:none;background:none;border:none;
     border-radius:var(--r-sm);color:var(--mute);cursor:pointer;font-size:14px;transition:background var(--t-fast)}

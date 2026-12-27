@@ -10,19 +10,18 @@ import { composing, guardLine, isMine, myAddresses, redirectOf, answer, forget, 
 import { createStore } from "../../lib/store";
 import { copyId, copyOf, copyQuery, type Copy } from "../../lib/copy";
 import { READ_ONLY_REFUSED, refusedReadOnly } from "../../lib/readOnly";
-import { alwaysShows, imageSendersSaid, senderKey, setImageSender } from "../../lib/imageSenders";
-import { fileSize } from "../../lib/text";
+import { alwaysShows, imageSendersSaid, senderKey } from "../../lib/imageSenders";
+import { avatarHue, fileSize, initialsOf } from "../../lib/text";
 import { toast } from "../../lib/toast";
 import { Icon } from "../../lib/ui/Icon";
-import { armDwell, cancelDwell, leavesOrganisation, MailFrame, markOpenedRead, useBody, useReadOnly, useThread, warmMembers, whoOf, type MailBody, type Mailbox, type Opened } from "../mailbox";
+import { armDwell, cancelDwell, leavesOrganisation, MailFrame, markOpenedRead, useBody, useReadOnly, useThread, warmMembers, whoOf, type MailBody, type Mailbox } from "../mailbox";
 import { AiCard, summarize } from "./AiCard";
 import { membersOf, readOn, type Member, type ThreadMessage } from "./members";
+import { Addressed, Chips, MessageHead, type Body } from "./MessageHead";
 import { MoreMenu } from "./MoreMenu";
 import { ReadMenu } from "./ReadMenu";
+import { TrustLine } from "./TrustLine";
 import { snoozeAsk } from "../attention";
-import { SenderButton } from "../discovery";
-
-type Body = Extract<Opened, { ok: true }>;
 
 export const readFocus = createStore(false);
 const narrow = () => matchMedia("(max-width:820px)").matches;
@@ -161,16 +160,6 @@ function UpNext({ m, canArchive }: { m: Mailbox; canArchive: boolean }) {
   );
 }
 
-function ExternalBar({ d, blocked }: { d: Body; blocked: number }) {
-  const domain = (d.from_addr ?? "").split("@")[1]?.toLowerCase();
-  return (
-    <div className="rd-extbar">
-      <span className="ext">External{domain ? ` · ${domain}` : ""}</span>
-      <span className="shield"><Icon name="shield" /> Sandboxed{blocked ? ` · ${blocked} tracker${blocked > 1 ? "s" : ""} blocked` : " · no active content"}</span>
-    </div>
-  );
-}
-
 // A Reply-To that would take an answer out of the sender's organisation. It is drawn here, above the frame, so nothing in the mail
 // can draw over it or hide it. The composer asks a wider question, where a reply goes, of any address but the sender's, and shares
 // only its reading of the headers (`redirectOf`) and its words: here it has to be worth saying before anyone has decided to reply.
@@ -250,38 +239,8 @@ function Fetching({ whole }: { whole: boolean }) {
   );
 }
 
-// A message's remote images: held back with a click to load them, for this message or always for its sender, or shown, with
-// the choice to always show its sender's or, once they always do, to stop. `sender` is null where there is none to say it of:
-// your own mail, a draft.
-function ImagesBar({ remote, shown, always, sender, load }: { remote: number; shown: boolean; always: boolean; sender: string | null; load: () => void }) {
-  const qc = useQueryClient();
-  if (remote <= 0) return null;
-  const say = (allow: boolean) => {
-    if (sender === null) return;
-    setImageSender(qc, sender, allow).catch((e: unknown) => toast(e instanceof ApiError && e.detail ? `Couldn’t keep that: ${e.detail}` : "Couldn’t keep that"));
-  };
-  const alwaysFor = sender !== null && (
-    <button className="rd-imgquiet" title={`Show images in every message from ${sender}, now and from now on`} onClick={() => say(true)}>Always for this sender</button>
-  );
-  if (always) {
-    return (
-      <div className="rd-imgbar" data-images="always">
-        <Icon name="shield" /> This sender’s images always show{" "}
-        {sender !== null && <button className="rd-imgquiet" title="Hold this sender’s images back again until you ask for them" onClick={() => say(false)}>Stop</button>}
-      </div>
-    );
-  }
-  if (shown) return sender !== null ? <div className="rd-imgbar" data-images="shown"><Icon name="shield" /> Images shown for this message{" "}{alwaysFor}</div> : null;
-  return (
-    <div className="rd-imgbar" data-images="held">
-      <Icon name="shield" /> {remote} remote image{remote > 1 ? "s" : ""} hidden — loading one can let the sender know you opened this email{" "}
-      <button onClick={load}>Load images</button>{alwaysFor}
-    </div>
-  );
-}
-
 // `gone`: the server has the message no more, and what was read of it is shown, without what would ask for the rest of it.
-function MailContent({ copy, gone: left = false, mine, minHeight, pad, whole = false }: { copy: Copy; gone?: boolean; mine: ReadonlySet<string>; minHeight: number; pad: number; whole?: boolean }) {
+function MailContent({ copy, gone: left = false, mine, minHeight, whole = false }: { copy: Copy; gone?: boolean; mine: ReadonlySet<string>; minHeight: number; whole?: boolean }) {
   const [images, setImages] = useState(false);
   const said = imageSendersSaid.useValue();
   const { data: d, error, isError, refetch } = useBody(copy);
@@ -296,18 +255,18 @@ function MailContent({ copy, gone: left = false, mine, minHeight, pad, whole = f
   const remote = (d.blocked_images ?? 0) + (d.blocked_css_urls ?? 0);
   return (
     <>
-      <ExternalBar d={d} blocked={shown ? 0 : remote} />
+      {!whole && <Addressed d={d} mine={mine} />}
+      <TrustLine d={d} remote={remote} shown={shown} always={always} sender={sender} load={left ? null : () => setImages(true)} />
       <ReplyGoesElsewhere d={d} mine={mine} />
       {left
-        ? <div className="rd-imgbar" role="note"><Icon name="alert" /> Moved or deleted on another device: its pictures and files can’t be opened here</div>
+        ? <div className="rd-gone" role="note"><Icon name="alert" /> Moved or deleted on another device: its pictures and files can’t be opened here</div>
         : (
           <>
             <Invite d={d} />
-            <ImagesBar remote={remote} shown={shown} always={always} sender={sender} load={() => setImages(true)} />
             <Attachments d={d} />
           </>
         )}
-      <MailFrame body={d as MailBody} images={shown} minHeight={minHeight} pad={pad} />
+      <MailFrame body={d as MailBody} images={shown} minHeight={minHeight} />
     </>
   );
 }
@@ -356,19 +315,15 @@ function MessageView({ copy, m }: { copy: Copy; m: Mailbox }) {
       </div>
       {!d && row && !refusalOf(error) && (
         <>
-          <div className="rd-top"><span className="rd-tag">{m.title}</span></div>
           <div className="rd-subj">{row.subject}</div>
           <div className="rd-from"><span className="nm">{row.fromName}</span> <span className="ad">{row.fromAddr}</span></div>
         </>
       )}
       {d && (
         <>
-          <div className="rd-top"><span className="rd-tag">{m.title}</span><span className="rd-when">{d.date}</span></div>
           <div className="rd-subj">{d.subject || "(no subject)"}</div>
-          <div className="rd-from">
-            <SenderButton name={d.from_name ?? ""} addr={d.from_addr ?? ""} m={m} facts={isDraft || isMine((d.from_addr ?? "").toLowerCase(), mine) ? null : d.sender} />
-            {d.to ? ` · to ${d.to.slice(0, 80)}` : ""}
-          </div>
+          <Chips d={d} row={row} />
+          <MessageHead d={d} m={m} mine={mine} />
         </>
       )}
       {ai && (
@@ -377,7 +332,7 @@ function MessageView({ copy, m }: { copy: Copy; m: Mailbox }) {
           <SuggestionCard copies={[copy]} />
         </>
       )}
-      <MailContent key={copyId(copy)} copy={copy} mine={mine} minHeight={400} pad={30} whole />
+      <MailContent key={copyId(copy)} copy={copy} mine={mine} minHeight={400} whole />
       {quick && <QuickReplies to={copy} />}
       <UpNext m={m} canArchive={!isDraft} />
     </>
@@ -411,16 +366,18 @@ function Turn({ m, gone, mine, startsOpen, openedOn, fresh, onOpen }: { m: Threa
           if (!open) onOpen();
         }}
       >
+        <span className="av" style={{ "--h": avatarHue(m.from_addr || m.from_name) } as React.CSSProperties} aria-hidden="true">{initialsOf(m.from_name, m.from_addr)}</span>
         <span className="tnm">{m.from_name}</span>
         {!m.seen && !wasOpened && <span className="tnew">Unread</span>}
         {m.flagged && <span className="rflag" style={{ color: "var(--gold)" }}><Icon name="star" className="fill" /></span>}
         {m.has_attach && <span className="rflag" style={{ color: "var(--mute)" }}><Icon name="clip" /></span>}
         {m.answered && <span className="tans">↩</span>}
-        <span className="tfolder">{m.folder}</span><span className="twhen">{m.when}</span>
         <span className="tsnip">{m.snippet}</span>
+        <span className="twhen">{m.when}</span>
+        <Icon name="down" className="tchev" />
       </button>
       {/* Kept once opened, so closing and opening again doesn't reload the frame. */}
-      <div className="tmsg-body">{wasOpened && <MailContent copy={copyOf(m)} gone={gone} mine={mine} minHeight={300} pad={24} />}</div>
+      <div className="tmsg-body">{wasOpened && <MailContent copy={copyOf(m)} gone={gone} mine={mine} minHeight={300} />}</div>
     </div>
   );
 }

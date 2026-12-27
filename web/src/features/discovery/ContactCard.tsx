@@ -14,7 +14,7 @@ import { SetUpAi } from "../../lib/ui/SetUpAi";
 import { useFocusFirst } from "../../lib/ui/menuKeys";
 import { composing } from "../compose";
 import type { Mailbox } from "../mailbox";
-import { senderStats, type SenderFacts } from "./model";
+import { senderStats } from "./model";
 
 // A sender's initial, in the colour their address always gets.
 function Monogram({ name, addr, className }: { name: string; addr: string; className: string }) {
@@ -78,18 +78,16 @@ function Card({ addr, m, close }: { addr: string; m: Mailbox; close: () => void 
   );
 }
 
-// Who wrote this, with what their card opens with beside it. `facts` come with the message, so showing them asks nothing of the
-// server, and only a click on the name asks for the card itself.
-export function SenderButton({ name, addr, m, facts }: { name: string; addr: string; m: Mailbox; facts?: SenderFacts | null }) {
+// Who wrote this: a click on the name asks for their card.
+export function SenderButton({ name, addr, m }: { name: string; addr: string; m: Mailbox }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   if (!addr) return <span className="rd-sender"><span className="nm">{name}</span></span>;
   return (
     <>
       <button ref={button} className="rd-sender" title="About this sender" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        <Monogram name={name} addr={addr} className="rd-mono" /><span className="nm">{name}</span> <span className="ad">{addr}</span>
+        <span className="nm">{name}</span>
       </button>
-      {facts && <span className="rd-facts">{senderStats(facts)}</span>}
       <Popover className="contact-card rac" isOpen={open} triggerRef={button} placement="bottom start" offset={6} onOpenChange={setOpen}>
         <Dialog aria-label="About this sender"><Card addr={addr} m={m} close={() => setOpen(false)} /></Dialog>
       </Popover>

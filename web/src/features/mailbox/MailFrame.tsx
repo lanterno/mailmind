@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Light } from "../../lib/light";
 import { shownLight } from "../../lib/prefs";
 import { toast } from "../../lib/toast";
+import { faceFor } from "./frameFont";
 import { linkRisk } from "./linkRisk";
 import { bodyUrl, foldPlainQuote, frameZoom, lookOf, quoteDoc, type FrameTheme, type Look, type MailPrefs } from "./mailDoc";
 import { FONTS, readPrefs, SIZES, type ReadPrefs } from "./readPrefs";
@@ -18,9 +19,9 @@ function mailPrefs(p: ReadPrefs): MailPrefs {
 
 // :root holds the night palette and only the body's classes change it, so the root element reads as night under every theme.
 function frameTheme(name: Light): FrameTheme {
-  const body = getComputedStyle(document.body), root = getComputedStyle(document.documentElement);
+  const root = getComputedStyle(document.documentElement);
   const tk = (css: CSSStyleDeclaration, t: string) => css.getPropertyValue(t).trim();
-  return { light: name !== "night", panel: tk(body, "--panel"), night: { bg: tk(root, "--bg"), ink: tk(root, "--ink"), primaryInk: tk(root, "--primary-ink"), lineHi: tk(root, "--line-hi"), mute: tk(root, "--mute") } };
+  return { light: name !== "night", night: { bg: tk(root, "--bg"), ink: tk(root, "--ink"), primaryInk: tk(root, "--primary-ink"), lineHi: tk(root, "--line-hi"), mute: tk(root, "--mute") } };
 }
 
 export interface MailBody { key: number; folder: string; uid: number; has_html?: boolean; designed?: boolean; from_addr?: string; from_name?: string; subject?: string }
@@ -61,8 +62,16 @@ function foldQuote(doc: Document) {
   pre.after(details);
 }
 
+// A picture held back has no source, and a browser draws its broken-picture sign, or an empty box of the size the mail gave it: its
+// words alone stand there, and nothing for one with none, as a tracker's pixel has.
+function wordsForHeld(doc: Document) {
+  for (const img of doc.querySelectorAll("img:not([src])")) {
+    img.replaceWith(Object.assign(doc.createElement("span"), { className: "mm-held", textContent: img.getAttribute("alt") }));
+  }
+}
+
 function giveLook(doc: Document, { css, inverted }: Look) {
-  const style = doc.head.querySelector("style") ?? doc.head.appendChild(doc.createElement("style"));
+  const style = doc.head.querySelector("style.look") ?? doc.head.appendChild(Object.assign(doc.createElement("style"), { className: "look" }));
   style.textContent = css;
   doc.body.classList.toggle("mm-dark", inverted);
 }
@@ -109,7 +118,8 @@ function fitWidth(f: HTMLIFrameElement, doc: Document, room: number): { width: n
   return { width, zoom };
 }
 
-export function MailFrame({ body, images, minHeight, pad }: { body: MailBody; images: boolean; minHeight: number; pad: number }) {
+// `minHeight`: how tall it stands until its mail has been measured.
+export function MailFrame({ body, images, minHeight }: { body: MailBody; images: boolean; minHeight: number }) {
   const name = shownLight.useValue();
   const prefs = readPrefs.useValue();
   const isHtml = Boolean(body.has_html);
@@ -124,7 +134,15 @@ export function MailFrame({ body, images, minHeight, pad }: { body: MailBody; im
     if (doc && !doc.URL.endsWith(src)) return;      // the blank document before the mail's: nothing of the mail to fit yet
     const room = box.current?.clientWidth ?? 0;
     const across = f && doc?.documentElement && room > 0 ? fitWidth(f, doc, room) : { width: null, zoom: 1 };
-    setFitted({ height: Math.min(((doc && contentHeight(doc)) || minHeight) + pad, MAX_HEIGHT), ...across });
+    setFitted({ height: Math.min(((doc && contentHeight(doc)) || minHeight) + look.pad, MAX_HEIGHT), ...across });
+  };
+  // The reading face comes a moment after the first mail it sets, and its letters take another room than the system's.
+  const setFace = (doc: Document) => {
+    faceFor(doc.body.textContent).then(async (face) => {
+      doc.head.appendChild(doc.createElement("style")).textContent = face;
+      await doc.fonts.ready;
+      fit();
+    }, () => undefined);      // the system's face stands in
   };
   // True once there is nothing more to wait for: the frame's document is dressed, or it has none this page may reach.
   const dress = () => {
@@ -135,7 +153,9 @@ export function MailFrame({ body, images, minHeight, pad }: { body: MailBody; im
     giveLook(doc, look);
     if (!met.has(doc)) {
       met.add(doc);
-      if (!isHtml) foldQuote(doc);
+      if (isHtml) wordsForHeld(doc);
+      else foldQuote(doc);
+      if (!designed) setFace(doc);
       wireLinks(doc, body.from_addr?.split("@")[1]);
       doc.addEventListener("toggle", fit, true);      // a folded quote opened or closed: the frame takes what it now needs
     }
@@ -171,7 +191,7 @@ export function MailFrame({ body, images, minHeight, pad }: { body: MailBody; im
   // the width it was laid out at past the drawing.
   const smaller = width === null ? {} : { width, transform: `scale(${zoom})`, marginBottom: height === null ? 0 : -height * (1 - zoom) };
   return (
-    <div ref={box} className="rd-frame" data-designed={designed || undefined}>
+    <div ref={box} className="rd-frame" data-designed={designed || undefined} data-sheet={look.sheet || undefined}>
       {/* A new URL is a new frame: setting src on one that has loaded would add a history entry, and Back would step inside it. */}
       <iframe
         key={src}

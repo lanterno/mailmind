@@ -29,7 +29,6 @@
     .search{flex:1;min-width:140px;font-size:16px}            /* 16px → no iOS focus-zoom */
     .tools{gap:2px} .tbtn{padding:9px 10px;min-height:40px;flex:none}
     .reader{padding:16px 14px calc(var(--dock-h) + 28px)}
-    .rd-iframe{min-height:100px}
     .feed-river{padding:10px 12px calc(var(--dock-h) + 16px)} .paper-trail{padding:8px 12px calc(var(--dock-h) + 16px)} .ask-wrap{padding:12px 12px calc(var(--dock-h) + 16px)}
     .rd-actions{gap:4px} .cab{min-height:40px;padding:8px 11px}
     .seg button{min-height:40px;padding:9px 12px}

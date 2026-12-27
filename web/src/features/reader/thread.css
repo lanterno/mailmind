@@ -2,21 +2,26 @@
   .rd-att{cursor:pointer;text-decoration:none;transition:background var(--t-fast),color var(--t-fast)}
   .rd-att:hover{background:var(--raise-hi);color:var(--ink)}
   .rd-att .fn{color:var(--soft)}   .rd-att .dl{margin-left:3px;color:var(--faint)}
-  .rd-subj .thr-n{font-family:var(--font-mono);font-size:12px;font-weight:400;color:var(--faint);margin-left:8px}
-  .thread{display:flex;flex-direction:column;gap:10px;margin-top:14px}
-  .tmsg{border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden;background:var(--bg2)}
-  .tmsg-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 14px;cursor:pointer;font-size:12px;color:var(--mute)}
+  .rd-subj .thr-n{font:500 13px var(--font-ui);letter-spacing:0;color:var(--mute);margin-left:8px}
+  /* a conversation: a message closed is a line on a card, and one open lies on the pane's paper like one read alone */
+  .thread{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+  .tmsg{border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
+  .tmsg.open{border-color:transparent;background:none}
+  .tmsg-hd{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:5px 12px;border:none;border-radius:var(--r-md);background:none;
+    font:inherit;font-size:13px;text-align:left;color:var(--mute);cursor:pointer}
   .tmsg-hd:hover{background:var(--hover)}
-  .tmsg.open>.tmsg-hd{border-bottom:1px solid var(--line);background:var(--panel)}
-  .tmsg-hd .tnm{color:var(--soft);font-weight:600}
-  .tmsg-hd .tfolder{font-size:10.5px;color:var(--faint);background:var(--panel-hi);border:none;border-radius:var(--r-xs);padding:0 6px}
-  .tmsg-hd .twhen{margin-left:auto;color:var(--faint);font-size:11px;flex:none;font-family:var(--font-mono)}
+  .tmsg.open>.tmsg-hd{padding-inline:0}   .tmsg.open>.tmsg-hd:hover{background:none}
+  .tmsg-hd .av{flex:none;width:28px;height:28px;font-size:11px}   .tmsg.open>.tmsg-hd .av{width:34px;height:34px;font-size:12px}
+  .tmsg-hd .tnm{flex:none;max-width:45%;color:var(--ink);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tmsg.open>.tmsg-hd .tnm{font-size:15px;max-width:70%}
+  .tmsg-hd .twhen{margin-left:auto;flex:none;font-size:12px;font-variant-numeric:tabular-nums}
   .tmsg-hd .tans{color:var(--ok)}
   .tmsg-hd .tnew{font-size:10.5px;font-weight:700;color:var(--primary-ink);background:var(--primary-wash);border-radius:var(--r-xs);padding:0 6px}
-  .tmsg-hd .tsnip{flex-basis:100%;color:var(--faint);font-size:12.5px;
-    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .tmsg.open .tmsg-hd .tsnip{display:none}
-  .tmsg-body{display:none;padding:12px 14px}   .tmsg.open>.tmsg-body{display:block}
+  .tmsg-hd .tsnip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tmsg-hd .tchev{flex:none;font-size:12px;transition:transform var(--t-fast)}   .tmsg.open>.tmsg-hd .tchev{transform:rotate(180deg)}
+  .tmsg.open .tmsg-hd .tsnip{visibility:hidden}
+  .tmsg-body{display:none;padding:0 0 14px 44px}   .tmsg.open>.tmsg-body{display:block}
+  @container pane (max-width:660px){ .tmsg-body{padding-left:0} }
   .invite-card{border:none;border-left:3px solid var(--keep);background:var(--panel);
     border-radius:var(--r-md);padding:12px 14px;margin-bottom:14px;box-shadow:var(--sh-1)}
   .invite-card .inv-hd{font-size:11px;color:var(--keep);font-weight:600;margin-bottom:5px}

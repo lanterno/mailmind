@@ -195,10 +195,14 @@ and the AI provider you chose (Claude by default).
   `<noscript>`'s or `<applet>`'s text, an `<object>`'s fallback whatever it names, the text after a nested form, after
   an svg that holds HTML or past a cell's or an ancestor's end tag, a `</br>` as a line break), and where it shows a
   message otherwise it says why
-  (`mm_content::sanitize`), while scripts, remote fetches, trackers and viewport-curtain phishing are blocked — with an
-  un-spoofable
-  `External · domain · Sandboxed · N trackers blocked` strip rendered *outside* the
-  frame, and per-link risk checks against the sender's domain.
+  (`mm_content::sanitize`), while scripts, remote fetches, trackers and viewport-curtain phishing are blocked. A line the mail can't
+  forge, drawn *outside* its frame and kept in sight as it scrolls, says the sender's domain and how much came from them
+  before, or that they are new to you, and what was blocked, with **Show images** beside it; and each link is checked
+  against the sender's domain.
+- **A letter reads as a page, not a box in a box.** Its words lie on the pane's own paper in the app's reading face, by day
+  and by night. Over them stand who it is from, to whom and when, in your own time zone, and **Details** opens its headers
+  as they came. In a conversation the messages already read are a line each, and the one you are on is laid out as a message
+  opened alone.
 - **Quoted reply chains fold** behind a `···` toggle in both HTML and plain text, so
   you see the new message, not the thread's whole history.
 - **Reading settings, under Aa.** Set the column width (narrow, medium, wide) and a

@@ -1,5 +1,5 @@
 // Reading settings (Aa). Width is the reading measure; face and size typeset plain-text mail only, since rich mail keeps
-// the sender's own type. System stacks, since a mail frame's policy can't load the app's fonts. Kept with the rest of the
+// the sender's own type. The sans is the app's own, which `frameFont.ts` writes into the frame. Kept with the rest of the
 // preferences (lib/prefs.ts).
 import { useSyncExternalStore } from "react";
 import type { ReadFont, ReadSize, ReadWidth } from "../../lib/api/types";
@@ -8,7 +8,7 @@ import { prefs, setPrefs, type Prefs } from "../../lib/prefs";
 export const WIDTHS: Record<ReadWidth, number> = { narrow: 640, medium: 760, wide: 920 };
 export const SIZES: Record<ReadSize, number> = { s: 15, m: 16.5, l: 18, xl: 20 };
 export const FONTS: Record<ReadFont, string> = {
-  sans: '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
+  sans: '"Nunito Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
   serif: '"Iowan Old Style",Charter,"Source Serif 4",Georgia,serif',
   mono: 'ui-monospace,"SF Mono",Menlo,Consolas,monospace',
 };
