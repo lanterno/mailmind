@@ -138,7 +138,7 @@ final class MessageCell: NSView {
     private var sender: TextLine?
     private var date: TextLine?
     private var subject: TextLine?
-    private var snippet: CutLine?
+    private var snippet: TextLine?
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 400, height: Self.height))
@@ -159,7 +159,7 @@ final class MessageCell: NSView {
         sender = row.map { TextLine($0.sender, $0.unread ? Self.bodyBold : Self.body) }
         date = row.map { TextLine(RowDate.text($0.date), Self.caption) }
         subject = row.map { TextLine($0.subject, Self.subheadline) }
-        snippet = row.map { CutLine($0.snippet, Self.caption) }
+        snippet = row.map { TextLine($0.snippet, Self.caption) }
         needsDisplay = true
     }
 

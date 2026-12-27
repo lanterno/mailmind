@@ -60,19 +60,6 @@ struct TextLine {
         return lines
     }
 
-    /// `text` in one line at most `room` wide, ending in an ellipsis when there is more. No more of it is set than that
-    /// takes: as many letters as would fill the room were they narrow, and twice as many while those leave some of it.
-    static func fitting(_ text: String, _ font: NSFont, room: CGFloat) -> TextLine {
-        var letters = Int(max(room, 0) / (font.pointSize * 0.45)) + 1
-        while true {
-            let start = text.prefix(letters)
-            let line = TextLine(String(start), font)
-            if line.width > room { return TextLine(cut(line.line, to: room)) }
-            if start.endIndex == text.endIndex { return line }
-            letters *= 2
-        }
-    }
-
     /// `line` cut to `width` with an ellipsis, where it is wider.
     static func cut(_ line: CTLine, to width: CGFloat) -> CTLine {
         guard CTLineGetTypographicBounds(line, nil, nil, nil) > width else { return line }
@@ -92,36 +79,6 @@ struct TextLine {
         context.setFillColor(color.cgColor)
         context.textPosition = CGPoint(x: origin, y: baseline)
         CTLineDraw(shown, context)
-    }
-}
-
-/// One line of a text that is mostly longer than its room, as a snippet of up to 200 letters is. It is set as it draws,
-/// only as far as its room goes, and kept until the room changes: set whole, a snippet took longer than the other lines
-/// of its row together.
-@MainActor
-final class CutLine {
-    private let text: String
-    private let font: NSFont
-    private var fitted: (room: CGFloat, line: TextLine)?
-
-    init(_ text: String, _ font: NSFont) {
-        self.text = text
-        self.font = font
-    }
-
-    /// The line as `room` shows it.
-    func line(in room: CGFloat) -> TextLine {
-        if let fitted, fitted.room == room { return fitted.line }
-        let line = TextLine.fitting(text, font, room: room)
-        fitted = (room, line)
-        return line
-    }
-
-    func draw(in context: CGContext, x: CGFloat, baseline: CGFloat, width available: CGFloat, color: NSColor,
-              mirrored: (NSRect) -> NSRect) {
-        guard available > 0 else { return }
-        line(in: available).draw(in: context, x: x, baseline: baseline, width: available, color: color,
-                                 mirrored: mirrored)
     }
 }
 #endif
