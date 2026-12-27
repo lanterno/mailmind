@@ -1205,7 +1205,8 @@ def test_marked_search_results_mute_their_threads(page, world):
     expect(one).to_be_visible()
     one.hover()
     one.locator(".cbx").click()
-    page.locator(".bulkbar .bb").filter(has_text="Mute").click()
+    page.locator(".bulkbar").get_by_role("button", name="More for the marked messages").click()
+    page.get_by_role("menuitem", name="Mute").click()
     expect(page.locator("#toast")).to_have_text("Muted 1 thread")
     expect(one).to_be_visible()                           # a search goes on finding what is muted
     clean(page)

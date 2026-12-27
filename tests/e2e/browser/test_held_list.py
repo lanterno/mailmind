@@ -622,3 +622,29 @@ def test_a_message_read_from_a_search_for_unread_mail_stays_in_it_until_the_read
     expect(notes).to_have_count(4)                        # the reader moved on: it is no longer unread
     expect(notes.filter(has_text=name)).to_have_count(0)
     clean(page)
+
+
+def test_marking_a_row_moves_nothing_and_its_bar_is_one_line_inside_the_list(page, world):
+    page.goto("/")
+    page.get_by_role("tab", name=re.compile("^Everything")).click()
+    row = page.get_by_role("option").first
+    expect(row).to_be_visible()
+    before = row.bounding_box()
+    row.hover()
+    row.locator(".cbx").click()
+    bar, box = page.get_by_role("toolbar", name="Marked messages"), page.locator("#list").bounding_box()
+    expect(bar).to_be_visible()
+    assert row.bounding_box() == before
+    shown = [b.bounding_box() for b in bar.get_by_role("button").all()]
+    assert len({round(b["y"]) for b in shown}) == 1, shown
+    assert all(b["x"] >= box["x"] and b["x"] + b["width"] <= box["x"] + box["width"] for b in shown), (box, shown)
+    # A folder with no tabs has all its head under the bar.
+    page.get_by_role("button", name="Clear the marks").click()
+    expect(bar).to_have_count(0)
+    page.locator("#folderrail .frow", has_text="Sent").click()
+    expect(page.locator("#listTitle")).to_have_text("Sent")
+    row.hover()
+    row.locator(".cbx").click()
+    head = page.locator(".listhead").bounding_box()
+    assert abs(bar.bounding_box()["y"] - head["y"]) < 2
+    clean(page)
