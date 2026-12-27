@@ -26,8 +26,10 @@ struct TextLine {
     }
 
     /// One line: a subject or a snippet with a line break in it is drawn on one.
+    /// Few have one, and looking for it first is much quicker than replacing none.
     static func flat(_ text: String) -> String {
-        text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
+        guard text.utf8.contains(where: { $0 == UInt8(ascii: "\n") || $0 == UInt8(ascii: "\r") }) else { return text }
+        return text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
     }
 
     /// `text` in at most `lines` lines `width` wide, the last ending in an ellipsis after its last whole word when
