@@ -17,6 +17,11 @@
 #                              before (each with the reason "MailMind's webmail"; any other is left), and reloads the
 #                              list: restore.sh runs it on a restored Stalwart, whose list names the addresses of the
 #                              server its backup was taken on
+#   provision.sh relay         has Stalwart hand its mail for other servers to a relay (a sending service), signed in,
+#                              rather than to each address's own server on port 25: for a server whose provider shuts
+#                              that port, or whose address other servers don't trust yet. Run again, it takes the
+#                              relay's new settings in place of the old
+#   provision.sh direct        has Stalwart send to each address's own server again, as it does when it is made
 #
 # `identity` reads, from the environment:
 #   STALWART_URL         Stalwart's HTTP listener as this machine reaches it, e.g. http://127.0.0.1:8080
@@ -34,6 +39,13 @@
 #   RECOVERY_CREDS_FILE  a file holding STALWART_RECOVERY_ADMIN's name:password, which this signs in to Stalwart with
 #
 # `allowed` reads STALWART_URL, RECOVERY_CREDS_FILE and WEBMAIL_FROM as `identity` does.
+#
+# `relay` reads STALWART_URL and RECOVERY_CREDS_FILE as `identity` does, and the relay's:
+#   RELAY_HOST           its name, which its certificate must hold, e.g. smtp.relay.example.test
+#   RELAY_PORT           its port (default 587): TLS from the first byte on 465, and STARTTLS on any other
+#   RELAY_USER           who to sign in to it as
+#   RELAY_PASSWORD_FILE  a file holding that one's password, which Stalwart then keeps in its own store
+# `direct` reads STALWART_URL and RECOVERY_CREDS_FILE alone. Each ends with a reload, so it holds from the next message.
 #
 # `network` reads STALWART_URL and RECOVERY_CREDS_FILE as `identity` does, and STALWART_ACME (on, the default, or off);
 # with ACME on, MAIL_DOMAIN, MAIL_NAME and ACME_EMAIL (Let's Encrypt's contact for the certificate) too. It leaves
@@ -69,7 +81,7 @@ say() { printf 'provision: %s\n' "$*" >&2; }
 fail() { local code=$1; shift; say "$*"; exit "$code"; }
 
 usage() {
-  echo "usage: $0 config-json | identity | network | allowed   (the comment at the top says what each reads)" >&2
+  echo "usage: $0 config-json | identity | network | allowed | relay | direct   (the comment at the top says what each reads)" >&2
   exit "$EXIT_USAGE"
 }
 
@@ -379,10 +391,103 @@ allowed() {
   say "Stalwart's allowed list holds the webmail's addresses: $from"
 }
 
+# The name the relay goes by in Stalwart, as a route and as that route's TLS.
+readonly RELAY=relay
+# Stalwart's rule for where a message goes: its own people's to their mailboxes, and the rest by the route $1.
+routed_by() {
+  printf '"route":{"match":{"0":{"if":"is_local_domain(rcpt_domain)","then":%s}},"else":%s}' "$(json "'local'")" "$(json "'$1'")"
+}
+
+# What Stalwart holds of the relay's, into `route` and `tls`: the ids of its route and its TLS, or nothing.
+relay_found() {
+  {
+    printf '{%s,"methodCalls":[' "$USING"
+    printf '["x:MtaRoute/get",{"properties":["name"]},"routes"],'
+    printf '["x:MtaTlsStrategy/get",{"properties":["name"]},"tls"]'
+    printf ']}'
+  } | jmap "$tmp/recovery.curl" "$tmp/found.json"
+  refused "$tmp/found.json"
+  route=$(id_of "$RELAY" "$(named "$tmp/found.json" 'x:MtaRoute/get')")
+  tls=$(id_of "$RELAY" "$(named "$tmp/found.json" 'x:MtaTlsStrategy/get')")
+}
+
+# Stalwart's outbound strategy set to $1, its fields, and reloaded.
+send_by() {
+  {
+    printf '{%s,"methodCalls":[' "$USING"
+    printf '["x:MtaOutboundStrategy/set",{"update":{"singleton":{%s}}},"strategy"],' "$1"
+    printf '["x:Action/set",{"create":{"reload":{"@type":"ReloadSettings"}}},"reload"]'
+    printf ']}'
+  } | jmap "$tmp/recovery.curl" "$tmp/strategy.json"
+  refused "$tmp/strategy.json"
+}
+
+# An x:…/set of the relay's one object of a kind: $1 its call, $2 its id where Stalwart holds it, $3 its fields, and
+# $4 those it is only made with.
+relay_set() {
+  if [ -n "$2" ]; then
+    printf '["%s",{"update":{%s:{%s}}},"relay"]' "$1" "$(json "$2")" "$3"
+  else
+    printf '["%s",{"create":{"relay":{%s,%s}}},"relay"]' "$1" "$4" "$3"
+  fi
+}
+
+relay() {
+  local host port user password implicit=false tmp route tls name
+  host=$(setting RELAY_HOST)
+  port=$(setting RELAY_PORT 587)
+  [[ $port =~ ^[1-9][0-9]{0,4}$ ]] || fail "$EXIT_SETTING" "RELAY_PORT is not a port"
+  if [ "$port" = 465 ]; then implicit=true; fi
+  user=$(setting RELAY_USER)
+  password=$(secret RELAY_PASSWORD_FILE)
+  recovery_admin
+  relay_found
+
+  # The relay's TLS is its own, as Stalwart's is made for servers it hands no password to: it goes on in the clear where
+  # STARTTLS isn't offered, and takes any certificate at a message's second try, either of which would give the relay's
+  # password to whoever stands in its place. This one asks for TLS and the relay's own certificate, at every try.
+  name="\"name\":$(json "$RELAY")"
+  {
+    printf '{%s,"methodCalls":[' "$USING"
+    relay_set x:MtaTlsStrategy/set "$tls" \
+      '"startTls":"require","allowInvalidCerts":false,"dane":"disable","mtaSts":"disable"' \
+      "$name,\"description\":\"The relay, its certificate always checked\""
+    printf ','
+    relay_set x:MtaRoute/set "$route" \
+      "\"host\":$(json "$host"),\"port\":$port,\"implicitTls\":$implicit,\"allowInvalidCerts\":false,\"auth\":$(
+        printf '{"@type":"Basic","username":%s,"secret":{"@type":"Value","secret":%s}}' "$(json "$user")" "$(json "$password")")" \
+      "\"@type\":\"Relay\",\"protocol\":\"smtp\",$name,\"description\":\"Mail for other servers\""
+    printf ']}'
+  } | jmap "$tmp/recovery.curl" "$tmp/relay.json"
+  refused "$tmp/relay.json"
+
+  # Only once both are there: Stalwart sends to each address's own server, and says nothing, by a route it doesn't know.
+  send_by "$(routed_by "$RELAY"),\"tls\":{\"match\":{},\"else\":$(json "'$RELAY'")}"
+  say "Stalwart hands its mail for other servers to $host, on port $port"
+}
+
+direct() {
+  local tmp route tls gone='' retried
+  recovery_admin
+  relay_found
+  # Stalwart's own rules, as it is made with them, before the relay's route and TLS go.
+  retried=$(json "retry_num > 0 && last_error == 'tls'")
+  send_by "$(routed_by mx),\"tls\":{\"match\":{\"0\":{\"if\":$retried,\"then\":$(json "'invalid-tls'")}},\"else\":$(json "'default'")}"
+  if [ -n "$route" ]; then gone+="[\"x:MtaRoute/set\",{\"destroy\":[$(json "$route")]},\"route\"]"; fi
+  if [ -n "$tls" ]; then gone+="${gone:+,}[\"x:MtaTlsStrategy/set\",{\"destroy\":[$(json "$tls")]},\"tls\"]"; fi
+  if [ -n "$gone" ]; then
+    printf '{%s,"methodCalls":[%s]}' "$USING" "$gone" | jmap "$tmp/recovery.curl" "$tmp/gone.json"
+    refused "$tmp/gone.json"
+  fi
+  say "Stalwart sends its mail to each address's own server, on port 25"
+}
+
 case ${1:-} in
   config-json) [ $# -eq 1 ] || usage; config_json ;;
   identity) [ $# -eq 1 ] || usage; identity ;;
   network) [ $# -eq 1 ] || usage; network ;;
   allowed) [ $# -eq 1 ] || usage; allowed ;;
+  relay) [ $# -eq 1 ] || usage; relay ;;
+  direct) [ $# -eq 1 ] || usage; direct ;;
   *) usage ;;
 esac
