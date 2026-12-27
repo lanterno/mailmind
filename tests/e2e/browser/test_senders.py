@@ -272,8 +272,9 @@ def test_the_reader_says_who_a_sender_is_without_asking_again(page, world):
     asked = []
     page.pw.on("request", lambda r: asked.append(r.url) if "/api/contact?" in r.url else None)
     opened_receipt(page, world)
-    expect(page.locator(".rd-from .rd-mono")).to_have_text("T")
-    expect(page.locator(".rd-from .rd-facts")).to_have_text(re.compile(r"^\d+ emails? · replied \d+× · first .+ ago$"))
+    expect(page.locator(".rd-from .av")).to_have_text("TC")
+    expect(page.locator(".rd-from .rd-to")).to_contain_text("orders@thimble.example.test · to you")
+    expect(page.locator(".rd-extbar .ext")).to_have_text(re.compile(r"^\s*(External · )?thimble\.example\.test( · \d+ messages, the first .+ ago)?$"))
     assert asked == []
     clean(page)
 

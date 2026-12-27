@@ -126,16 +126,17 @@ def test_no_remote_image_loads_until_asked_and_then_it_does(page, world):
     referrers = []
     page.pw.on("request", lambda r: referrers.append(r.headers.get("referer")) if r.url == TRACKER else None)
     frame = reading(page, key)
-    expect(page.locator(".rd-imgbar")).to_contain_text("1 remote image hidden")
+    expect(page.locator(".rd-imgbar")).to_have_attribute("data-images", "held")
     expect(page.locator(".rd-extbar")).to_contain_text("1 tracker blocked")
     loaded(page, frame)
     read = len(answers)
     clean(page)                                     # nothing has gone to the tracker
-    assert frame.evaluate("f => f.contentDocument.images[0].getAttribute('src')") is None
-    page.get_by_role("button", name="Load images").click()
+    # its words stand in its place, with no broken picture and nothing left to load
+    assert frame.evaluate("f => [f.contentDocument.images.length, f.contentDocument.querySelector('.mm-held').textContent]") == [0, "tracker"]
+    page.get_by_role("button", name="Show images").click()
     until(page, lambda: page.blocked == [TRACKER], "the image was never asked for")
     expect(page.locator(".rd-imgbar")).to_have_attribute("data-images", "shown")     # its sender's always, a click away
-    expect(page.locator(".rd-extbar")).to_contain_text("no active content")
+    expect(page.locator(".rd-extbar")).to_contain_text("images shown")
     assert [u.rsplit("images=")[1] for u in documents] == ["0", "1"]
     assert len(answers) == read                     # only the frame went back for it
     assert referrers == [None]                      # and what it asked of the sender's server names no page of this app
@@ -147,7 +148,7 @@ def test_load_images_adds_nothing_to_the_tabs_history(page, world):
     pk, key = arrives(world, f'<img src="{TRACKER}" alt="tracker">')
     frame = reading(page, key)
     before = page.evaluate("history.length")
-    page.get_by_role("button", name="Load images").click()
+    page.get_by_role("button", name="Show images").click()
     until(page, lambda: "images=1" in frame.evaluate("f => f.contentDocument?.URL ?? ''"), "the frame kept its URL")
     assert page.evaluate("history.length") == before
     page.blocked.clear()
@@ -196,7 +197,7 @@ def test_a_link_that_says_one_place_and_goes_to_another_asks_first(page, world):
 def test_a_links_click_is_taken_again_after_images_are_loaded(page, world):
     pk, key = arrives(world, f'<p><a href="https://ok.example.test/page">Read it</a></p><img src="{TRACKER}" alt="tracker">')
     frame = reading(page, key)
-    page.get_by_role("button", name="Load images").click()
+    page.get_by_role("button", name="Show images").click()
     until(page, lambda: "images=1" in frame.evaluate("f => f.contentDocument?.URL ?? ''") and frame.evaluate(
         "f => !!f.contentDocument?.head?.querySelector('style')"), "the frame kept its URL")
     catching_opens(page)
@@ -205,6 +206,14 @@ def test_a_links_click_is_taken_again_after_images_are_loaded(page, world):
     until(page, lambda: page.evaluate("window.opens.length") == 1, "the click was never taken")
     page.blocked.clear()
     clean(page)
+
+
+# The colour a mail is seen on: its own document's, or, where that is clear, the first there is behind its frame.
+PAPER = """f => {
+    const back = (e) => getComputedStyle(e).backgroundColor, clear = "rgba(0, 0, 0, 0)";
+    if (back(f.contentDocument.documentElement) !== clear) return back(f.contentDocument.documentElement);
+    for (let e = f; e; e = e.parentElement) if (back(e) !== clear) return back(e);
+}"""
 
 
 def test_a_reading_setting_changes_a_plain_mail_without_fetching_it(page, world):
@@ -221,13 +230,15 @@ def test_a_reading_setting_changes_a_plain_mail_without_fetching_it(page, world)
     until(page, lambda: "SF Mono" in frame.evaluate(f"f => {style}.fontFamily"), "the face stayed")
     menu.get_by_role("button", name="Extra large").click()
     until(page, lambda: frame.evaluate(f"f => {style}.fontSize") == "20px", "the size stayed")
+    was = frame.evaluate(PAPER)
     menu.get_by_role("button", name="Dark").click()
-    until(page, lambda: frame.evaluate("f => getComputedStyle(f.contentDocument.body).backgroundColor") != "rgb(255, 253, 248)", "the colors stayed")
+    until(page, lambda: frame.evaluate(PAPER) != was, "the colors stayed")
     assert (len(documents), len(answers)) == (fetched, read)
     clean(page)
 
 
 NIGHT_PAPER, NIGHT_INK = "rgb(22, 33, 58)", "rgb(237, 231, 215)"      # :root's --bg and --ink in tokens.css
+NIGHT_PANE = "rgb(27, 39, 67)"                  # its --panel: at night a dark mail lies on the pane itself, by day on a sheet of its own
 THEMES = {"day": 0, "dusk": 2, "night": 3}      # clicks of the theme button, from the Automatic the page opens on: Day at noon
 
 
@@ -244,8 +255,8 @@ def test_dark_plain_mail_is_on_night_paper_whichever_theme_the_app_is_in(page, w
         page.locator("#themeBtn").click()
     _dark_mail_colors(page)
     body = "getComputedStyle(f.contentDocument.body)"
-    until(page, lambda: frame.evaluate(f"f => {body}.backgroundColor") == NIGHT_PAPER, "the paper stayed the theme's")
-    assert frame.evaluate(f"f => {body}.color") == NIGHT_INK
+    until(page, lambda: frame.evaluate(f"f => {body}.color") == NIGHT_INK, "the ink stayed the theme's")
+    assert frame.evaluate(PAPER) == (NIGHT_PANE if clicks == THEMES["night"] else NIGHT_PAPER)
     clean(page)
 
 
@@ -257,7 +268,8 @@ def test_dark_rich_mail_is_inverted_onto_night_paper_whichever_theme_the_app_is_
         page.locator("#themeBtn").click()
     _dark_mail_colors(page)
     until(page, lambda: "invert" in frame.evaluate("f => getComputedStyle(f.contentDocument.body).filter"), "it wasn't inverted")
-    until(page, lambda: frame.evaluate("f => getComputedStyle(f.contentDocument.documentElement).backgroundColor") == NIGHT_PAPER, "the page stayed the theme's")
+    paper = NIGHT_PANE if clicks == THEMES["night"] else NIGHT_PAPER
+    until(page, lambda: frame.evaluate(PAPER) == paper, "the page stayed the theme's")
     clean(page)
 
 
@@ -280,12 +292,37 @@ def test_a_mail_laid_out_by_its_sender_is_a_white_sheet_in_its_own_type_whicheve
     clean(page)
 
 
-def test_a_letter_stays_on_the_reading_paper(page, world):
+def test_a_letter_lies_on_the_panes_own_paper_in_the_reading_face_with_no_box_around_it(page, world):
     pk, key = arrives(world, "<p>See you on <b>Saturday</b>.</p>")
     frame = reading(page, key)
-    assert frame.evaluate("f => getComputedStyle(f.contentDocument.documentElement).backgroundColor") != WHITE
-    assert frame.evaluate("f => getComputedStyle(f.contentDocument.body).lineHeight") == "24px"
-    assert page.locator(".rd-frame[data-designed]").count() == 0
+    loaded(page, frame)
+    assert frame.evaluate("f => getComputedStyle(f.contentDocument.documentElement).backgroundColor") == "rgba(0, 0, 0, 0)"
+    assert frame.evaluate("f => getComputedStyle(f.contentDocument.body).lineHeight") == "26.4px"
+    until(page, lambda: frame.evaluate("f => f.contentDocument.fonts.check('16px \"Nunito Sans\"') && f.contentDocument.fonts.size > 0"),
+          "the reading face never came into the frame")
+    box = page.locator(".rd-frame")
+    assert box.evaluate("e => [getComputedStyle(e).borderTopWidth, getComputedStyle(e).boxShadow]") == ["0px", "none"]
+    assert page.locator(".rd-frame:is([data-designed], [data-sheet])").count() == 0
+    # Two words take their own height, not a blank canvas's.
+    assert box.bounding_box()["height"] < 80
+    clean(page)
+
+
+def test_a_messages_head_says_who_to_whom_and_when_and_its_headers_on_a_click(page, world):
+    pk, key = arrives(world, "Plain words.", "text/plain")
+    reading(page, key)
+    head = page.locator(".rd-from")
+    expect(head.locator(".rd-to")).to_contain_text("· to you")
+    # A day and a clock time, the header's own words left to the details.
+    expect(head.locator(".rd-when")).not_to_have_text(re.compile(r"[+-]\d{4}"))
+    details = head.get_by_role("button", name="Details")
+    expect(details).to_have_attribute("aria-expanded", "false")
+    details.click()
+    expect(details).to_have_attribute("aria-expanded", "true")
+    expect(head.locator(".rd-env div").filter(has_text="Date")).to_have_text(re.compile(r"[+-]\d{4}"))
+    expect(head.locator(".rd-env div").filter(has_text="Account")).to_contain_text(w.ADA)
+    details.click()
+    expect(head.locator(".rd-env")).to_have_count(0)
     clean(page)
 
 
@@ -444,7 +481,7 @@ def test_the_new_frame_images_load_into_starts_at_the_olds_height(page, world):
             for (const c of changes) for (const n of c.addedNodes) if (n.tagName === "IFRAME") window.started.push(n.style.height);
         }).observe(document.body, { subtree: true, childList: true });
     }""")
-    page.get_by_role("button", name="Load images").click()
+    page.get_by_role("button", name="Show images").click()
     until(page, lambda: page.evaluate("window.started.length") > 0, "no new frame")
     assert page.evaluate("window.started") == [height]
     page.blocked.clear()
@@ -484,7 +521,7 @@ def test_a_message_gone_by_the_time_its_frame_asks_says_so_in_the_frame(page, ap
         world.server.mailbox(w.ADA, "INBOX").messages.pop(inbox_uid(key))
     # A reconcile another tab asked for takes its row away, and tells this page nothing.
     assert app.post("/api/reconcile", {"account": w.ADA}).json["total_pruned"] == 1
-    page.get_by_role("button", name="Load images").click()
+    page.get_by_role("button", name="Show images").click()
     until(page, lambda: "isn’t here any more" in frame.evaluate("f => f.contentDocument?.body?.textContent ?? ''"), "it says nothing")
     assert [p for p in page.problems if "404" not in p] == []      # the browser notes the status, and nothing else went wrong
     page.problems.clear()
@@ -504,7 +541,7 @@ def test_the_page_lets_no_remote_image_in_though_a_frame_may_ask_for_one(page, w
     page.problems.clear()
     pk, key = arrives(world, f'<img src="{TRACKER}" alt="tracker">')
     reading(page, key)
-    page.get_by_role("button", name="Load images").click()
+    page.get_by_role("button", name="Show images").click()
     until(page, lambda: page.blocked == [TRACKER], "the frame's own policy didn't let it through")
     page.blocked.clear()
     clean(page)
@@ -669,7 +706,7 @@ def test_what_a_hostile_body_can_be_clicked_into_stops_too(page, world, unsaniti
 def test_with_images_asked_for_a_hostile_body_still_runs_nothing(page, world, unsanitized):
     pk, key = arrives(world, HOSTILE)
     reading(page, key)
-    page.get_by_role("button", name="Load images").click()
+    page.get_by_role("button", name="Show images").click()
     until(page, lambda: TRACKER in page.blocked, "the image was never asked for")
     frame = page.locator("iframe.rd-iframe")
     until(page, lambda: "images=1" in frame.evaluate("f => f.contentDocument?.URL ?? ''"), "the frame kept its URL")

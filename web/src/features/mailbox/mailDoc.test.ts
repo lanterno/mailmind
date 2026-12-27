@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bodyUrl, foldPlainQuote, frameZoom, lookOf, quoteDoc, type FrameTheme, type MailPrefs } from "./mailDoc";
 
-const theme: FrameTheme = { light: true, panel: "#eee", night: { bg: "#111", ink: "#fff", primaryInk: "#9cf", lineHi: "#555", mute: "#888" } };
+const theme: FrameTheme = { light: true, night: { bg: "#111", ink: "#fff", primaryInk: "#9cf", lineHi: "#555", mute: "#888" } };
 const prefs: MailPrefs = { colors: "auto", font: "serif", lineHeight: 1.6, sizePx: 16 };
 
 describe("a body's URL", () => {
@@ -23,13 +23,14 @@ describe("a mail's look", () => {
   });
   it("sets plain text on the app's own colors at night, and never inverts it", () => {
     expect(lookOf(false, prefs, { ...theme, light: false })).toMatchObject({ inverted: false });
-    expect(lookOf(false, prefs, { ...theme, light: false }).css).toContain("color:#fff;background:#111");
-    expect(lookOf(false, prefs, theme).css).toContain("color:#24221E;background:#FFFDF8");
+    expect(lookOf(false, prefs, { ...theme, light: false }).css).toContain("color:#fff");
+    expect(lookOf(false, prefs, theme).css).toContain("color:#24221E");
   });
   it("sets dark mail on the night palette under a paper theme too", () => {
-    expect(lookOf(false, { ...prefs, colors: "dark" }, theme).css).toContain("color:#fff;background:#111");
+    expect(lookOf(false, { ...prefs, colors: "dark" }, theme).css).toContain("html{background:#111}");
+    expect(lookOf(false, { ...prefs, colors: "dark" }, theme).css).toContain("color:#fff");
     expect(lookOf(false, { ...prefs, colors: "dark" }, theme).css).toContain("a{color:#9cf}");
-    expect(lookOf(false, { ...prefs, colors: "dark" }, theme).css).toContain("border-left:3px solid #555");
+    expect(lookOf(false, { ...prefs, colors: "dark" }, theme).css).toContain("border-left:2px solid #555");
     expect(lookOf(true, { ...prefs, colors: "dark" }, theme).css).toContain("html{background:#111}");
   });
   it("typesets plain text by the reading settings, and leaves rich mail the sender's own type", () => {
@@ -42,7 +43,7 @@ describe("a mail's look", () => {
       expect(look.inverted).toBe(false);
       expect(look.css).toContain("html{background:#ffffff}");
       expect(look.css).toContain("font:15px/1.5 -apple-system");
-      expect(look.css).not.toContain(t.panel);
+      expect(look.sheet).toBe(true);
     }
     expect(lookOf(true, { ...prefs, font: "mono", sizePx: 20 }, theme, true).css).not.toContain("mono");
   });
@@ -50,9 +51,20 @@ describe("a mail's look", () => {
     expect(lookOf(true, { ...prefs, colors: "dark" }, theme, true).inverted).toBe(true);
     expect(lookOf(false, prefs, theme, true)).toEqual(lookOf(false, prefs, theme));
   });
-  it("keeps a letter on the reading paper", () => {
-    expect(lookOf(true, prefs, theme).css).toContain("background:#eee");
-    expect(lookOf(true, prefs, theme).css).not.toContain("html{background:#ffffff}");
+  it("lays plain text and a letter on the pane's own paper, clear and with no margin of their own", () => {
+    for (const look of [lookOf(true, prefs, theme), lookOf(false, prefs, theme), lookOf(false, prefs, { ...theme, light: false })]) {
+      expect(look.sheet).toBe(false);
+      expect(look.css).toContain("html{background:transparent}body{margin:0px;");
+    }
+  });
+  it("gives a mail lighter or darker than the app a sheet of its own, with a margin", () => {
+    const night = { ...theme, light: false };
+    for (const look of [lookOf(true, prefs, night), lookOf(false, { ...prefs, colors: "original" }, night), lookOf(false, { ...prefs, colors: "dark" }, theme)]) {
+      expect(look.sheet).toBe(true);
+      expect(look.css).not.toContain("transparent");
+      expect(look.css).toContain("margin:14px");
+      expect(look.pad).toBeGreaterThanOrEqual(28);
+    }
   });
   it("draws the fold in every look", () => {
     for (const look of [lookOf(true, prefs, theme), lookOf(true, { ...prefs, colors: "dark" }, theme), lookOf(false, prefs, theme)]) expect(look.css).toContain("details.mm-quote");

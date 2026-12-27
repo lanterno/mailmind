@@ -1,4 +1,4 @@
-"""A sender whose images always show, in the page (#75, #76): the reader offers “Always for this sender” beside Load images, and
+"""A sender whose images always show, in the page (#75, #76): the reader offers “Always for this sender” beside Show images, and
 Stop once they do, through POST /api/sender/images; Settings' Preferences lists those kept (GET /api/sender/images), each with a
 way to let it go. The server's side is tests/api/test_http_sender_images.py's and test_http_image_senders_listed.py's.
 """
@@ -43,13 +43,13 @@ def another_issue(app, world):
 def test_always_for_this_sender_shows_their_images_now_and_in_their_other_mail_until_stopped(page, app, world):
     reading(page, world.copy(NEWSLETTER))
     bar = page.locator(".rd-imgbar")
-    expect(bar).to_contain_text("1 remote image hidden")
+    expect(bar).to_contain_text("1 tracker blocked")
     always = bar.get_by_role("button", name="Always for this sender")
     expect(always).to_have_attribute("title", f"Show images in every message from {LOOM}, now and from now on")
     clean(page)                                                 # nothing has gone to the sender yet
     always.click()
     expect(bar).to_have_attribute("data-images", "always")
-    expect(bar).to_contain_text("This sender’s images always show")
+    expect(bar).to_contain_text("this sender’s images always show")
     until(page, lambda: page.blocked == [PIXEL], "the image was never asked for")
     assert app.get("/api/sender/images").json == {"senders": [LOOM]}
     page.blocked.clear()
@@ -60,7 +60,7 @@ def test_always_for_this_sender_shows_their_images_now_and_in_their_other_mail_u
     page.blocked.clear()
     bar.get_by_role("button", name="Stop").click()
     expect(bar).to_have_attribute("data-images", "held")
-    expect(bar).to_contain_text("1 remote image hidden")
+    expect(bar).to_contain_text("1 tracker blocked")
     assert app.get("/api/sender/images").json == {"senders": []}
     clean(page)
 
