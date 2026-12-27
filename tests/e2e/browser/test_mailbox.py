@@ -885,6 +885,14 @@ def test_a_saved_summary_shows_at_once_with_no_call_and_a_full_one_comes_when_as
     stored = page.locator("#aiCard.stored")
     expect(stored.locator(".ai-tldr")).to_have_text("Saved words")
     expect(stored.locator(".ai-action")).to_have_text("→ Keep the receipt")
+    # A line over the message, and in a window wide enough beside it.
+    mail, said = page.locator(".rd-frame"), stored
+    assert said.bounding_box()["y"] + said.bounding_box()["height"] < mail.bounding_box()["y"] and said.bounding_box()["height"] < 70
+    size = page.pw.viewport_size
+    page.pw.set_viewport_size({"width": 1920, "height": 1000})
+    expect(stored).to_be_in_viewport()
+    assert said.bounding_box()["x"] >= mail.bounding_box()["x"] + mail.bounding_box()["width"]
+    page.pw.set_viewport_size(size)
     assert len(ai.requests) == 1
     ai.queue(fa.answer({"tldr": "Paid for thread.", "points": ["One order."], "action": "Keep it"}))
     page.keyboard.press("i")
