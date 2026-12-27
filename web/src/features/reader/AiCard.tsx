@@ -51,7 +51,7 @@ export function AiCard({ about, row }: { about: RowName | null; row: Row | undef
         <div className="ai-hd">{heading}</div>
         {sum && <div className="ai-tldr">{sum}</div>}
         {action && <div className="ai-action">→ {action}</div>}
-        <div className="ai-foot">Saved summary · <button className="btn-retry" onClick={() => rerun(false)}><Icon name="wind" /> Full summary (i)</button></div>
+        <div className="ai-foot"><button className="btn-retry" title="Ask the AI for the full one (i)" onClick={() => rerun(false)}>Full summary</button></div>
       </div>
     );
   }

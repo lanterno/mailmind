@@ -202,7 +202,7 @@ and the AI provider you chose (Claude by default).
 - **A letter reads as a page, not a box in a box.** Its words lie on the pane's own paper in the app's reading face, by day
   and by night. Over them stand who it is from, to whom and when, in your own time zone, and **Details** opens its headers
   as they came. In a conversation the messages already read are a line each, and the one you are on is laid out as a message
-  opened alone.
+  opened alone. The AI's summary stands beside the message in a wide window, and is a slim line over it in a narrower one.
 - **Quoted reply chains fold** behind a `···` toggle in both HTML and plain text, so
   you see the new message, not the thread's whole history.
 - **Reading settings, under Aa.** Set the column width (narrow, medium, wide) and a

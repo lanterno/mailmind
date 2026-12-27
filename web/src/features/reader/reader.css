@@ -62,12 +62,27 @@
   .rd-sp{display:none}
   /* the reading pane at every width, phones included: one row of verbs pinned to the top, a centred measure below */
   body .reader{max-width:none;padding:0 0 72px;container:pane / inline-size}
-  body .reader>:not(.rd-actions){width:min(var(--measure),calc(100% - 64px));margin-inline:auto}
+  body .reader>:not(.rd-actions){width:min(var(--column,var(--measure)),calc(100% - 64px));margin-inline:auto}
+  /* the document: from a pane 1100 wide what the AI says of the message stands beside it, 300 wide, held in sight as the message
+     scrolls; narrower, over it, the summary already written folded to a line or two, so the message starts near the top */
+  .rd-aside:empty{display:none}
+  @container pane (min-width:1100px){
+    .rd-doc:has(>.rd-aside:not(:empty)){display:grid;grid-template-columns:minmax(0,1fr) 300px;column-gap:40px;align-items:start}
+    .rd-doc:has(>.rd-aside:not(:empty))>*{grid-column:1;min-width:0}
+    .rd-doc>.rd-aside:not(:empty){grid-column:2;grid-row:1 / span 40;position:sticky;top:70px}
+    body .reader:has(>.rd-doc>.rd-aside:not(:empty))>.rd-doc{width:min(calc(var(--column,var(--measure)) + 340px),calc(100% - 64px))}
+  }
+  @container pane (max-width:1099px){
+    .rd-aside>.ai-card.stored{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:9px 14px}
+    .rd-aside>.ai-card.stored>*{margin:0}
+    .rd-aside>.ai-card.stored :is(.ai-hd,.ai-mark){align-items:baseline}   .rd-aside>.ai-card.stored .ai-mark .ico{align-self:center}
+    .rd-aside>.ai-card.stored .ai-tldr{flex:1 1 240px;font-size:14px;line-height:1.5}
+  }
   /* a mail its sender laid out takes a wider column, whatever a letter's lines are set to: most are 600 to 700 wide and stand in
      its middle, and one that follows its frame's width stops at 1040, as the Mac's reader has it. A conversation takes it when
      the message it opened on, its latest then, was laid out, as the Mac's does */
-  body .reader:has(>.rd-frame[data-designed])>:not(.rd-actions),
-  body .reader:has(>.thread>.tmsg[data-opened-on]>.tmsg-body .rd-frame[data-designed])>:not(.rd-actions){width:min(1040px,calc(100% - 64px))}
+  body .reader:has(>.rd-doc>.rd-frame[data-designed]),
+  body .reader:has(>.rd-doc>.thread>.tmsg[data-opened-on]>.tmsg-body .rd-frame[data-designed]){--column:1040px}
   body .rd-actions{position:sticky;top:0;z-index:3;height:52px;margin:0 0 24px;padding:0 10px;gap:2px;
     flex-wrap:nowrap;align-items:center;overflow:hidden;background:var(--grain),var(--panel);border-bottom:1px solid var(--line)}
   body .rd-actions .cab{flex:none;padding:8px}

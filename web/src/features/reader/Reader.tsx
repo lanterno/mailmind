@@ -313,28 +313,30 @@ function MessageView({ copy, m }: { copy: Copy; m: Mailbox }) {
         )}
         <ReaderNav m={m} />
       </div>
-      {!d && row && !refusalOf(error) && (
-        <>
-          <div className="rd-subj">{row.subject}</div>
-          <div className="rd-from"><span className="nm">{row.fromName}</span> <span className="ad">{row.fromAddr}</span></div>
-        </>
-      )}
-      {d && (
-        <>
-          <div className="rd-subj">{d.subject || "(no subject)"}</div>
-          <Chips d={d} row={row} />
-          <MessageHead d={d} m={m} mine={mine} />
-        </>
-      )}
-      {ai && (
-        <>
-          <AiCard about={m.openName} row={row} />
-          <SuggestionCard copies={[copy]} />
-        </>
-      )}
-      <MailContent key={copyId(copy)} copy={copy} mine={mine} minHeight={400} whole />
-      {quick && <QuickReplies to={copy} />}
-      <UpNext m={m} canArchive={!isDraft} />
+      <div className="rd-doc">
+        {!d && row && !refusalOf(error) && (
+          <>
+            <div className="rd-subj">{row.subject}</div>
+            <div className="rd-from"><span className="nm">{row.fromName}</span> <span className="ad">{row.fromAddr}</span></div>
+          </>
+        )}
+        {d && (
+          <>
+            <div className="rd-subj">{d.subject || "(no subject)"}</div>
+            <Chips d={d} row={row} />
+            <MessageHead d={d} m={m} mine={mine} />
+          </>
+        )}
+        {ai && (
+          <aside className="rd-aside" aria-label="About this message">
+            <AiCard about={m.openName} row={row} />
+            <SuggestionCard copies={[copy]} />
+          </aside>
+        )}
+        <MailContent key={copyId(copy)} copy={copy} mine={mine} minHeight={400} whole />
+        {quick && <QuickReplies to={copy} />}
+        <UpNext m={m} canArchive={!isDraft} />
+      </div>
     </>
   );
 }
@@ -443,24 +445,26 @@ function ConversationView({ opened, m }: { opened: { id: string; account: string
         <MoreMenu />
         <ReaderNav m={m} />
       </div>
-      {isError && !d && <div className="nores">Couldn’t load.</div>}
-      {d && members.length > 0 && (
-        <>
-          <div className="rd-subj">{members[0]!.m.subject || "(no subject)"} <span className="thr-n">{members.length} message{members.length === 1 ? "" : "s"}</span></div>
-          {ai && (
-            <>
-              <AiCard about={m.openName} row={m.openRow} />
-              <SuggestionCard copies={members.map((x) => copyOf(x.m))} />
-            </>
-          )}
-          <div className="thread" id="thread">
-            {members.map((x) => <Turn key={x.name} m={x.m} gone={Boolean(x.gone)} mine={mine} startsOpen={startsOpen(x)} openedOn={x.name === openedOn} fresh={settled !== undefined} onOpen={() => setOpenedByHand((was) => new Set(was).add(x.name))} />)}
-          </div>
-          {quick && replyTo && <QuickReplies to={replyTo} />}
-          <UpNext m={m} canArchive />
-        </>
-      )}
-      {!d && !isError && <SlowWords first="Loading conversation…" then="Still fetching — the first open can be slow." />}
+      <div className="rd-doc">
+        {isError && !d && <div className="nores">Couldn’t load.</div>}
+        {d && members.length > 0 && (
+          <>
+            <div className="rd-subj">{members[0]!.m.subject || "(no subject)"} <span className="thr-n">{members.length} message{members.length === 1 ? "" : "s"}</span></div>
+            {ai && (
+              <aside className="rd-aside" aria-label="About this conversation">
+                <AiCard about={m.openName} row={m.openRow} />
+                <SuggestionCard copies={members.map((x) => copyOf(x.m))} />
+              </aside>
+            )}
+            <div className="thread" id="thread">
+              {members.map((x) => <Turn key={x.name} m={x.m} gone={Boolean(x.gone)} mine={mine} startsOpen={startsOpen(x)} openedOn={x.name === openedOn} fresh={settled !== undefined} onOpen={() => setOpenedByHand((was) => new Set(was).add(x.name))} />)}
+            </div>
+            {quick && replyTo && <QuickReplies to={replyTo} />}
+            <UpNext m={m} canArchive />
+          </>
+        )}
+        {!d && !isError && <SlowWords first="Loading conversation…" then="Still fetching — the first open can be slow." />}
+      </div>
     </>
   );
 }
