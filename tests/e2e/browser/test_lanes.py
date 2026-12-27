@@ -82,6 +82,19 @@ def test_a_lane_has_the_whole_window_until_a_message_of_it_is_opened(page, world
     clean(page)
 
 
+def test_on_a_phone_a_lane_has_the_screen_to_itself(page, world):
+    lane(page, "papertrail")
+    page.pw.set_viewport_size({"width": 390, "height": 844})       # its place in the rail is in a drawer there
+    expect(page.locator(".pt-row").first).to_be_visible()
+    expect(page.locator("#reader")).to_be_hidden()               # no pane beneath it to say nothing is open
+    room = page.locator("#list").bounding_box()
+    assert room["width"] == 390 and room["y"] + room["height"] > 840
+    page.locator(".pt-row").first.click()
+    expect(page.locator("#reader .rd-subj")).to_be_visible()
+    expect(page.locator("#list")).to_be_hidden()
+    clean(page)
+
+
 def test_a_card_opens_and_says_so(page, world):
     lane(page, "feed")
     page.get_by_role("button", name="This week: five new patterns", exact=True).click()
