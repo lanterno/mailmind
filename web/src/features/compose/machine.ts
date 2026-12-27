@@ -9,7 +9,7 @@ import type { DraftTone, ReplyDraft, RewriteOp, Snippet, SnippetVerb } from "../
 import type { Copy } from "../../lib/copy";
 import type { Store } from "../../lib/store";
 import {
-  blocks, chip, DRAFT_TONES, draftHash, FIELDS, fmtWhen, forwardSeed, guardView, isHard, isNewToYou, isPicture, looksLikeAddr, namesItself, nothingToSave, payloadOf,
+  blocks, chip, DRAFT_TONES, draftHash, FIELDS, fmtWhen, forwardSeed, guardView, isHard, isNewToYou, isPicture, isReply, looksLikeAddr, namesItself, nothingToSave, payloadOf,
   moreReplies, pictureMark, pictureParts, placeholderAfter, placeholderBefore, QUICK, rcptAddr, recipientProblem, redirectOf, replySeed, runChecks, snippetOffered, splitChips, withoutMark, withPictures, wordBefore,
   type AnyWarning, type Attachment, type Composer, type Field, type OpenOptions, type OriginalMail, type Payload, type Person,
 } from "./model";
@@ -110,6 +110,7 @@ export function createComposing(env: Env) {
       env.toast("No sending account configured — add one in Settings");
       return null;
     }
+    if (c) close();   // a reply under a message leaves the page's other ways to write in reach: what it says is saved first
     const current = env.current();
     const from = opts.from && senders.includes(opts.from) ? opts.from : current && senders.includes(current) ? current : senders[0]!;
     stopTimers();
@@ -733,7 +734,7 @@ export function createComposing(env: Env) {
     hideGuard(x);
     const scheduled = sendAfter > 0;
     const payload: Payload = { ...payloadOf(x), send_after: scheduled ? sendAfter : 0 };
-    const replyKey = x.mode === "reply" || x.mode === "replyall" ? x.origKey : null;
+    const replyKey = isReply(x) ? x.origKey : null;
     const snap = snapshot(x);   // Undo → resend unchanged isn't asked again
     // A save still in flight: the send must name the copy it leaves. One sent later saves first, as the Mac's does, so
     // its draft waits on its server with these words, and a person who cancels it finds them there.
@@ -871,6 +872,10 @@ export function createComposing(env: Env) {
   // Reply, Reply All and r open the reply already saved to the message (`reply_draft`), with its words, and never start a second,
   // empty one beside it; with none saved, a new one. `resuming: false` always starts a new one (a quick reply's line).
   async function reply(to: Copy, all = false, resuming = true): Promise<Composer | null> {
+    if (resuming && c && isReply(c) && c.origKey === to.key && (!all || c.mode === "replyall")) {   // being written already, under the message
+      env.focus("body");
+      return c;
+    }
     if (resuming && closeSaves) await closeSaves;   // a reply just closed is saved before the message says what answers it
     const d = await original(to);
     if (!d) {
@@ -945,7 +950,7 @@ export function createComposing(env: Env) {
   }
 
   /* ---------- the AI's words ---------- */
-  const aiOffered = (x: Pick<Composer, "mode" | "origKey" | "resume" | "quote">) => (x.mode === "reply" || x.mode === "replyall") && x.origKey !== null && !resumeHidesAi(x);
+  const aiOffered = (x: Pick<Composer, "mode" | "origKey" | "resume" | "quote">) => isReply(x) && x.origKey !== null && !resumeHidesAi(x);
 
   function placeBody(x: Composer, body: string) {
     x.body = body;

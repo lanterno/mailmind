@@ -1,6 +1,7 @@
 // The composer: what you see of the machine in compose.ts. Each control asks the machine, and
 // what it shows is the copy the machine published.
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Float, toast, type Shown } from "../../lib/toast";
 import { Dialog, Modal, ModalOverlay, Popover } from "react-aria-components";
 import { get } from "../../lib/api/client";
@@ -15,6 +16,7 @@ import { composing, draftTone, setDraftTone } from "./compose";
 import { cleanLinks } from "./linkClean";
 import type { SendFloat } from "./machine";
 import { DRAFT_TONES, fmtWhen, isPicture, PICTURE_ACCEPT, quoteLabel, rcptAddr, sendLaterPresets, type Composer, type Field } from "./model";
+import { composerAt, composerHasKeys, popOut, replyPlace } from "./place";
 import { useLayer } from "../../lib/backTrap";
 
 // Tab, where the text has a use for it. The modal keeps focus inside itself from the document and moves it on a Tab whatever was
@@ -390,8 +392,8 @@ function Foot({ c, ai }: { c: Composer; ai: boolean }) {
           e.target.value = "";
         }}
       />
-      <button type="button" className="abtn" id="cmpAttachBtn" title="Attach files" onClick={() => file.current?.click()}><Icon name="clip" /> Attach</button>
-      <button type="button" className="abtn" id="cmpPictureBtn" title="Put a picture in the text" onClick={() => picture.current?.click()}><Icon name="image" /> Picture</button>
+      <button type="button" className="abtn" id="cmpAttachBtn" title="Attach files" aria-label="Attach files" onClick={() => file.current?.click()}><Icon name="clip" /> Attach</button>
+      <button type="button" className="abtn" id="cmpPictureBtn" title="Put a picture in the text" aria-label="Put a picture in the text" onClick={() => picture.current?.click()}><Icon name="image" /> Picture</button>
       <button ref={snippetsBtn} type="button" className="abtn" id="cmpSnippetsBtn" title="Words you keep, to bring in with ;name and Tab" aria-expanded={keeping} onClick={() => setKeeping(!keeping)}>Snippets</button>
       {keeping && <SnippetsMenu anchor={snippetsBtn} onClose={() => setKeeping(false)} />}
       {offered && (
@@ -421,38 +423,46 @@ function Foot({ c, ai }: { c: Composer; ai: boolean }) {
   );
 }
 
-function ComposerBox({ c, senders, aliases, ai }: { c: Composer; senders: string[]; aliases: Record<string, string | null>; ai: boolean }) {
+// `here`: written under the message it answers, which says the rest: whom from when there is only you, and the subject when it has one,
+// are left to the window it pops out to.
+function ComposerBox({ c, here, senders, aliases, ai }: { c: Composer; here: boolean; senders: string[]; aliases: Record<string, string | null>; ai: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
   // The first keys land here, not on the list's shortcuts: a new message starts at To, anything else in the text.
   const placeCursor = useEffectEvent(() => {
     if (c.mode === "new" && !c.draftId && !c.to.length) document.querySelector<HTMLInputElement>("#cmpTo .ci")?.focus();
     else {
       const box = document.querySelector<HTMLTextAreaElement>("#cmpBody");
       box?.focus();
-      if (!c.note) box?.setSelectionRange(0, 0);
+      const caret = composerAt.get()?.caret;
+      if (caret) box?.setSelectionRange(...caret);
+      else if (!c.note) box?.setSelectionRange(0, 0);
     }
   });
   useEffect(() => placeCursor(), [c.id]);   // once, as this composer opens: an edit must not move the cursor
+  useEffect(() => {
+    if (here) box.current?.scrollIntoView({ block: "nearest" });
+  }, [here]);
   const guardShownAt = c.guard?.shownAt;
   useEffect(() => {
     if (guardShownAt !== undefined) document.querySelector<HTMLElement>("#cmpGuard")?.focus();
   }, [guardShownAt]);
   return (
-    <div className="set-box cmp-box" id="composeModal" data-mm="composer">
+    <div ref={box} className={here ? "cmp-here" : "set-box cmp-box"} id="composeModal" data-mm="composer" role={here ? "group" : undefined} aria-labelledby={here ? "cmpTitle" : undefined}>
       <div className="set-head">
-        <div>
-          <h3 id="cmpTitle">{TITLES[c.mode]}</h3>
-          <div className="set-sub" id="cmpSub">Queued to the outbox · sent in the background</div>
-        </div>
-        <button type="button" className="x" id="cmpClose" aria-label="Close" onClick={() => composing.close()}>✕</button>
+        <h3 id="cmpTitle">{TITLES[c.mode]}</h3>
+        {here && <button type="button" className="x" id="cmpPopOut" aria-label="Pop out" title="Write it in a window" onClick={popOut}><Icon name="expand" /></button>}
+        <button type="button" className="x" id="cmpClose" aria-label="Close" title="Close and keep what you wrote in Drafts (Esc)" onClick={() => composing.close()}>✕</button>
       </div>
       <div className="set-body cmp-body">
         {c.note && <p className="cmp-note" id="cmpNote">{c.note}</p>}
-        <div className="cmp-row">
-          <label htmlFor="cmpFrom">From</label>
-          <select id="cmpFrom" className="cmp-from" value={c.from} onChange={(e) => composing.setFrom(e.target.value)}>
-            {senders.map((a) => <option key={a} value={a}>{aliases[a] || shortAddress(a)} — {a}</option>)}
-          </select>
-        </div>
+        {!(here && senders.length < 2) && (
+          <div className="cmp-row">
+            <label htmlFor="cmpFrom">From</label>
+            <select id="cmpFrom" className="cmp-from" value={c.from} onChange={(e) => composing.setFrom(e.target.value)}>
+              {senders.map((a) => <option key={a} value={a}>{aliases[a] || shortAddress(a)} — {a}</option>)}
+            </select>
+          </div>
+        )}
         <div className="cmp-row">
           {/* eslint-disable-next-line jsx-a11y/label-has-associated-control -- a caption: the field's input is named by its aria-label */}
           <label>To</label>
@@ -467,10 +477,12 @@ function ComposerBox({ c, senders, aliases, ai }: { c: Composer; senders: string
             <div className="cmp-row cmp-optrow" id="cmpBccRow"><label>Bcc</label><ChipField c={c} field="bcc" label="Bcc" /></div>
           </>
         )}
-        <div className="cmp-row">
-          <label htmlFor="cmpSubject">Subject</label>
-          <input id="cmpSubject" className="cmp-subj" placeholder="Subject" value={c.subject} onChange={(e) => composing.edit("subject", e.target.value)} />
-        </div>
+        {!(here && c.subject0.trim()) && (
+          <div className="cmp-row">
+            <label htmlFor="cmpSubject">Subject</label>
+            <input id="cmpSubject" className="cmp-subj" placeholder="Subject" value={c.subject} onChange={(e) => composing.edit("subject", e.target.value)} />
+          </div>
+        )}
         {ai && (
           <div className="cmp-airow" id="cmpAiRow" role="group" aria-label="AI rewrite (acts on the selection, or the whole message)">
             <span className="air-label"><Icon name="wind" /><span className="air-t">{c.ai === "rewrite" ? "Rewriting…" : "Rewrite"}</span></span>
@@ -516,8 +528,10 @@ function ComposerBox({ c, senders, aliases, ai }: { c: Composer; senders: string
   );
 }
 
-export function ComposerModal({ senders, aliases, ai }: { senders: string[]; aliases: Record<string, string | null>; ai: boolean }) {
+// The composer, wherever it shows: under the message a reply answers, in the place the reader keeps, or in a window over the page.
+export function ComposerHost({ senders, aliases, ai }: { senders: string[]; aliases: Record<string, string | null>; ai: boolean }) {
   const c = composing.view.useValue();
+  const here = composerAt.useValue()?.here ?? false, place = replyPlace.useValue();
   useLayer(Boolean(c), () => {
     if (!composing.view.get()?.guard) return composing.close();
     composing.dismissGuard();
@@ -529,7 +543,7 @@ export function ComposerModal({ senders, aliases, ai }: { senders: string[]; ali
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as Element | null)?.closest?.(".ai-limit")) return;   // the question over the composer answers its own keys
       const held = composing.view.get();
-      if (!held) return;
+      if (!held || !composerHasKeys(e.target as Element | null)) return;
       const chord = e.metaKey || e.ctrlKey;
       if (held.guard && e.key === "Escape") {
         e.preventDefault();
@@ -550,11 +564,12 @@ export function ComposerModal({ senders, aliases, ai }: { senders: string[]; ali
     return () => document.removeEventListener("keydown", onKey);
   }, [isOpen]);
   if (!c) return null;
+  if (here) return place && createPortal(<ComposerBox c={c} here senders={senders} aliases={aliases} ai={ai} />, place.el);
   return (
     <ModalOverlay className="settings show" isOpen isKeyboardDismissDisabled>
       <Modal>
         <Dialog aria-labelledby="cmpTitle">
-          <ComposerBox c={c} senders={senders} aliases={aliases} ai={ai} />
+          <ComposerBox c={c} here={false} senders={senders} aliases={aliases} ai={ai} />
         </Dialog>
       </Modal>
     </ModalOverlay>

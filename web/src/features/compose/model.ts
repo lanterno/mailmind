@@ -80,6 +80,8 @@ export interface Composer {
   filling: boolean;               // Tab goes through the {{placeholders}} a snippet brought in
 }
 
+export const isReply = (x: Pick<Composer, "mode">) => x.mode === "reply" || x.mode === "replyall";
+
 // A snippet's name as typed before the cursor: a word that opens with `;`. Whether it names one is for the list to say.
 export function wordBefore(body: string, caret: number): { from: number; word: string } | null {
   let from = caret;

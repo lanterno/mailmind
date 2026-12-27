@@ -6,7 +6,7 @@ import { EMPTY } from "../../lib/emptyWords";
 import { ApiError, post, refusalOf } from "../../lib/api/client";
 import type { RsvpDecision } from "../../lib/api/types";
 import { BriefPane, findSuggestions, inviteWhen, nextOf, repeats, SuggestionCard, upcomingQuery } from "../assistant";
-import { composing, guardLine, isMine, myAddresses, redirectOf, answer, forget, useDraftAhead, useDraftChip, canQuickReply, QUICK } from "../compose";
+import { composing, guardLine, isMine, myAddresses, redirectOf, answer, forget, useDraftAhead, useDraftChip, canQuickReply } from "../compose";
 import { createStore } from "../../lib/store";
 import { copyId, copyOf, copyQuery, type Copy } from "../../lib/copy";
 import { READ_ONLY_REFUSED, refusedReadOnly } from "../../lib/readOnly";
@@ -20,7 +20,9 @@ import { membersOf, readOn, type Member, type ThreadMessage } from "./members";
 import { Addressed, Chips, MessageHead, type Body } from "./MessageHead";
 import { MoreMenu } from "./MoreMenu";
 import { ReadMenu } from "./ReadMenu";
+import { ReplyBox } from "./ReplyBox";
 import { TrustLine } from "./TrustLine";
+import { peopleIn, replyLine } from "./words";
 import { snoozeAsk } from "../attention";
 
 export const readFocus = createStore(false);
@@ -70,15 +72,6 @@ function Answering({ to, thread, drafts, ai }: { to: Copy | null; thread: boolea
       <Cab ca="replyall" thread={thread} icon="replyall" label="Reply all" title="Reply all (a)" onClick={() => void composing.reply(to, true)}>All</Cab>
       <Cab ca="forward" thread={thread} icon="forward" label="Forward" title="Forward (f)" onClick={() => void composing.forward(to)} />
     </>
-  );
-}
-
-function QuickReplies({ to }: { to: Copy }) {
-  return (
-    <div className="qr-row" role="group" aria-label="Quick replies">
-      <span className="qr-k"><Icon name="reply" />Quick reply</span>
-      {QUICK.map((q) => <button key={q.key} className="qr" data-qr={q.key} onClick={() => void composing.quickReply(to, q.key)}>{q.chip}</button>)}
-    </div>
   );
 }
 
@@ -316,13 +309,13 @@ function MessageView({ copy, m }: { copy: Copy; m: Mailbox }) {
       <div className="rd-doc">
         {!d && row && !refusalOf(error) && (
           <>
-            <div className="rd-subj">{row.subject}</div>
+            <h2 className="rd-subj">{row.subject}</h2>
             <div className="rd-from"><span className="nm">{row.fromName}</span> <span className="ad">{row.fromAddr}</span></div>
           </>
         )}
         {d && (
           <>
-            <div className="rd-subj">{d.subject || "(no subject)"}</div>
+            <h2 className="rd-subj">{d.subject || "(no subject)"}</h2>
             <Chips d={d} row={row} />
             <MessageHead d={d} m={m} mine={mine} />
           </>
@@ -334,7 +327,7 @@ function MessageView({ copy, m }: { copy: Copy; m: Mailbox }) {
           </aside>
         )}
         <MailContent key={copyId(copy)} copy={copy} mine={mine} minHeight={400} whole />
-        {quick && <QuickReplies to={copy} />}
+        {d && !isDraft && <ReplyBox to={copy} keys={[copy.key]} line={replyLine({ name: d.from_name, addr: d.from_addr }, peopleIn(d.to), mine)} me={m.aliases[d.account] ?? ""} account={d.account} ai={ai} quick={Boolean(quick)} />}
         <UpNext m={m} canArchive={!isDraft} />
       </div>
     </>
@@ -370,6 +363,7 @@ function Turn({ m, gone, mine, startsOpen, openedOn, fresh, onOpen }: { m: Threa
       >
         <span className="av" style={{ "--h": avatarHue(m.from_addr || m.from_name) } as React.CSSProperties} aria-hidden="true">{initialsOf(m.from_name, m.from_addr)}</span>
         <span className="tnm">{m.from_name}</span>
+        {m.draft && <span className="tnew">Draft</span>}
         {!m.seen && !wasOpened && <span className="tnew">Unread</span>}
         {m.flagged && <span className="rflag" style={{ color: "var(--gold)" }}><Icon name="star" className="fill" /></span>}
         {m.has_attach && <span className="rflag" style={{ color: "var(--mute)" }}><Icon name="clip" /></span>}
@@ -449,7 +443,7 @@ function ConversationView({ opened, m }: { opened: { id: string; account: string
         {isError && !d && <div className="nores">Couldn’t load.</div>}
         {d && members.length > 0 && (
           <>
-            <div className="rd-subj">{members[0]!.m.subject || "(no subject)"} <span className="thr-n">{members.length} message{members.length === 1 ? "" : "s"}</span></div>
+            <h2 className="rd-subj">{members[0]!.m.subject || "(no subject)"} <span className="thr-n">{members.length} message{members.length === 1 ? "" : "s"}</span></h2>
             {ai && (
               <aside className="rd-aside" aria-label="About this conversation">
                 <AiCard about={m.openName} row={m.openRow} />
@@ -459,7 +453,7 @@ function ConversationView({ opened, m }: { opened: { id: string; account: string
             <div className="thread" id="thread">
               {members.map((x) => <Turn key={x.name} m={x.m} gone={Boolean(x.gone)} mine={mine} startsOpen={startsOpen(x)} openedOn={x.name === openedOn} fresh={settled !== undefined} onOpen={() => setOpenedByHand((was) => new Set(was).add(x.name))} />)}
             </div>
-            {quick && replyTo && <QuickReplies to={replyTo} />}
+            {latest && replyTo && <ReplyBox to={replyTo} keys={members.map((x) => x.m.key)} line={replyLine({ name: latest.from_name, addr: latest.from_addr }, latest.sent_to, mine)} me={m.aliases[opened.account] ?? ""} account={opened.account} ai={ai} quick={Boolean(quick)} />}
             <UpNext m={m} canArchive />
           </>
         )}

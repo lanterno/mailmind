@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { EMPTY } from "../lib/emptyWords";
 import { post, refusalOf } from "../lib/api/client";
 import { alone, copyId, type Copy } from "../lib/copy";
-import { composing, myAddresses } from "../features/compose/compose";
+import { myAddresses } from "../features/compose/compose";
 import { asking, keepLiteral, stopAsking, translating } from "../features/assistant/ask";
 import { AskPane } from "../features/assistant/AskPane";
 import { DoPanel } from "../features/assistant/Do";
@@ -11,7 +11,8 @@ import { backFromDigest, BriefRow } from "../features/assistant/Brief";
 import { READING, summarizing } from "../features/assistant/model";
 import { cameBack, lookedAt, NewMailPill } from "../features/assistant/NewMail";
 import { Panels } from "../features/assistant/Panels";
-import { ComposerModal, SendFloatView } from "../features/compose/Composer";
+import { ComposerHost, SendFloatView } from "../features/compose/Composer";
+import { composerHasKeys } from "../features/compose/place";
 import { clearMarks, readOnly, undo, type BulkVerb } from "../features/mailbox/actions";
 import { searchScope, setSearchScope } from "../features/mailbox/data";
 import { FirstRead } from "../features/mailbox/FirstRead";
@@ -161,7 +162,7 @@ function useKeys(m: Mailbox, commands: Command[]) {
   const chord = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (composing.isOpen() || guideOpen.get()) return;   // each has keys of its own
+      if (composerHasKeys(e.target as Element | null) || guideOpen.get()) return;   // each has keys of its own
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         paletteOpen.set(!paletteOpen.get());
@@ -409,7 +410,7 @@ export function App() {
       <SnoozeMenu onSnooze={m.snooze} onUnsnooze={m.unsnooze} />
       <Palette commands={commands} />
       <MoveTo m={m} />
-      <ComposerModal
+      <ComposerHost
         senders={m.digest?.send_accounts?.length ? m.digest.send_accounts : accounts}
         aliases={aliases}
         ai={m.digest?.ai?.engine !== "none"}

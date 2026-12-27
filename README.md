@@ -500,6 +500,9 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
 
 ### Compose & send
 
+- **A reply is written under its message.** A line at the message's foot, or `r`, opens it there, with the mail and the
+  list still in reach; **Pop out** takes it to a window as it stands, the cursor where it was. Opening another message, or
+  starting a new one, saves it to Drafts first, and `r` on the message brings it back. On a phone it has the whole screen.
 - **A durable outbox.** Queued mail survives a restart, goes out the moment its Undo
   window ends, retries with backoff (but not a refusal for good, such as an unknown recipient or a
   wrong password, which it gives up on at once), and surfaces failures at once on the outbox

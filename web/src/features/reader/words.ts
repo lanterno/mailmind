@@ -1,5 +1,6 @@
 // What a message's head and its trust line say, as the Mac's `MessageWords` says it.
 import { isMine } from "../../lib/mine";
+import { calling } from "../../lib/text";
 import type { SenderFacts } from "../discovery";
 
 // A header's list of people, a comma inside a quoted name kept in it.
@@ -16,6 +17,20 @@ export function toWhom(to: string, mine: ReadonlySet<string>, draft = false): st
   if (!first || (!draft && all.some((p) => isMine(addressOf(p), mine)))) return `to you${more}`;
   return `to ${nameOf(first) || addressOf(first)}${more}`;
 }
+
+// Whom a reply goes on to: who wrote the message, or for one of your own the first it went to who isn't you, whom you follow up with. By
+// their first name, an organisation whole, else the address.
+interface Person { name?: string | null; addr: string | null }
+
+export function replyLine(from: Person, sentTo: Person[], mine: ReadonlySet<string>): string {
+  const yours = isMine((from.addr ?? "").toLowerCase(), mine);
+  const to = yours ? sentTo.find((p) => p.addr && !isMine(p.addr.toLowerCase(), mine)) : from;
+  const said = to && (calling(to.name, to.addr) ?? to.addr);
+  return said ? `${yours ? "Follow up with" : "Reply to"} ${said}…` : "Reply…";
+}
+
+// A header's people, by name and address.
+export const peopleIn = (header: string): Person[] => people(header).map((p) => ({ name: nameOf(p), addr: addressOf(p) }));
 
 // When a message came, from its own header, by the clock and the calendar of whoever reads it; as the header wrote it where it is no
 // date a browser reads.
