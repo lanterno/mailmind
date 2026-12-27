@@ -230,7 +230,7 @@ final class MailRowCell: NSTableCellView {
     /// could see, never on a button a hover state set a moment ago and the screen hasn't shown yet.
     private var drew = (acts: false, check: false)
 
-    /// Each line's text, set once when the row is shown.
+    /// Each line's text, set once when the row is shown; the snippet's, as it first draws.
     private struct Lines {
         /// Whom the row names: the sender, or for your own mail whom it went to (`RowWords.who`).
         var named: RowWords.Who
@@ -243,7 +243,7 @@ final class MailRowCell: NSTableCellView {
         /// The summary's width on one line, measured as the table measures it for the row's height.
         var gistWidth: Float?
         var amount: TextLine?
-        var preview: TextLine?
+        var preview: CutLine?
         var chips: [(chip: RowWords.Chip, text: TextLine)]
         var initials: TextLine
         var head: TextLine?
@@ -279,16 +279,16 @@ final class MailRowCell: NSTableCellView {
             let unread = row.unread
             let named = RowWords.who(row, mine: look.mine)
             let third = RowWords.third(row)
-            var gist: NSAttributedString?, gistWidth: Float?, amount: TextLine?, preview: TextLine?
+            var gist: NSAttributedString?, gistWidth: Float?, amount: TextLine?, preview: CutLine?
             switch third {
             case .gist(let text):
                 gist = RowFaces.gistText(text)
                 gistWidth = RowFaces.gistWidth(text)
             case .amount(let money, let snippet):
                 amount = TextLine(money, RowFaces.amount)
-                preview = TextLine(" · " + snippet, RowFaces.preview)
+                preview = CutLine(" · " + snippet, RowFaces.preview)
             case .preview(let snippet):
-                preview = TextLine(snippet, RowFaces.preview)
+                preview = CutLine(snippet, RowFaces.preview)
             }
             return Lines(
                 named: named,
