@@ -63,11 +63,12 @@ on = "Apple M5 Mac, macOS 26.4, Xcode 26.6, 2026-11-13"
 [apple.mac_frame_p95_ms]
 what = "the main thread's busy time per run-loop pass while scrolling, 95th percentile"
 limit = 8.0
-measured = 5.85
-on = "Apple M5 Mac, macOS 26.4, Xcode 26.6, 2026-11-13"
-# The worst of three: 3.3 ms on a fast scroll, 5.85 ms bringing a new screen in every frame through all 100,000,
-# 5.8 ms on far jumps. An NSTableView with one row height, its rows drawn with Core Text. Measured with the app held
-# awake, as a person scrolling has it in front: behind a locked screen macOS naps it to about half speed (15.6 ms).
+measured = 7.84
+on = "Apple M5 Mac, macOS 26.4, Xcode 26.6, 2026-12-27"
+# The worst of three: 3.6 ms on a fast scroll, 4.9 ms bringing a new screen in every frame through all 100,000, 7.84 ms
+# on far jumps, each the mean of three runs behind a locked screen. An NSTableView with one row height, its rows drawn
+# with Core Text. Measured with the app held awake, as a person scrolling has it in front: behind a locked screen macOS
+# naps it to about half speed (15.6 ms).
 # SwiftUI's List, held awake the same way, took 9.2, 19.6 and 75.7 ms; the 296 ms first recorded was it napped.
 
 [apple.core_size_mb]
