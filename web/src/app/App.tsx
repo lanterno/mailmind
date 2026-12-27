@@ -290,11 +290,13 @@ export function App() {
   const screener = useScreener(screening ? m.account : undefined);
   const toScreen = screener.data?.total ?? 0;
   const laneNoun = lane === "feed" ? "newsletter" : "receipt";
+  // The Inbox's tabs count its mail, so its count line shows only while its folder is still being read.
+  const tabbed = inInbox && !searching, filling = list.syncing || list.catchingUp;
   const count = screening ? `${toScreen} to screen` : lane
     ? `${listed} ${laneNoun}${listed === 1 ? "" : "s"}`
     : searching
     ? `${listed} result${listed === 1 ? "" : "s"}`
-    : `${listed} ${noun}${listed === 1 ? "" : "s"}${list.syncing || list.catchingUp ? " · reading the rest…" : ""}`;
+    : `${listed} ${noun}${listed === 1 ? "" : "s"}${filling ? " · reading the rest…" : ""}`;
 
   let empty: React.ReactNode = <div className="nores">{searching ? EMPTY.matches : m.source?.kind === "digest" ? EMPTY.digest : EMPTY.list}</div>;
   if (m.digestFailed) empty = <div className="nores">Couldn’t reach the server. <button className="btn-retry" id="dgRetry" onClick={m.retryDigest}>Retry</button></div>;
@@ -302,7 +304,7 @@ export function App() {
   else if (list.isError) empty = <div className="nores" role="status">{searching ? "Search failed." : "Couldn’t load messages."} <button className="btn-retry" onClick={() => void list.refetch()}>Retry</button></div>;
   else if (list.isPending && source) empty = <div className="nores" role="status">Loading…</div>;
   else if (list.error) empty = <div className="nores">{list.error}</div>;
-  else if (inInbox && !searching && tab !== "all" && (list.held?.counts ? list.held.counts.everything > 0 : all.length)) empty = <div className="nores">{tab === "needs" ? (summarizing(m.digest?.ai) ? READING : EMPTY.needsYou) : EMPTY.unread} Everything else is in <button className="linkbtn" onClick={() => setInboxTab("all")}>Everything</button>.</div>;
+  else if (tabbed && tab !== "all" && (list.held?.counts ? list.held.counts.everything > 0 : all.length)) empty = <div className="nores">{tab === "needs" ? (summarizing(m.digest?.ai) ? READING : EMPTY.needsYou) : EMPTY.unread} Everything else is in <button className="linkbtn" onClick={() => setInboxTab("all")}>Everything</button>.</div>;
   else if (list.syncing) empty = <FirstRead />;
   else if (list.syncFailed) empty = <div className="nores" role="status">Couldn’t sync this folder. <button className="btn-retry" onClick={() => void list.refetch()}>Retry</button></div>;
 
@@ -348,7 +350,7 @@ export function App() {
                 <button className="ctx-save" onClick={() => go({ source: backFromDigest(accounts), opened: null })}>‹ Inbox</button>
               </div>
             )}
-            {inInbox && !searching && (
+            {tabbed && (
               <div className="lh-tabs" id="lhTabs" role="tablist" aria-label="Inbox">
                 {TABS.map(([id, label], i) => (
                   <button
@@ -375,13 +377,13 @@ export function App() {
                 ))}
               </div>
             )}
-            {!documents && <div className="lh-row"><span id="count">{asked ? (asked.state === "loading" ? "asking…" : asked.state === "answer" ? `${asked.answer.sources?.length ?? 0} source${asked.answer.sources?.length === 1 ? "" : "s"}` : "") : (screening ? screener.isSuccess : list.isSuccess) ? count : "—"}</span></div>}
+            {!documents && <div className={tabbed && !filling ? "visually-hidden" : "lh-row"}><span id="count">{asked ? (asked.state === "loading" ? "asking…" : asked.state === "answer" ? `${asked.answer.sources?.length ?? 0} source${asked.answer.sources?.length === 1 ? "" : "s"}` : "") : (screening ? screener.isSuccess : list.isSuccess) ? count : "—"}</span></div>}
           </div>
           <BulkBar m={m} />
           <NewMailPill />
           {asked ? <AskPane at={asked} m={m} /> : documents ? <Hub m={m} /> : screening ? <ScreenerPane account={m.account} /> : lane === "feed" ? <FeedRiver m={m} /> : lane === "papertrail" ? <PaperTrail m={m} /> : <MessageList
             key={where}
-            above={inInbox && !searching ? <BriefRow m={m} /> : null}
+            above={tabbed ? <BriefRow m={m} /> : null}
             rows={rows}
             held={windowOf(list)}
             mine={myAddresses(m.digest)}

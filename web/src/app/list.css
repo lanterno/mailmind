@@ -19,8 +19,9 @@
   .lh-title{flex:1;min-width:0;margin:0;font:700 21px/1.1 var(--font-display);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .listhead:has(>.client-ctx:not(:empty)) :is(.lh1,.lh-tabs){display:none}
   .lh1:has(>.lh-title:empty){display:none}
-  /* the Inbox's three tabs; their counts stand in for the count line */
+  /* the Inbox's three tabs; their counts stand in for the count line, but while the folder is still being read */
   .lh-tabs{display:flex;gap:2px;margin:2px -7px -8px}
+  .lh-tabs~.lh-row{margin-top:10px}
   .lh-tab{position:relative;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 9px;border:0;background:none;color:var(--mute);
     font:700 13.5px/1 var(--font-ui);cursor:pointer}
   .lh-tab:hover,.lh-tab[aria-selected="true"]{color:var(--ink)}
