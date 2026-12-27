@@ -7,7 +7,7 @@ import type { AccountType, CredentialStyle } from "../../lib/api/types";
 
 // The types the connection form fills in, by the words it shows them in. GentleMail is the Mac app's own form's, and the
 // install's mailbox (`install`) is the webmail's, which no one adds.
-const TYPE_WORDS: Partial<Record<AccountType, string>> = { gmail: "Gmail", imap: "Other IMAP", proton: "Proton" };
+export const TYPE_WORDS: Partial<Record<AccountType, string>> = { gmail: "Gmail", imap: "Other IMAP", proton: "Proton" };
 
 // The credential styles a person chooses among, by their words: the Bridge's password goes with a Proton account, not
 // chosen, and a sign-in, with the account's provider (`signed_in`) or a webmail person's (`session`), is no choice at all.
@@ -45,8 +45,8 @@ export const testing = (shell: Shell | undefined) =>
 // Where a person's mail and settings are, for the words that say so.
 export const here = (shell: Shell | undefined) => (inWebmail(shell) ? "on the server" : "on this Mac");
 
-// What the Settings header says of where the connections and preferences are kept.
+// What Settings says of where the accounts and preferences are kept.
 export const settingsKept = (shell: Shell | undefined) =>
   inWebmail(shell)
-    ? "Kept for you on this webmail’s server"
-    : "Stored locally in mailmind.config.json · never leaves this machine";
+    ? "Kept for you on this webmail’s server."
+    : "Kept on this computer.";

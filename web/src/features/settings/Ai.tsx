@@ -20,8 +20,9 @@ import { createStore } from "../../lib/store";
 import { toast } from "../../lib/toast";
 import { Icon } from "../../lib/ui/Icon";
 import { useDigest } from "../mailbox";
-import { aiOffered, aiParts, BILLING, billOfRecord, CHOSEN_ELSEWHERE, CONTEXT_STEP, GET_OLLAMA, keepKey, localFound, localMenu, localPicked, modelChoices, modelsUsed, NEEDS, providerChanges, spentOver, SUGGESTED_MODEL, summariesWaiting, urlToSave, wanting } from "./aiChoices";
+import { aiKept, aiOffered, aiParts, BILLING, billOfRecord, CHOSEN_ELSEWHERE, CONTEXT_STEP, GET_OLLAMA, keepKey, localFound, localMenu, localPicked, modelChoices, modelsUsed, NEEDS, providerChanges, spentOver, SUGGESTED_MODEL, summariesWaiting, urlToSave, wanting } from "./aiChoices";
 import { Check } from "./Check";
+import { Page } from "./Page";
 import { keptIn, keptShort } from "./offered";
 import { useStepBack } from "./useStepBack";
 
@@ -278,7 +279,7 @@ export function AiForm() {
   const parts = new Set(aiParts(p.ai_enabled));
   const sends = sendsOf(ai, p, provider);
   return (
-    <div className="set-body" id="aiBody">
+    <Page id="aiBody" name="AI" lede="Who writes the summaries, the brief and the drafts, and what a day of it may cost." kept={aiKept(shell)}>
       <div className="set-form">
         <Check checked={p.ai_enabled} onChange={(ai_enabled) => setPrefs({ ai_enabled }, inForce)}>AI mode</Check>
         <div className="set-help">Summaries, the brief, drafts and Ask. Off, MailMind sends nothing to any AI service.</div>
@@ -410,6 +411,6 @@ export function AiForm() {
           <div className="set-help" id="aiDraftAhead">Written while you’re using MailMind, within the daily limit, so a reply is ready when you open the message. Off, a reply is drafted only when you ask for one. {draftAheadSends(sends)}</div>
         </div>
       )}
-    </div>
+    </Page>
   );
 }

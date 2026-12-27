@@ -17,7 +17,7 @@ export const EMPTY = {
   noFile: "No files match.",
   noDocuments: "No documents found in your synced mail.",
   commitments: "No open commitments — you’re on top of it.",
-  connections: "No email connections yet.",
+  connections: "No email accounts yet.",
   flooding: "No sender is flooding you right now.",
   activity: "No activity yet.",
 } as const;

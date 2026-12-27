@@ -21,9 +21,9 @@ import { useDigest } from "../mailbox";
 import { syncNow } from "../status";
 import { settingsOpen, settingsSection, type SettingsSection } from "../../lib/settingsOpen";
 import { AiForm } from "./Ai";
-import { aiKept } from "./aiChoices";
-import { here, keptIn, keptShort, settingsKept, stylesOffered, testing, typesOffered, type Chosen } from "./offered";
-import { PreferencesForm } from "./Preferences";
+import { here, keptIn, keptShort, settingsKept, stylesOffered, testing, TYPE_WORDS, typesOffered, type Chosen } from "./offered";
+import { Page } from "./Page";
+import { NotificationsForm, PreferencesForm } from "./Preferences";
 import { outgoingBits, outgoingOf, type Security } from "./outgoing";
 import { Seg } from "./Seg";
 import { SIGNS_IN_WITH, SignIn } from "./SignIn";
@@ -257,7 +257,7 @@ export function ConnectionForm({ row, signatureDefault, done, cancel, shell }: {
     <div className="set-form" ref={inside}>
       <label className="lbl" htmlFor="setEmail">Email</label>
       <input type="email" id="setEmail" value={email} readOnly={Boolean(row)} placeholder="you@example.com" onChange={(e) => setEmail(e.target.value)} />
-      {row && <div className="set-help">Identity is fixed — remove and re-add to change the address.</div>}
+      {row && <div className="set-help">To use another address, remove this account and add that one.</div>}
       {type && !unsupported && !signsIn && types.some(([t]) => t === type) && (
         <>
           <div className="lbl">Type</div>
@@ -326,7 +326,7 @@ export function ConnectionForm({ row, signatureDefault, done, cancel, shell }: {
       <div className="formbar">
         {(row || !signsIn) && <button className="set-mini" disabled={unsupported || testsOnceAdded} title={testsOnceAdded ? "Add the account, then test it." : undefined} onClick={test}>Test connection</button>}
         <button className="abtn" style={{ marginLeft: "auto" }} onClick={cancel}>Cancel</button>
-        {(row || !signsIn) && <button className="abtn prim" disabled={saving || unsupported} onClick={() => void save()}>{saving ? "Saving…" : "Save connection"}</button>}
+        {(row || !signsIn) && <button className="abtn prim" disabled={saving || unsupported} onClick={() => void save()}>{saving ? "Saving…" : "Save account"}</button>}
       </div>
       <div className="set-tested"><TestResult t={tested} /></div>
     </div>
@@ -383,7 +383,7 @@ function HealthLine({ h, email, signsIn, again }: { h: Health | undefined; email
       </div>
     );
   }
-  if (h.last_ok_ts) return <div className="set-health ok">✓ synced {relWhen(h.last_ok_ts)} · {h.sync_count} sync{h.sync_count === 1 ? "" : "s"}</div>;
+  if (h.last_ok_ts) return <div className="set-health ok">✓ Synced {relWhen(h.last_ok_ts)}</div>;
   return null;
 }
 
@@ -430,13 +430,12 @@ function ConnectionRow({ r, h, live, status, edit, again, testNow, testing, shel
   };
   return (
     <div className={r.disabled ? "set-row disabled" : "set-row"} data-email={r.email}>
-      <div className={`chip-dot ${status}`} style={{ color: `hsl(${avatarHue(r.email)} var(--mono-s) var(--mono-l))` }}>{(label[0] || "?").toUpperCase()}<span className="led" /></div>
+      <div className={`chip-dot ${status}`} style={{ "--h": avatarHue(r.email) } as React.CSSProperties}>{(label[0] || "?").toUpperCase()}<span className="led" /></div>
       <div className="who">
         <div className="nm">{r.alias || <span className="noalias">{shortAddress(r.email)} · no alias</span>}</div>
         <div className="em">{r.email}</div>
         <div className="meta2">
-          <span className="set-tag">{r.type}</span>
-          {r.type === "imap" && <span>{r.host}:{r.port}{r.starttls ? " · STARTTLS" : ""}</span>}
+          {r.type === "imap" ? <span>{r.host}</span> : TYPE_WORDS[r.type as AccountType] && <span>{TYPE_WORDS[r.type as AccountType]}</span>}
           <Credentials c={credentialOf(r)} shell={shell} />
           {r.disabled && <span>· disabled</span>}
         </div>
@@ -454,8 +453,8 @@ function ConnectionRow({ r, h, live, status, edit, again, testNow, testing, shel
       </div>
       <div className="acts">
         {live?.error
-          ? <span className="set-count" style={{ color: "var(--err)" }}>{live.error.slice(0, 18)}</span>
-          : live?.in_inbox != null && <span className="set-count" style={{ color: "var(--mute)" }}>{live.in_inbox}</span>}
+          ? <span className="set-count" style={{ color: "var(--err)" }} title={live.error}>Can’t connect</span>
+          : live?.in_inbox != null && <span className="set-count" style={{ color: "var(--mute)" }}>{live.in_inbox.toLocaleString()} in the Inbox</span>}
         <button className="set-mini" onClick={edit}>Edit</button>
         <button className="set-mini" onClick={() => void testConnection({ email: r.email }, setTested, shell)}>Test</button>
         {/* The install's mailbox is the one a person signed in with, which only the install takes away. */}
@@ -520,53 +519,51 @@ export function Connections() {
   const healthOf = (email: string) => health.data?.accounts?.find((a) => a.account === email);
   const liveOf = (email: string) => stats.data?.accounts?.find((a) => a.account === email) as unknown as Live | undefined;
   const statusOf = (email: string) => (liveOf(email)?.error ? "error" : ((digest?.status ?? {}) as unknown as Record<string, { health?: string } | undefined>)[email]?.health ?? "");
+  const add = adds && <button className="set-add" id="setAdd" onClick={() => setEditing("new")}>+ Add an account</button>;
   let body: React.ReactNode;
   if (editing !== null) {
     body = <ConnectionForm key={editing} row={editing === "new" ? null : rows.find((r) => r.email === editing) ?? null} signatureDefault={accounts.data?.signature_default ?? ""} done={saved} cancel={() => setEditing(null)} shell={shell} />;
-  } else if (accounts.isError) body = <div className="nores" style={{ padding: 30 }}>Couldn’t load your connections.</div>;
-  else if (accounts.isPending) body = <div className="nores" role="status" style={{ padding: 30 }}>Loading…</div>;
+  } else if (accounts.isError) body = <><div className="nores" style={{ padding: 30 }}>Couldn’t load your accounts.</div>{add}</>;
+  else if (accounts.isPending) body = <><div className="nores" role="status" style={{ padding: 30 }}>Loading…</div>{add}</>;
   else {
     body = (
       <>
-        <Backup shell={shell} />
         {!rows.length && <div className="nores" style={{ padding: 36 }}>{EMPTY.connections}{adds && <><br />Add one to get started.</>}</div>}
-        {rows.map((r) => <ConnectionRow key={r.email} r={r} h={healthOf(r.email ?? "")} live={liveOf(r.email ?? "")} status={statusOf(r.email ?? "")} edit={() => setEditing(r.email)} again={again} testNow={r.email === testNext} testing={tested} shell={shell} />)}
+        <div className="set-card">
+          {rows.map((r) => <ConnectionRow key={r.email} r={r} h={healthOf(r.email ?? "")} live={liveOf(r.email ?? "")} status={statusOf(r.email ?? "")} edit={() => setEditing(r.email)} again={again} testNow={r.email === testNext} testing={tested} shell={shell} />)}
+          {add}
+        </div>
+        <Backup shell={shell} />
       </>
     );
   }
   return (
-    <>
-      <div className="set-body" id="setList">{body}</div>
-      <div className="set-foot">
-        <span className="set-hint" id="setHint">{rows.length} connection{rows.length === 1 ? "" : "s"}</span>
-        {adds && <button className="set-add" id="setAdd" onClick={() => setEditing("new")}>+ Add a connection</button>}
-      </div>
-    </>
+    <Page id="setList" name="Accounts" lede={inWebmail(shell) ? "The mailbox you signed in with." : "Your mail accounts, and how each is doing."} kept={settingsKept(shell)}>
+      {body}
+    </Page>
   );
 }
 
-const SECTION_TITLE: Record<SettingsSection, string> = { connections: "Email connections", preferences: "Preferences", ai: "AI" };
+// The places, down the side in this order, or across the top of a narrow window.
+const PLACES: { id: SettingsSection; icon: string; name: string; page: () => React.ReactNode }[] = [
+  { id: "connections", icon: "mail", name: "Accounts", page: () => <Connections /> },
+  { id: "preferences", icon: "sliders", name: "General", page: () => <PreferencesForm /> },
+  { id: "notifications", icon: "bell", name: "Notifications", page: () => <NotificationsForm /> },
+  { id: "ai", icon: "wind", name: "AI", page: () => <AiForm /> },
+];
 
 export function Home() {
   const section = settingsSection.useValue();
-  const shell = useShell();
   return (
-    <Tabs className="set-home" selectedKey={section} onSelectionChange={(k) => settingsSection.set(k as SettingsSection)}>
+    <Tabs className="set-home" orientation="vertical" selectedKey={section} onSelectionChange={(k) => settingsSection.set(k as SettingsSection)}>
       <div className="set-head">
-        <div>
-          <h3 id="setTitle">{SECTION_TITLE[section]}</h3>
-          <div className="set-sub" id="setSub">{section === "ai" ? aiKept(shell) : settingsKept(shell)}</div>
-        </div>
+        <h3 id="setTitle">Settings</h3>
         <button className="x" id="setClose" aria-label="Close" onClick={() => settingsOpen.set(false)}>✕</button>
       </div>
-      <TabList className="set-tabs" aria-label="Settings">
-        <Tab id="connections" className="set-tab">Connections</Tab>
-        <Tab id="preferences" className="set-tab">Preferences</Tab>
-        <Tab id="ai" className="set-tab">AI</Tab>
+      <TabList className="set-places" aria-label="Settings">
+        {PLACES.map(({ id, icon, name }) => <Tab key={id} id={id} className="set-place"><Icon name={icon} /> {name}</Tab>)}
       </TabList>
-      <TabPanel id="connections" className="set-panel"><Connections /></TabPanel>
-      <TabPanel id="preferences" className="set-panel"><PreferencesForm /></TabPanel>
-      <TabPanel id="ai" className="set-panel"><AiForm /></TabPanel>
+      {PLACES.map(({ id, page }) => <TabPanel key={id} id={id} className="set-panel">{page()}</TabPanel>)}
     </Tabs>
   );
 }
@@ -577,7 +574,7 @@ export function Settings() {
   return (
     <ModalOverlay className="settings show" isOpen={open} isDismissable onOpenChange={settingsOpen.set}>
       <Modal className="modal-through">
-        <Dialog aria-labelledby="setTitle" className="set-box"><Home /></Dialog>
+        <Dialog aria-labelledby="setTitle" className="set-box set-window"><Home /></Dialog>
       </Modal>
     </ModalOverlay>
   );

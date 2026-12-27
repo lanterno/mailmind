@@ -3,10 +3,13 @@ import { Input, Label, NumberField } from "react-aria-components";
 import { LIMITS } from "../../lib/api/limits.gen";
 import type { Density } from "../../lib/api/types";
 import { entries } from "../../lib/entries";
+import { useShell } from "../../lib/api/shell";
 import { prefs, setPrefs } from "../../lib/prefs";
 import { THEME_LABEL } from "../../lib/theme";
 import { Check } from "./Check";
 import { ImageSendersForm } from "./ImageSenders";
+import { settingsKept } from "./offered";
+import { Page } from "./Page";
 import { Seg } from "./Seg";
 import { useStepBack } from "./useStepBack";
 
@@ -26,7 +29,7 @@ export function PreferencesForm() {
   const p = prefs.useValue();
   useStepBack();
   return (
-    <div className="set-body" id="prefsBody">
+    <Page id="prefsBody" name="General" lede="How MailMind looks, sends and takes the keyboard." kept={settingsKept(useShell())}>
       <div className="set-form">
         <div className="lbl">Appearance</div>
         <div className="pref-line">
@@ -56,7 +59,20 @@ export function PreferencesForm() {
       </div>
       <ImageSendersForm />
       <div className="set-form">
-        <div className="lbl">Notifications</div>
+        <div className="lbl">Keyboard</div>
+        <Check checked={p.single_keys} onChange={(single_keys) => setPrefs({ single_keys })}>Single-key shortcuts</Check>
+      </div>
+    </Page>
+  );
+}
+
+export function NotificationsForm() {
+  const p = prefs.useValue();
+  useStepBack();
+  return (
+    <Page id="notifyBody" name="Notifications" lede="What MailMind tells you of while you’re elsewhere, and when it stays quiet." kept={settingsKept(useShell())}>
+      <div className="set-form">
+        <div className="lbl">Desktop notifications</div>
         <Check checked={p.notify_new_mail} onChange={(notify_new_mail) => setPrefs({ notify_new_mail })}>New mail</Check>
         <Check checked={p.notify_meetings} onChange={(notify_meetings) => setPrefs({ notify_meetings })}>A meeting about to start</Check>
         <Check checked={p.quiet_hours} onChange={(quiet_hours) => setPrefs({ quiet_hours })}>Quiet hours</Check>
@@ -68,10 +84,6 @@ export function PreferencesForm() {
         )}
         <div className="set-help">A desktop notification goes only while this tab is in the background and your browser allows it. In quiet hours, by this computer’s clock, none goes.</div>
       </div>
-      <div className="set-form">
-        <div className="lbl">Keyboard</div>
-        <Check checked={p.single_keys} onChange={(single_keys) => setPrefs({ single_keys })}>Single-key shortcuts</Check>
-      </div>
-    </div>
+    </Page>
   );
 }

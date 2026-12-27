@@ -713,8 +713,8 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   MailMind upgrades (and in the Mac app that a copy Start Fresh kept stays until you delete it), and that deleting the
   files in that folder removes them now. The Mac app's dialog also
   warns first when the account has sends that haven't gone or drafts not yet on its server, which are only on this Mac.
-- **Per-account sync health.** Settings shows last successful sync, sync count, or a
-  coarse error kind per connection, with a `↻ Retry` button — plus a dismissible
+- **Per-account sync health.** Settings shows when each account last synced, or a
+  coarse kind of what stopped it, with a `↻ Retry` button — plus a dismissible
   banner naming any accounts that couldn't connect. Trouble that may pass (a connection lost after sleep or a change
   of Wi-Fi, a timeout, a server busy for now) shows only once the next sync fails too, or three minutes on; a refused
   password or a changed certificate shows at once.
@@ -870,6 +870,7 @@ from invites in any folder. Everything else waits for you to ask, or for one of 
   reduced-motion mode, and a "disable single-key shortcuts" toggle for voice and
   switch users.
 
+- **Settings has a place for each thing:** Accounts, General, Notifications and AI, down its side, or across the top of a phone.
 - **Preferences live in Settings,** kept in your config file so they outlive a browser-data clear: Comfortable,
   Cozy or Compact rows, high contrast, what notifies you and quiet hours, and the AI's daily limit.
 - **Rows work on hover.** Star and Mark read join Archive, Delete and Snooze, and resting on a
