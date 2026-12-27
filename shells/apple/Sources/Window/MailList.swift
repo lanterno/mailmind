@@ -746,8 +746,12 @@ final class MailListModel {
     @discardableResult
     private func hold(_ places: Range<Int>, of total: Int, sent: [Int: MessageRow], also: [Int: MessageRow],
                       read: Int? = nil) -> Bool {
-        let next = also.merging(sent) { _, sent in sent }.filter { places.contains($0.key) }
-        guard next.count == places.count else { return false }
+        var next: [Int: MessageRow] = [:]
+        next.reserveCapacity(places.count)
+        for place in places {
+            guard let row = sent[place] ?? also[place] else { return false }
+            next[place] = row
+        }
         redrawing {
             rows = next
             holds = places
