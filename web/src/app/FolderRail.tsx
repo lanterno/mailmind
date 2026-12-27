@@ -88,6 +88,12 @@ export function viewQuery(v: { q: string; dynamic?: string | null }, now = new D
   return `after:${new Date(now.getTime() - 7 * 864e5).toISOString().slice(0, 10)}`;
 }
 
+// An icon to each built-in view, so the rail folded to icons still tells them apart; a person's own is a search.
+const VIEW_ICON: Record<string, string> = {
+  __unread__: "mail", __flagged__: "star", __attach__: "clip", __last7__: "cal", __lane_feed__: "book", __lane_papertrail__: "receipt",
+  __lane_notifications__: "bell", __lane_action__: "todo", __lane_finance__: "card",
+};
+
 function Views({ source, account }: { source: ListSource | null; account: string }) {
   const qc = useQueryClient();
   const { data } = useViews();
@@ -123,7 +129,7 @@ function Views({ source, account }: { source: ListSource | null; account: string
               go({ source: to, opened: null });
             }}
           >
-            <span className="ic2"><Icon name={lane === "feed" ? "book" : lane === "papertrail" ? "receipt" : "search"} /></span><span className="fn">{v.name}</span>
+            <span className="ic2"><Icon name={VIEW_ICON[v.id] ?? "search"} /></span><span className="fn">{v.name}</span>
           </a>
         );
         // A link can't hold a button, or a keyboard and a screen reader couldn't reach it, so the two sit side by side.
