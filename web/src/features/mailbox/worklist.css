@@ -39,7 +39,7 @@
   .racts{display:none}
   .racts .del:hover{background:color-mix(in srgb,var(--err) 14%,transparent);color:var(--err)}
   @media (hover:hover) and (min-width:821px){
-    .row.cmsg:hover .racts{display:flex;position:absolute;right:6px;top:6px;gap:1px;padding:2px 2px 2px 10px;border-radius:var(--r-sm);background:var(--hover)}
+    .row.cmsg:hover .racts{display:flex;position:absolute;right:6px;top:3px;gap:1px;padding:0 2px 0 10px;border-radius:var(--r-sm);background:var(--hover)}
     .row.cmsg.sel:hover .racts{background:var(--sel)}
     .row.cmsg.marked:hover .racts{background:color-mix(in srgb,var(--primary-wash) 60%,var(--panel))}
   }
@@ -47,5 +47,5 @@
     border-radius:var(--r-pill);padding:0 6px;min-width:16px;text-align:center;font-variant-numeric:tabular-nums}
 .rows-box:focus{outline:none}
 .rows-box:focus-visible .row.sel{outline:2px solid var(--primary);outline-offset:-2px}
-.racts .ract{width:30px;height:30px;display:grid;place-items:center;border:none;background:none;border-radius:var(--r-sm); color:var(--mute);font-size:14px;cursor:pointer;transition:background var(--t-fast),color var(--t-fast)}
+.racts .ract{width:28px;height:26px;display:grid;place-items:center;border:none;background:none;border-radius:var(--r-sm); color:var(--mute);font-size:14px;cursor:pointer;transition:background var(--t-fast),color var(--t-fast)}
 .racts .ract:hover{background:var(--panel-hi);color:var(--ink)}
