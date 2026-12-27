@@ -68,9 +68,12 @@ final class Measure {
         // Jumps far up and down, as a jump to a date would make them: the row straight to the top.
         let jumps = MainThreadBusy()
         jumps.start()
-        for target in [0, 99_950, 50_000, 12_345, 87_654, 25_000, 75_000, 1_000, 99_000, 60_000, 33_333, 0] {
-            scroll(toRow: min(target, model.total - 1), rows: model.total)
-            try? await Task.sleep(for: .milliseconds(300))
+        // Three times round: with a round's sixty passes, the 95th percentile is its third slowest, which chance moves.
+        for _ in 0..<3 {
+            for target in [0, 99_950, 50_000, 12_345, 87_654, 25_000, 75_000, 1_000, 99_000, 60_000, 33_333, 0] {
+                scroll(toRow: min(target, model.total - 1), rows: model.total)
+                try? await Task.sleep(for: .milliseconds(300))
+            }
         }
         jumps.stop()
         jumps.report("jumps")
