@@ -132,14 +132,13 @@ final class MessageCell: NSView {
     private static let caption = NSFont.preferredFont(forTextStyle: .caption1)
     private static let paperclip = symbol("paperclip", .secondaryLabelColor)
     private static let flag = symbol("flag.fill", .systemOrange)
-    private static let ellipsis = Line("\u{2026}", caption)
 
     private(set) var row: MessageRow?
     private var shown = false
-    private var sender: Line?
-    private var date: Line?
-    private var subject: Line?
-    private var snippet: Line?
+    private var sender: TextLine?
+    private var date: TextLine?
+    private var subject: TextLine?
+    private var snippet: TextLine?
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 400, height: Self.height))
@@ -157,10 +156,10 @@ final class MessageCell: NSView {
         guard !shown || row != self.row else { return }
         shown = true
         self.row = row
-        sender = row.map { Line($0.sender, $0.unread ? Self.bodyBold : Self.body) }
-        date = row.map { Line(RowDate.text($0.date), Self.caption) }
-        subject = row.map { Line($0.subject, Self.subheadline) }
-        snippet = row.map { Line($0.snippet, Self.caption) }
+        sender = row.map { TextLine($0.sender, $0.unread ? Self.bodyBold : Self.body) }
+        date = row.map { TextLine(RowDate.text($0.date), Self.caption) }
+        subject = row.map { TextLine($0.subject, Self.subheadline) }
+        snippet = row.map { TextLine($0.snippet, Self.caption) }
         needsDisplay = true
     }
 
@@ -230,38 +229,6 @@ final class MessageCell: NSView {
             .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
         return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(configuration)
             ?? NSImage()
-    }
-
-    /// One line of text, set once when the row is shown and cut short with an ellipsis when it is too wide.
-    /// Its colour is taken from the context when it draws, so it follows light and dark.
-    @MainActor
-    private struct Line {
-        let line: CTLine
-        let width: CGFloat
-
-        init(_ text: String, _ font: NSFont) {
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: font,
-                NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,
-            ]
-            line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
-            width = ceil(CTLineGetTypographicBounds(line, nil, nil, nil))
-        }
-
-        func draw(in context: CGContext, x: CGFloat, baseline: CGFloat, width available: CGFloat, color: NSColor,
-                  mirrored: (NSRect) -> NSRect) {
-            guard available > 0 else { return }
-            var shown = line
-            if width > available {
-                guard let cut = CTLineCreateTruncatedLine(line, available, .end, MessageCell.ellipsis.line) else { return }
-                shown = cut
-            }
-            let drawn = width > available ? available : width
-            let origin = mirrored(NSRect(x: x, y: baseline, width: drawn, height: 0)).minX
-            context.setFillColor(color.cgColor)
-            context.textPosition = CGPoint(x: origin, y: baseline)
-            CTLineDraw(shown, context)
-        }
     }
 }
 #endif
