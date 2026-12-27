@@ -320,8 +320,9 @@ final class MailListModel {
         for copy in settled { answered.removeValue(forKey: copy) }
     }
 
-    /// The rows shown, by where each is shown.
+    /// The rows shown, by where each is shown: with none left out, those held as they are, uncopied.
     private func shownRows() -> [Int: MessageRow] {
+        guard !hiddenAt.isEmpty else { return rows }
         var shown: [Int: MessageRow] = [:]
         for (place, row) in rows {
             if let position = position(listed: place) { shown[position] = row }
