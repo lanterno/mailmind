@@ -121,27 +121,10 @@ esac
 
 # --- The webmail's addresses on Stalwart's allowed list ---------------------------------------------------------------
 
-# The restored Stalwart's list names the addresses of the server the backup was taken on: this server's go there in their
-# place, so one person's token that stopped working never bans the address every person's mail comes from. Stalwart's
-# recovery mode answers on 8080 in its container, which compose.yaml publishes on this server's loopback alone, where the
-# restored listeners, bound for the host's network, would answer nothing; and it opens no other listener.
-provision_port=$(setting STALWART_PROVISION_PORT)
-provision_port=${provision_port:-18080}
-[[ $provision_port =~ ^[0-9]+$ ]] || fail "$EXIT_FAILED" "STALWART_PROVISION_PORT isn't a port"
-printf 'recovery:%s\n' "$(openssl rand -hex 32)" > "$run/recovery"
-{
-  printf 'STALWART_RECOVERY_ADMIN=%s\n' "$(cat "$run/recovery")"
-  printf '%s\n' STALWART_RECOVERY_MODE=1 STALWART_RECOVERY_MODE_BIND=0.0.0.0 STALWART_RECOVERY_MODE_PORT=8080
-} > stalwart-recovery.env
-docker compose --profile provision up -d stalwart-provision
-url="http://127.0.0.1:$provision_port"
-tries=0
-until [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz/live")" = 200 ]; do
-  tries=$((tries + 1))
-  [ "$tries" -le 120 ] || fail "$EXIT_FAILED" "the provisioning Stalwart never answered at $url"
-  sleep 1
-done
-STALWART_URL="$url" WEBMAIL_FROM="$(webmail_from)" RECOVERY_CREDS_FILE="$run/recovery" stalwart/provision.sh allowed
+# The restored Stalwart's list names the addresses of the server the backup was taken on: this server's go there in
+# their place, so one person's token that stopped working never bans the address every person's mail comes from.
+recovery_mode_up "$run/recovery"
+STALWART_URL="$provision_url" WEBMAIL_FROM="$(webmail_from)" RECOVERY_CREDS_FILE="$run/recovery" stalwart/provision.sh allowed
 drop_provisioning
 recovery_admin_gone
 

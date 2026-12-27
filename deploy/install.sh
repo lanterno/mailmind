@@ -77,8 +77,6 @@ docker compose version > /dev/null 2>&1 || fail "$EXIT_FAILED" "Docker's compose
 
 [ -f .env ] || touch .env
 
-# A name in DNS's form: lowercase letters, digits and hyphens, in two labels or more.
-is_name() { [[ $1 =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$ ]]; }
 is_address() { [[ $1 =~ ^[A-Za-z0-9._%+-]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]+$ ]]; }
 
 # The setting $1, which $2 (is_name or is_address) must accept: from .env, or asked for ($3, with a default $4) and
@@ -104,15 +102,12 @@ ACME_EMAIL=$(need ACME_EMAIL is_address "Let's Encrypt's contact for the certifi
 acme=$(setting STALWART_ACME)
 acme=${acme:-on}
 case $acme in on|off) ;; *) fail "$EXIT_FAILED" "STALWART_ACME is on or off";; esac
-provision_port=$(setting STALWART_PROVISION_PORT)
-provision_port=${provision_port:-18080}
-[[ $provision_port =~ ^[0-9]+$ ]] || fail "$EXIT_FAILED" "STALWART_PROVISION_PORT isn't a port"
+# A port that isn't one is refused now, before anything is made.
+provision_port > /dev/null
 
 # Where each person's IMAP and SMTP go, which the webmail reads from .env through compose.yaml: Stalwart's name and
 # its 993 and 465 unless .env says otherwise (CI names 127.0.0.1, where nothing has a certificate from Let's Encrypt).
 # A default is written to .env, so what the webmail reaches is there to read; nothing is asked.
-is_host() { is_name "$1" || [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
-is_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 65535 ]; }
 kept() {
   local name=$1 check=$2 default=$3 value
   value=$(setting "$name")
@@ -396,17 +391,10 @@ printf 'STALWART_RECOVERY_ADMIN=%s\n' "$(cat "$secrets/recovery")" > stalwart-re
 stalwart/provision.sh config-json \
   | docker compose run --rm --no-deps -T --entrypoint sh stalwart -c 'umask 077 && cat > /etc/stalwart/config.json'
 
-docker compose --profile provision up -d stalwart-provision
-url="http://127.0.0.1:$provision_port"
-tries=0
-until [ "$(curl -s -o /dev/null -w '%{http_code}' "$url/healthz/live")" = 200 ]; do
-  tries=$((tries + 1))
-  [ "$tries" -le 120 ] || fail "$EXIT_FAILED" "the provisioning Stalwart never answered at $url"
-  sleep 1
-done
+provisioning_up
 
 allowed_from=$(webmail_from)
-export STALWART_URL="$url" MAIL_DOMAIN MAIL_NAME WEBMAIL_NAME ACME_EMAIL STALWART_ACME="$acme" ADMIN_NAME=admin \
+export STALWART_URL="$provision_url" MAIL_DOMAIN MAIL_NAME WEBMAIL_NAME ACME_EMAIL STALWART_ACME="$acme" ADMIN_NAME=admin \
   WEBMAIL_FROM="$allowed_from" \
   ADMIN_PASSWORD_FILE="$secrets/admin-password" CLIENT_SECRET_FILE="$secrets/client-secret" \
   RECOVERY_CREDS_FILE="$secrets/recovery"

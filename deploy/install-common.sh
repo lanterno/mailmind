@@ -15,6 +15,11 @@ setting() {
   printf '%s' "$value"
 }
 
+# A name in DNS's form: lowercase letters, digits and hyphens, in two labels or more; a name or an IPv4 address; a port.
+is_name() { [[ $1 =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$ ]]; }
+is_host() { is_name "$1" || [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
+is_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 65535 ]; }
+
 # The addresses the webmail reaches Stalwart's IMAP and SMTP from, which Stalwart never bans for failed logins
 # (provision.sh's WEBMAIL_FROM), as networks separated by commas: every person's come from them, so one person's token
 # that stopped working must not shut the rest out. Loopback; and unless the webmail goes to 127.0.0.1, every address
@@ -38,6 +43,41 @@ webmail_from() {
 
 # The containers of the provisioning Stalwart, however many there are.
 provisioning() { docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=stalwart-provision"; }
+
+# The loopback port the provisioning Stalwart answers on.
+provision_port() {
+  local port
+  port=$(setting STALWART_PROVISION_PORT)
+  port=${port:-18080}
+  is_port "$port" || fail "$EXIT_FAILED" "STALWART_PROVISION_PORT isn't a port"
+  printf '%s' "$port"
+}
+
+# Starts the provisioning Stalwart, its recovery admin as stalwart-recovery.env names them, and waits until it answers,
+# at provision_url.
+provisioning_up() {
+  local tries=0
+  provision_url="http://127.0.0.1:$(provision_port)"
+  docker compose --profile provision up -d stalwart-provision
+  until [ "$(curl -s -o /dev/null -w '%{http_code}' "$provision_url/healthz/live")" = 200 ]; do
+    tries=$((tries + 1))
+    [ "$tries" -le 120 ] || fail "$EXIT_FAILED" "the provisioning Stalwart never answered at $provision_url"
+    sleep 1
+  done
+}
+
+# The same over an install's own volumes, whose Stalwart must be stopped, in Stalwart's recovery mode: it answers on
+# 8080 in its container, which compose.yaml publishes on this server's loopback alone, where the install's listeners,
+# bound for the host's network, would answer nothing; and it opens no other listener. Its recovery admin is made here,
+# kept in the file $1 for provision.sh to sign in with, and lasts until drop_provisioning.
+recovery_mode_up() {
+  printf 'recovery:%s\n' "$(openssl rand -hex 32)" > "$1"
+  {
+    printf 'STALWART_RECOVERY_ADMIN=%s\n' "$(cat "$1")"
+    printf '%s\n' STALWART_RECOVERY_MODE=1 STALWART_RECOVERY_MODE_BIND=0.0.0.0 STALWART_RECOVERY_MODE_PORT=8080
+  } > stalwart-recovery.env
+  provisioning_up
+}
 
 drop_provisioning() {
   local id
