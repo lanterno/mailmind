@@ -483,20 +483,22 @@ function ComposerBox({ c, here, senders, aliases, ai }: { c: Composer; here: boo
             <input id="cmpSubject" className="cmp-subj" placeholder="Subject" value={c.subject} onChange={(e) => composing.edit("subject", e.target.value)} />
           </div>
         )}
-        {ai && (
-          <div className="cmp-airow" id="cmpAiRow" role="group" aria-label="AI rewrite (acts on the selection, or the whole message)">
-            <span className="air-label"><Icon name="wind" /><span className="air-t">{c.ai === "rewrite" ? "Rewriting…" : "Rewrite"}</span></span>
-            {REWRITES.map(([op, label]) => (
-              <button key={op} type="button" className="airw" disabled={c.ai === "rewrite"} onClick={() => void composing.aiRewrite(op)}>{label}</button>
-            ))}
-            {c.rwUndo && <button type="button" className="airw air-undo" id="cmpRwUndo" onClick={composing.rewriteUndo}>↩ Undo</button>}
-          </div>
-        )}
-        <div className="cmp-modebar">
-          <span className="cmp-offer" id="cmpOffer" aria-live="polite">{c.offer && <>Tab brings in <b>;{c.offer.trigger}</b></>}</span>
-          <div className="cmp-modes" role="group" aria-label="Write or preview the message">
-            <button type="button" id="cmpWriteMode" aria-pressed={!c.previewing} onClick={composing.write}>Write</button>
-            <button type="button" id="cmpPreviewMode" aria-pressed={c.previewing} onClick={() => void composing.preview()}>Preview</button>
+        <div className="cmp-tools">
+          {ai && (
+            <div className="cmp-airow" id="cmpAiRow" role="group" aria-label="AI rewrite (acts on the selection, or the whole message)">
+              <span className="air-label"><Icon name="wind" /><span className="air-t">{c.ai === "rewrite" ? "Rewriting…" : "Rewrite"}</span></span>
+              {REWRITES.map(([op, label]) => (
+                <button key={op} type="button" className="airw" disabled={c.ai === "rewrite"} onClick={() => void composing.aiRewrite(op)}>{label}</button>
+              ))}
+              {c.rwUndo && <button type="button" className="airw air-undo" id="cmpRwUndo" onClick={composing.rewriteUndo}>↩ Undo</button>}
+            </div>
+          )}
+          <div className="cmp-modebar">
+            <span className="cmp-offer" id="cmpOffer" aria-live="polite">{c.offer && <>Tab brings in <b>;{c.offer.trigger}</b></>}</span>
+            <div className="cmp-modes" role="group" aria-label="Write or preview the message">
+              <button type="button" id="cmpWriteMode" aria-pressed={!c.previewing} onClick={composing.write}>Write</button>
+              <button type="button" id="cmpPreviewMode" aria-pressed={c.previewing} onClick={() => void composing.preview()}>Preview</button>
+            </div>
           </div>
         </div>
         <textarea

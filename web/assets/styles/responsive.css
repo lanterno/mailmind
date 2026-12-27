@@ -19,6 +19,14 @@
     body .list,body .reader{border:none;border-radius:0;box-shadow:none}
     /* 16px form fields → iOS Safari won't zoom on focus (covers the full tablet range, not just <=600) */
     .search,.cmp-subj,.cmp-textarea,.chipfield .ci,.snooze-menu .snz-custom input{font-size:16px}
+    /* the composer has the whole screen: its text takes what the fields leave, and its buttons go on to a second line rather than past the edge */
+    .settings:has(.cmp-box){padding:0}
+    body .cmp-box{--side:16px;width:100vw;height:100dvh;max-height:none;border:none;border-radius:0}
+    .cmp-box .cmp-body{flex:1;min-height:0;overflow-y:auto}
+    .cmp-box .cmp-textarea{flex:1 0 auto;min-height:160px;field-sizing:content;resize:none}
+    .cmp-box .cmp-foot{flex-wrap:wrap;gap:6px;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+    .cmp-box :is(#cmpAttachBtn,#cmpPictureBtn){font-size:0}   .cmp-box :is(#cmpAttachBtn,#cmpPictureBtn) .ico{font-size:16px}
+    .cmp-box #cmpSaveDraft{display:none}   .cmp-box #cmpSchedule{margin-left:auto}
   }
   /* ===== Phone polish (<=600px): URL-bar-safe height, denser top bar, touch targets ===== */
   @media (max-width:600px){
@@ -32,8 +40,6 @@
     .feed-river{padding:10px 12px calc(var(--dock-h) + 16px)} .paper-trail{padding:8px 12px calc(var(--dock-h) + 16px)} .ask-wrap{padding:12px 12px calc(var(--dock-h) + 16px)}
     .rd-actions{gap:4px} .cab{min-height:40px;padding:8px 11px}
     .seg button{min-height:40px;padding:9px 12px}
-    .cmp-row{flex-direction:column;align-items:stretch;gap:5px} .cmp-row>label{width:auto;text-align:left}
-    .cmp-textarea,.cmp-subj,.ci{font-size:16px}
     .snooze-menu{max-width:calc(100vw - 20px)}
     .send-float{right:12px;bottom:12px} .undo-float{left:12px;bottom:12px}
     .new-pill{width:calc(100% - 16px);margin-left:8px;margin-right:8px}
