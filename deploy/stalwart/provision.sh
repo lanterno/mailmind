@@ -133,13 +133,15 @@ curl_string() {
   printf '"%s"' "$s"
 }
 
-# POST a JMAP request (on standard input) as the user in the curl config $1; the answer goes to the file $2.
+# POST a JMAP request (on standard input) as the user in the curl config $1; the answer goes to the file $2, whose name
+# says in a failure which request it was, and as whom.
 jmap() {
   local auth=$1 out=$2 status
   status=$(curl -sS --max-time 60 --config "$auth" -o "$out" -w '%{http_code}' \
     -H 'content-type: application/json' --data-binary @- "$STALWART_URL/jmap/") \
     || fail "$EXIT_UNREACHABLE" "Stalwart didn't answer at $STALWART_URL"
-  [ "$status" = 200 ] || fail "$EXIT_UNREACHABLE" "Stalwart answered $status to the JMAP request"
+  [ "$status" = 200 ] || fail "$EXIT_UNREACHABLE" \
+    "Stalwart answered $status to the JMAP request ($(basename "$out" .json), as $(basename "$auth" .curl))"
 }
 
 # Stops, with the exit code $2 (5 unless given), when Stalwart refused any part of the answer in $1, naming the methods
