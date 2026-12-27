@@ -250,9 +250,15 @@ nothing:
 - **The API key and the recovery admin.** The API key MailMind lists people with is read-only and honoured from
   127.0.0.1/32 alone, so from outside it opens nothing, through Caddy or not; it is sealed into MailMind's data as it
   is made, never written down. Stalwart's recovery admin (`STALWART_RECOVERY_ADMIN`) exists only while `install.sh`
-  provisions a new install: in a service of its own (`stalwart-provision`), bridged, with only its 8080 published on
-  the server's loopback. The script then removes that service and the file holding the admin's password, and checks
-  that no container's environment still names it; the Stalwart that runs never has it.
+  provisions a new install, or `restore.sh` or `relay.sh` changes a stopped one's settings: in a service of its own
+  (`stalwart-provision`), bridged, with only its 8080 published on the server's loopback. The script then removes that
+  service and the file holding the admin's password, and checks that no container's environment still names it; the
+  Stalwart that runs never has it.
+- **A relay's password goes to the relay alone.** Where the install's mail leaves through a relay
+  ([installing](installing.md#a-relay)), Stalwart signs in to it over TLS alone, its certificate checked for its name
+  at every try: no plain connection, and none of the leniency Stalwart shows other servers, whose second try takes any
+  certificate (`provision.sh relay`). The password is asked for or read from a file, never put in `deploy/.env` or on a
+  command line, and Stalwart keeps it in its own store, whose answers show it masked.
 - **No client registers itself.** Caddy answers 403 to `/auth/register` at every spelling (matched case-insensitively
   on the cleaned, unescaped path), and Stalwart's `allowedEndpoints` answers 403 to any path that starts so, in any
   case, besides (Stalwart has no switch for dynamic client registration), so MailMind's is the only OAuth client.

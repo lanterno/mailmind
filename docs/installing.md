@@ -27,7 +27,8 @@ the customer's admin adds and removes people in Stalwart alone ([admin-guide.md]
 - Ports 25, 80, 443, 465 and 993 open to the internet, and nothing else: Caddy holds 80 and 443, Stalwart 25 (mail
   from other servers), 465 (sending) and 993 (IMAP). Every other port the install listens on is on the server's
   loopback alone.
-- Port 25 open outward too: many cloud providers block it until asked.
+- Port 25 open outward too, for the mail that leaves: many cloud providers block it until asked. Where it stays shut,
+  or the server's address is too new for others to trust, the mail leaves through a relay instead ([below](#a-relay)).
 
 ## Install
 
@@ -49,6 +50,9 @@ Write `deploy/backup.env` and `deploy/monitor.env` before the script runs ([Back
 | `WEBMAIL_NAME` | The webmail's name, `webmail.<domain>` when left out. |
 | `ACME_EMAIL` | Let's Encrypt's contact for the install's certificates: ours, for the expiry notices. |
 | `MAILMIND_IMAGE` | Optional: the webmail's image, by the digest its release's notes give (`…@sha256:…`; an update refuses a tag); left out, the repo is built as it stands. |
+| `RELAY_HOST` | Optional: the relay mail for other servers leaves through ([below](#a-relay)); left out, it goes straight to each address's own server. |
+| `RELAY_PORT` | Optional: the relay's port, 587 when left out: TLS from the first byte on 465, STARTTLS on any other. |
+| `RELAY_USER` | With a relay: who Stalwart signs in to it as. Its password never goes in `.env`. |
 | `STALWART_ACME` | Optional, `on` (the default) or `off`: Let's Encrypt's certificate for IMAP and SMTP. CI sets it off. |
 | `CADDYFILE` | Optional: the Caddyfile Caddy runs, `./Caddyfile` by default. CI names `./ci/Caddyfile.internal`. |
 | `STALWART_PROVISION_PORT` | Optional: the loopback port Stalwart answers on while the install provisions it (18080). |
@@ -79,7 +83,7 @@ A first install sets Stalwart up without its setup wizard:
    Admin role, an Archive folder in each mailbox, message headers in its search index (it leaves them out, and a
    message is looked up by its Message-ID), MailMind's OAuth client, a read-only API key for MailMind, and its
    listeners as the install runs them. Its admin page, which Stalwart downloads as it starts, is pinned to the one made
-   for the version `compose.yaml` pins (`ADMIN_PAGE`).
+   for the version `compose.yaml` pins (`ADMIN_PAGE`). With a relay in `.env`, it is set too.
    The addresses the webmail reaches IMAP and SMTP from (loopback, the server's own, and those `MAILMIND_MAIL_HOST`
    resolves to) go on Stalwart's allowed list: every person's mail comes from them, so Stalwart's ban on an address
    with too many failed logins must never fall on them.
@@ -99,6 +103,41 @@ still names the recovery admin. The Stalwart that runs never has it.
 Then, **before anything else**, the customer's admin signs in to Stalwart's admin page, `https://mail.<domain>/admin`,
 and turns on two-factor sign-in: the page is public, so the customer's admin reaches it without us. The domain's DNS
 records are listed there, under the domain.
+
+### A relay
+
+Stalwart sends mail in one of two ways, and an install can change from one to the other at any time:
+
+- **Straight to each address's own server**, on port 25, as it does when `.env` names no relay. It needs port 25 open
+  outward, a reverse DNS record that names the server `mail.<domain>`, and an address other servers trust.
+- **Through a relay**, a sending service that takes the mail signed in, on a port no provider shuts, and delivers it
+  from addresses of its own that others trust already. The relay sees each message it passes on, and may cap how many a
+  day.
+
+Only mail for other servers goes through the relay: mail between the install's own people stays on the server, and mail
+from other servers still comes in on port 25, which a relay changes nothing about.
+
+To use one, make an account with it, and prove to it that the customer's domain is ours to send for: it gives DNS
+records of its own to add (its DKIM key, often a name for bounces, and what to add to the domain's one SPF record).
+Then set `RELAY_HOST`, `RELAY_PORT` and `RELAY_USER` in `deploy/.env`: before the first install, or on an install that
+runs, followed by
+
+```bash
+sudo deploy/relay.sh
+```
+
+`install.sh` and `relay.sh` ask for the relay's password at the terminal, or read it from a file named by its whole path
+(`sudo RELAY_PASSWORD_FILE=/root/relay-password deploy/relay.sh`); it is never written to `.env`. Stalwart keeps it in
+its own store, so a backup holds it, encrypted, and a restore brings the relay back. Both first ask the relay whether it
+answers this server with a certificate for its name, and change nothing if it doesn't. `relay.sh` then stops Stalwart
+for a few seconds, sets the relay through the provisioning Stalwart in its recovery mode, as a restore does, and starts
+it again; a backup that is running is left to finish first. Run it again when the password changes. With `RELAY_HOST`
+taken out of `.env`, it has Stalwart send straight to each address's own server again. An update leaves the relay as it
+is.
+
+Stalwart hands the relay its password only over TLS and to the relay's own certificate, at every try. Its settings for
+other servers are looser: they go on in the clear where the other end offers no TLS, and take any certificate at a
+second try, which suits a message and not a password, so `provision.sh relay` gives the relay settings of its own.
 
 ### An install made before #97
 
@@ -266,7 +305,7 @@ team restores its latest backup on a scratch server of our own, and records the 
 
 1. A new Linux server, as [What the server needs](#what-the-server-needs) says, with no name in DNS pointing at it.
    Before anything runs, its firewall refuses everything outgoing to the install's own server (each address
-   `mail.<domain>` resolves to) and to ports 25, 465 and 587 anywhere: the restored MailMind holds each person's
+   `mail.<domain>` resolves to) and to ports 25, 465, 587 and `RELAY_PORT` anywhere: the restored MailMind holds each person's
    sealed token and would sync their real mail, and the restored Stalwart would send what its queue held again.
 2. A clone of the repo; `deploy/.env` as the install's, but with `MAILMIND_MAIL_HOST=127.0.0.1`, so each person's
    MailMind reaches the restored Stalwart; `deploy/backup.env` with a token made for the drill, and no

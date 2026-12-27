@@ -48,11 +48,12 @@ services:
       - stalwart-data:/var/lib/stalwart
     logging: *logging
 
-  # The same Stalwart while install.sh provisions it, and only then: bridged, with only its 8080 published, on this
-  # machine's loopback, and with the recovery admin provision.sh signs in as. This is the one place
-  # STALWART_RECOVERY_ADMIN reaches: install.sh writes stalwart-recovery.env for it, removes the service and the file
-  # once done, and checks that no container's environment names it. The service above never has it. Bridged, it binds
-  # its ports in a network of its own, with no capability, so no-new-privileges holds it too.
+  # The same Stalwart while a script provisions it, and only then: install.sh, and restore.sh and relay.sh, which change
+  # a stopped install's settings through it. Bridged, with only its 8080 published, on this machine's loopback, and with
+  # the recovery admin provision.sh signs in as. This is the one place STALWART_RECOVERY_ADMIN reaches: the script
+  # writes stalwart-recovery.env for it, removes the service and the file once done, and checks that no container's
+  # environment names it. The service above never has it. Bridged, it binds its ports in a network of its own, with no
+  # capability, so no-new-privileges holds it too.
   stalwart-provision:
     image: stalwartlabs/stalwart:v1.2.3@sha256:73444fbe4c57f17dd63eb0b602c3377d46089fc6887730e8eede34d7108d3191
     profiles:

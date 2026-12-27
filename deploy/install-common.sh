@@ -1,8 +1,8 @@
 # shellcheck shell=bash
-# What install.sh, restore.sh and watch.sh share, sourced by each from this folder (deploy/): .env's settings, the
-# addresses the webmail reaches Stalwart from, the provisioning Stalwart and its recovery admin, whether Caddy answers,
-# and the watch's timer. Never run on its own. The script that sources it gives it `say`, `fail`, EXIT_FAILED and
-# PROJECT.
+# What install.sh, relay.sh, restore.sh and watch.sh share, sourced by each from this folder (deploy/): .env's settings,
+# the relay it may name, the addresses the webmail reaches Stalwart from, the provisioning Stalwart and its recovery
+# admin, whether Caddy answers, and the watch's timer. Never run on its own. The script that sources it gives it `say`,
+# `fail`, EXIT_FAILED and PROJECT.
 
 # A setting's value in .env, or in the file $2 (the last line that sets it), without quotes around it; empty if the file
 # isn't there. The file is read, never run.
@@ -19,6 +19,50 @@ setting() {
 is_name() { [[ $1 =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$ ]]; }
 is_host() { is_name "$1" || [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
 is_port() { [[ $1 =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 65535 ]; }
+
+# The relay .env names for the mail that leaves this server, into relay_host, relay_port and relay_user, each checked;
+# relay_host is empty where it names none, and the mail goes straight to each address's own server.
+relay_settings() {
+  relay_host=$(setting RELAY_HOST)
+  relay_port=$(setting RELAY_PORT)
+  relay_port=${relay_port:-587}
+  relay_user=$(setting RELAY_USER)
+  [ -n "$relay_host" ] || return 0
+  is_name "$relay_host" || fail "$EXIT_FAILED" "RELAY_HOST isn't a name: $relay_host"
+  is_port "$relay_port" || fail "$EXIT_FAILED" "RELAY_PORT isn't a port: $relay_port"
+  [[ $relay_user =~ ^[^[:space:]\"\\]+$ ]] \
+    || fail "$EXIT_FAILED" "RELAY_USER, who signs in to $relay_host, is missing, or holds a space, a quote or a backslash"
+}
+
+# The relay's password, into the file $1: from the file RELAY_PASSWORD_FILE names, or asked for at the terminal, which
+# doesn't show it. It is never a setting of .env, which is kept in our records.
+relay_password() {
+  local password=''
+  if [ -n "${RELAY_PASSWORD_FILE:-}" ]; then
+    [ -f "$RELAY_PASSWORD_FILE" ] && [ -r "$RELAY_PASSWORD_FILE" ] \
+      || fail "$EXIT_FAILED" "RELAY_PASSWORD_FILE names no readable file (give its whole path)"
+    IFS= read -r password < "$RELAY_PASSWORD_FILE" || true
+  elif [ "${INSTALL_NONINTERACTIVE:-0}" != 1 ] && [ -t 0 ]; then
+    IFS= read -r -s -p "The password $relay_user signs in to $relay_host with: " password
+    printf '\n' >&2
+  else
+    fail "$EXIT_FAILED" "nobody is here to ask for the relay's password: name a file that holds it, RELAY_PASSWORD_FILE=<its whole path>"
+  fi
+  [ -n "$password" ] || fail "$EXIT_FAILED" "the relay's password is empty"
+  printf '%s\n' "$password" > "$1"
+}
+
+# Stops unless the relay answers this server over TLS with a certificate for its name, which Stalwart asks of it too:
+# TLS from the first byte on 465, after STARTTLS on any other port, as provision.sh sets it.
+relay_answers() {
+  local starttls=(-starttls smtp)
+  if [ "$relay_port" = 465 ]; then starttls=(); fi
+  timeout 20 openssl s_client -connect "$relay_host:$relay_port" ${starttls[@]+"${starttls[@]}"} -servername "$relay_host" \
+    -verify_return_error -verify_hostname "$relay_host" < /dev/null > /dev/null 2>&1 \
+    || fail "$EXIT_FAILED" "the relay didn't answer at $relay_host on port $relay_port over TLS with a certificate for that name.
+Nothing was changed. Check RELAY_HOST and RELAY_PORT in deploy/.env: a provider that shuts port 25 may shut 465 or 587
+too, and most relays answer on another port as well, 2525 often."
+}
 
 # The addresses the webmail reaches Stalwart's IMAP and SMTP from, which Stalwart never bans for failed logins
 # (provision.sh's WEBMAIL_FROM), as networks separated by commas: every person's come from them, so one person's token

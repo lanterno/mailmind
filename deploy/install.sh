@@ -10,7 +10,7 @@
 #   3. three secrets, made here: the customer's admin's password, the OAuth client's secret, and a recovery admin's
 #      password that lives only as long as the provisioning does;
 #   4. Stalwart started bridged, on 127.0.0.1:STALWART_PROVISION_PORT alone, with that recovery admin, and provisioned
-#      through it (stalwart/provision.sh identity, then network);
+#      through it (stalwart/provision.sh identity, then network, then relay when .env names one: RELAY_HOST);
 #   5. the API key and the client secret sealed into MailMind's data (`mailmind-server seal`), with a new people salt;
 #   6. the provisioning Stalwart and the recovery admin's file removed, and checked gone from every container;
 #   7. everything started as compose.yaml runs it, Stalwart on the host's network with its listeners as provisioned;
@@ -18,6 +18,9 @@
 #      refused Stalwart's account in step 4, which stops nothing: the install goes on, and ends with 3), and for
 #      Caddy's on the webmail's name;
 #   9. the admin's password shown, once.
+# With a relay in .env, its password is asked for at the terminal before anything is made, or read from the file
+# RELAY_PASSWORD_FILE names, and the relay must answer this server. relay.sh changes the relay of an install that runs;
+# an update leaves it as it is.
 # Once done it leaves its mark in Stalwart's own volume (/etc/stalwart/mailmind-provisioned) and deploy/.provisioned,
 # and a run after that updates. The mark in the volume is the server's record, so a run from a new clone of the repo
 # finds the install too; it then needs the install key the customer's admin keeps, put back at deploy/install-key, and
@@ -374,11 +377,17 @@ set up again from scratch, which deletes its mail, its accounts and MailMind's d
 and then this script again."
 fi
 
-images
-
 secrets=$(mktemp -d)
 # shellcheck disable=SC2064 # $secrets is fixed now, and must go however this ends, with the recovery admin
 trap "/bin/rm -rf '$secrets'; drop_provisioning" EXIT
+
+relay_settings
+if [ -n "$relay_host" ]; then
+  relay_password "$secrets/relay-password"
+  relay_answers
+fi
+
+images
 
 say "Installing for $MAIL_DOMAIN: Stalwart at $MAIL_NAME, the webmail at $WEBMAIL_NAME."
 openssl rand -hex 32 > "$secrets/admin-password"
@@ -409,6 +418,10 @@ case $network in
   8) acme_refused=yes ;;
   *) fail "$EXIT_FAILED" "provisioning Stalwart's listeners failed (provision.sh network ended with $network)" ;;
 esac
+if [ -n "$relay_host" ]; then
+  RELAY_HOST=$relay_host RELAY_PORT=$relay_port RELAY_USER=$relay_user RELAY_PASSWORD_FILE="$secrets/relay-password" \
+    stalwart/provision.sh relay
+fi
 docker compose run --rm --no-deps -T mailmind seal oauth-client-secret < "$secrets/client-secret"
 docker compose run --rm --no-deps -T mailmind seal people-salt --random < /dev/null
 
