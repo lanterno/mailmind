@@ -210,7 +210,9 @@ second night.
 `sudo deploy/install.sh` again. With `MAILMIND_IMAGE=ghcr.io/lanterno/mailmind-server@sha256:<digest>` in
 `deploy/.env`, the digest the release's notes print, it pulls that image, which each release publishes
 ([image.yml](../.github/workflows/image.yml), x86-64); a tag it refuses, so the version it goes back to is the one that
-ran. Without one, it builds the repo as it stands, so `git pull` first. The image on GitHub's registry starts private
+ran. Between two releases of the Mac app, a tag of the webmail's own (`v0.4.1-webmail.1`: the next version's, numbered)
+publishes the image with no release, and the workflow run's summary gives its digest. With no `MAILMIND_IMAGE`, it builds
+the repo as it stands, so `git pull` first. The image on GitHub's registry starts private
 when first published: make it public in the package's settings, or log the server in to `ghcr.io` with a read-only
 token. The install key is kept. Stalwart's version is the one `compose.yaml` pins; a new one comes with the repo. From a
 new clone of the repo, put the customer's admin's copy of the install key at `deploy/install-key` (owned by user 10001,
