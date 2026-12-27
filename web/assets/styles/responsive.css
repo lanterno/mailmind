@@ -3,7 +3,7 @@
   @media (max-width:820px){
     .split{grid-template-columns:1fr}
     body .split{grid-template-columns:1fr!important}   /* beats the desktop 3-col rule (higher specificity) */
-    .reader{display:none}
+    body:not(.reading) .reader{display:none}   /* the pane that says nothing is open among them */
     body.reading .list{display:none}
     body.reading .reader{display:block;max-width:none}
     .list{border-right:none}
@@ -47,4 +47,5 @@
   /* ===== touch devices (incl. hybrid touch+hover tablets): reveal hover-only affordances ===== */
   @media (hover:none),(pointer:coarse){
     .fr-arch{opacity:1} .vrow>.vdel{opacity:1}
+    .ireply-line kbd{display:none}
   }
