@@ -36,7 +36,7 @@ said() {
     sync_failing=*) echo "$count people's mail isn't syncing well." ;;
     reconcile_refused)
       echo "The nightly look at Stalwart's accounts was refused (an error, or too many people gone at once):" \
-        "nobody's data was removed. It is tried again each night." ;;
+        "nobody's data was removed. It is tried again within minutes, a few times, then each night." ;;
     backup_stale) echo "No backup finished in the last 26 hours: journalctl -u mailmind-backup.service says why." ;;
     panics=*) echo "MailMind's server panicked $count times since the watch last ran: its log says where." ;;
     recovery_env_present)

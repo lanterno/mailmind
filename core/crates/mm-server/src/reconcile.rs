@@ -363,13 +363,14 @@ impl Reconcile {
     }
 }
 
-/// How long to wait before trying again a run refused after `attempt` tries again (0 for the first run): 15 seconds,
-/// in which a mail server that started beside MailMind is up, then two minutes after the first, then 4, 8 and 16
-/// minutes more, then None, and the run waits for the next night.
+/// How long to wait before trying again a run refused after `attempt` tries again (0 for the first run): 30 seconds,
+/// in which a mail server that started beside MailMind is up (Stalwart takes 15 where the server's DNS resolver doesn't
+/// validate DNSSEC, which it waits to find out), then two minutes after the first, then 4, 8 and 16 minutes more, then
+/// None, and the run waits for the next night.
 pub fn retry_after(attempt: u32) -> Option<Duration> {
     match attempt {
-        0 => Some(Duration::from_secs(15)),
-        1 => Some(Duration::from_secs(105)),
+        0 => Some(Duration::from_secs(30)),
+        1 => Some(Duration::from_secs(90)),
         _ => (attempt < RETRIES).then(|| Duration::from_secs(60 << attempt)),
     }
 }
