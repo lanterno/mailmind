@@ -102,7 +102,10 @@ still names the recovery admin. The Stalwart that runs never has it.
 
 Then, **before anything else**, the customer's admin signs in to Stalwart's admin page, `https://mail.<domain>/admin`,
 and turns on two-factor sign-in: the page is public, so the customer's admin reaches it without us. The domain's DNS
-records are listed there, under the domain.
+records are listed there, under the domain. Add its MX, SPF, DKIM and DMARC records, and **leave out its CAA record**:
+it lets only Stalwart's own account at Let's Encrypt ask for certificates under the domain, and Caddy, which has an
+account of its own, could then renew none of the HTTPS names'. Leave out its TLSA records too, unless the domain is
+signed with DNSSEC and something keeps them in step with each new certificate.
 
 ### A relay
 
