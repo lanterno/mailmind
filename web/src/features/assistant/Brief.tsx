@@ -208,6 +208,9 @@ export function BriefPane({ m }: { m: Mailbox }) {
   else if (reading) narrative = <p className="bf-wait"><span className="spin"><Icon name="wind" /></span> {READING}</p>;
   else narrative = <p className="bf-wait">{EMPTY.briefNone}</p>;
 
+  // With AI turned off the card holds the tallies alone, so it goes when there is none to show.
+  const holds = offered || needs.length + waiting + later + commits > 0;
+
   const fileTidy = async () => {
     const n = tidy.length;
     const yes = await askConfirm({
@@ -226,7 +229,7 @@ export function BriefPane({ m }: { m: Mailbox }) {
         {offered && <button className="cab" data-brief="refresh" title="Write the brief again from your mail as it is now (runs the AI)" disabled={writing} onClick={() => write(true)}><span><Icon name="refresh" /></span> Refresh brief</button>}
       </div>
       <Hero />
-      <section className="ai-card bf-card" aria-label="Today’s brief">
+      {holds && <section className="ai-card bf-card" aria-label="Today’s brief">
         <div className="ai-hd"><span className="ai-mark"><Icon name="wind" />Your brief</span></div>
         {narrative}
         {topics.length > 0 && (
@@ -241,7 +244,7 @@ export function BriefPane({ m }: { m: Mailbox }) {
           {commits > 0 && <button className="bf-tally" data-brief="commits" onClick={() => panel.set("commits")}><Icon name="todo" /><b>{commits}</b> commitment{commits > 1 ? "s" : ""}</button>}
           {offered && <button className="bf-tally" data-brief="week" onClick={() => panel.set("week")}><Icon name="cal" />Your week</button>}
         </div>
-      </section>
+      </section>}
       <div className="bf-grid">
         <div style={{ minWidth: 0 }}>
           <h2 className="bf-h" id="bfNeeds">Needs you</h2>
