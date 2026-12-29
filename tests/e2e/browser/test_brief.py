@@ -153,6 +153,19 @@ def test_with_ai_off_the_brief_and_the_review_say_so_and_ask_for_nothing(page, a
     clean(page)
 
 
+def test_with_ai_turned_off_the_brief_s_card_shows_only_once_it_has_something_to_count(page, app, world):
+    page.goto("/")                                      # a fresh install: AI mode off, and nothing needs you
+    expect(page.locator(".bf-calm")).to_have_text("Nothing needs you right now.")
+    expect(page.locator(".bf-hero h1")).to_be_visible()
+    expect(page.locator(".bf-card")).to_have_count(0)
+    page.goto("about:blank")
+    lunch_needs_a_reply(app, world)
+    page.goto("/")
+    expect(page.locator(".bf-card")).to_contain_text("1 needs you")
+    expect(page.locator(".bf-card").get_by_role("button", name="Your week")).to_have_count(0)
+    clean(page)
+
+
 def test_turning_ai_on_writes_the_brief_that_ai_off_left_unwritten(page, app, world, anthropic_api, fake_keychain):
     lunch_needs_a_reply(app, world)                     # a fresh install: AI mode off, and no key
     brief_replies(anthropic_api)
