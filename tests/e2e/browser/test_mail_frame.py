@@ -469,6 +469,22 @@ def test_a_narrower_column_fits_the_frame_again(page, world):
     clean(page)
 
 
+def test_a_column_that_narrows_as_the_page_draws_again_fits_the_frame_too(page, world):
+    pk, key = arrives(world, "Words and more words. " * 200, "text/plain")
+    frame = reading(page, key)
+    until(page, lambda: frame.evaluate("f => parseInt(f.style.height) > 0"), "the frame was never sized")
+    wide = frame.evaluate("f => parseInt(f.style.height)")
+    page.get_by_role("button", name="Reading settings").click()
+    narrow = page.get_by_role("dialog", name="Reading settings").get_by_role("button", name="Narrow")
+    # Both in one go, before the browser says the width changed.
+    narrow.evaluate("""(b) => {
+        document.querySelector(".rd-frame").parentElement.style.width = "400px";
+        b.click();
+    }""")
+    until(page, lambda: frame.evaluate("f => parseInt(f.style.height)") > wide, "the frame kept its height")
+    clean(page)
+
+
 def test_the_new_frame_images_load_into_starts_at_the_olds_height(page, world):
     tall = "".join(f"<p>Line {n}</p>" for n in range(40))
     pk, key = arrives(world, f'{tall}<img src="{TRACKER}" alt="tracker">')
