@@ -34,6 +34,12 @@ def say(app, address, allow):
     return app.post("/api/sender/images", {"address": address, "allow": allow})
 
 
+def test_a_persons_own_app_takes_no_servers_word_on_who_sent_a_message(app, world):
+    # Lin writes from Ada's own domain, and what would say so could be anyone's: only an install's mail server is known to
+    # write its verdict on every message.
+    assert opened(app, world.copy(LUNCH))["own_domain"] is None
+
+
 def opened(app, copy):
     r = app.get("/api/message/body?" + urlencode(copy))
     assert r.status == 200, r.json

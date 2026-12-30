@@ -20,6 +20,7 @@
    "key": 1,
    "message_id": "<lunch-1@lin.example.test>",
    "ok": true,
+   "own_domain": null,
    "references": "",
    "reply_to": "",
    "sender": {
@@ -104,6 +105,7 @@
    "key": 6,
    "message_id": "<DB9P250MB0001.review@studio.example.test>",
    "ok": true,
+   "own_domain": null,
    "references": "",
    "reply_to": "",
    "sender": {
@@ -161,6 +163,7 @@
    "key": 7,
    "message_id": "<fwd-samples@studio.example.test>",
    "ok": true,
+   "own_domain": null,
    "references": "",
    "reply_to": "",
    "sender": {
@@ -208,6 +211,7 @@
    "key": 9,
    "message_id": "<atelier-nov@atelier.example.test>",
    "ok": true,
+   "own_domain": null,
    "references": "<atelier-oct@atelier.example.test>\r  <atelier-sep@atelier.example.test>",
    "reply_to": "",
    "sender": {
@@ -265,6 +269,7 @@
    "key": 11,
    "message_id": "<quilt-photo@lin.example.test>",
    "ok": true,
+   "own_domain": null,
    "references": "",
    "reply_to": "",
    "sender": {
@@ -325,6 +330,7 @@
    "key": 21,
    "message_id": "<A1B2C3D4-0000-4000-8000-000000000001@example.test>",
    "ok": true,
+   "own_domain": null,
    "references": "<contract-v2@harbor.example.test>",
    "reply_to": "",
    "sender": {
@@ -372,6 +378,7 @@
    "key": 24,
    "message_id": "<parcel-77@parcels.example.test>",
    "ok": true,
+   "own_domain": null,
    "references": "",
    "reply_to": "",
    "sender": {

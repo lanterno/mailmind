@@ -1,5 +1,6 @@
 """The Screener and the contact card: deciding on a sender, and who a sender is."""
 import re
+from urllib.parse import urlencode
 
 import pytest
 from axe_playwright_python.sync_playwright import Axe
@@ -276,6 +277,20 @@ def test_the_reader_says_who_a_sender_is_without_asking_again(page, world):
     expect(page.locator(".rd-from .rd-to")).to_contain_text("orders@thimble.example.test · to you")
     expect(page.locator(".rd-extbar .ext")).to_have_text(re.compile(r"^\s*(External · )?thimble\.example\.test( · \d+ messages, the first .+ ago)?$"))
     assert asked == []
+    clean(page)
+
+
+@pytest.mark.parametrize("says, place, warned", [("confirmed", "Internal", False), ("unconfirmed", "External", True)])
+def test_mail_from_your_own_domain_is_internal_once_confirmed_and_warned_of_until_then(page, app, world, says, place, warned):
+    # Only a webmail install's server says which (tests/api/test_http_people_mail.py), so the answer is given here.
+    answer = app.get("/api/message/body?" + urlencode(world.copy(RECEIPT))).json
+    page.pw.route("**/api/message/body?*", lambda route: route.fulfill(json={**answer, "own_domain": says}))
+    opened_receipt(page, world)
+    expect(page.locator(".rd-extbar .ext")).to_have_text(re.compile(rf"^\s*{place} · thimble\.example\.test$"))
+    warning = page.locator(".rd-replyto")
+    expect(warning).to_have_count(int(warned))
+    if warned:
+        expect(warning).to_contain_text("your mail server couldn’t confirm it")
     clean(page)
 
 

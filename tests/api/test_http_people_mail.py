@@ -20,6 +20,7 @@ import pytest
 import conftest
 import install_mail
 import problems
+from contract import copy_of
 from fictional_pdf import a_pdf
 from install_mail import ADA, BOB, inbox, message, signed_in, subjects, synced
 
@@ -58,6 +59,35 @@ def test_each_person_reads_only_their_own_inbox(webmail):
         ("OAUTHBEARER", ADA, ADA), ("OAUTHBEARER", BOB, BOB)}
     assert password_logins(webmail) == [], "no password login"
     assert health(ada, ADA)["healthy"] and health(bob, BOB)["healthy"]
+
+
+def own_domain(browser, email, subject):
+    """What a message opened says of its sender being at the person's own domain."""
+    row = next(row for row in inbox(browser, email) if row["subject"] == subject)
+    opened = browser.get("/api/message/body?" + urlencode(copy_of(row)))
+    assert opened.status == 200, opened
+    return opened.json["own_domain"]
+
+
+def test_a_message_from_a_persons_own_domain_is_confirmed_on_the_mail_servers_word_alone(webmail):
+    # The mail server signs its verdicts with the issuer's name, the fake provider's address here.
+    received = "from mx.elsewhere.test by 127.0.0.1 (Stalwart SMTP) with ESMTPS id 1; Mon, 02 Nov 2026 09:00:00 +0000"
+    verdict = "127.0.0.1; spf=none smtp.mailfrom=x@elsewhere.test; dmarc={} header.from={} policy.dmarc=none"
+    sent = {
+        "From the next desk": {},
+        "From a colleague's phone": {"Received": received, "Authentication-Results": verdict.format("pass", "example.test")},
+        "From someone posing": {"Received": received, "Authentication-Results": verdict.format("none", "example.test")},
+        "From another server's word": {"Received": received,
+                                       "Authentication-Results": verdict.format("pass", "example.test").replace("127.0.0.1", "mx.elsewhere.test")},
+    }
+    for subject, headers in sent.items():
+        webmail.imap.deliver(ADA, "INBOX", message(ADA, subject, headers=headers))
+    webmail.imap.deliver(ADA, "INBOX", message(ADA, "From outside", sender="lin@elsewhere.test"))
+    ada = signed_in(webmail, ADA)
+    synced(webmail, ada)
+    assert {subject: own_domain(ada, ADA, subject) for subject in [*sent, "From outside"]} == {
+        "From the next desk": "confirmed", "From a colleague's phone": "confirmed", "From someone posing": "unconfirmed",
+        "From another server's word": None, "From outside": None}
 
 
 def test_an_access_token_the_server_refuses_is_refreshed_and_the_login_goes_on(webmail):

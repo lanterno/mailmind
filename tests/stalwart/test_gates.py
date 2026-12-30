@@ -4,15 +4,18 @@ signs people in through Stalwart and reads their mail from it, as a webmail inst
 submission ports, where the loopback pin takes Stalwart's self-signed certificate; its issuer is Stalwart's own name.
 
 What it proves: a person the admin makes signs in and reads the mail sent to them; one the admin disables is signed out
-and refused; and each person reads only their own mail. tests/api/test_http_people_mail.py holds the same on fakes.
+and refused; each person reads only their own mail; and a message from their own domain is confirmed only when someone
+signed in sent it, whatever one from outside says of itself. tests/api/test_http_people_mail.py holds the same on fakes.
 
 The served program's clock is frozen, as the suites' always is, at the time each test sets it to: Stalwart's tokens are
 dated by the real one. It runs no workers, so a sync is the page's refresh, asked again until the mail is there.
 """
 import imaplib
 import secrets
+import smtplib
 import time
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 
 import pytest
 
@@ -20,6 +23,7 @@ import conftest
 import served
 import stalwart as sw
 from app_client import AppClient
+from contract import copy_of
 
 pytestmark = pytest.mark.stalwart
 
@@ -128,3 +132,36 @@ def test_ada_and_bob_each_read_only_their_own_mail(stalwart, webmail):
     assert for_ada not in subjects(webmail, bob, "bob")
     assert [a["email"] for a in ada.get("/api/accounts").json["accounts"]] == [sw.address("ada")]
     assert [a["email"] for a in bob.get("/api/accounts").json["accounts"]] == [sw.address("bob")]
+
+
+def bring(stalwart, to, subject, top=""):
+    """A message from outside that says it is ada's, brought to the mail server as another server would, with the header
+    lines `top` above its own."""
+    raw = (f"{top}From: Ada Example <{sw.address('ada')}>\r\nTo: {sw.address(to)}\r\nSubject: {subject}\r\n"
+           f"Message-ID: <{secrets.token_hex(8)}@elsewhere.example.test>\r\n\r\nPlease pay this today.\r\n")
+    with smtplib.SMTP("127.0.0.1", stalwart.mx_port, "mx.elsewhere.example.test", timeout=30) as s:
+        s.sendmail("x@elsewhere.example.test", [sw.address(to)], raw)
+
+
+@pytest.mark.timeout(LISTED_WITHIN + 120)       # beyond the suite's 300 s, as the wait alone may take that
+def test_a_colleagues_message_is_confirmed_and_one_posing_as_theirs_is_not(stalwart, webmail):
+    carol, secret = new_person(stalwart, "carol")
+    # The verdict Stalwart would write, had it passed: it keeps the sender's, and writes its own above it.
+    passed = (f"Authentication-Results: {sw.ISSUER.removeprefix('https://')}; dkim=pass header.d={sw.DOMAIN};\r\n"
+              f"\tdmarc=pass header.from={sw.DOMAIN} policy.dmarc=none\r\n")
+    stalwart.deliver("ada", carol, "From ada")
+    bring(stalwart, carol, "Posing")
+    bring(stalwart, carol, "Posing with a verdict of its own", passed)
+    browser = signed_in(webmail, carol, secret)
+    # The names here are no one's, so Stalwart may find the two from outside in her Junk: they are read where they are.
+    said, deadline = {}, time.monotonic() + LISTED_WITHIN
+    while len(said) < 3:
+        assert time.monotonic() < deadline, f"only {sorted(said)} were listed within {LISTED_WITHIN} s"
+        time.sleep(2)
+        subjects(webmail, browser, carol)
+        for folder in ("INBOX", "Junk Mail"):
+            for row in browser.folder(sw.address(carol), folder):
+                opened = browser.get("/api/message/body?" + urlencode(copy_of(row)))
+                assert opened.status == 200, opened
+                said[row["subject"]] = opened.json["own_domain"]
+    assert said == {"From ada": "confirmed", "Posing": "unconfirmed", "Posing with a verdict of its own": "unconfirmed"}
