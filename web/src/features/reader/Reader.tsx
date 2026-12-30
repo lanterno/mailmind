@@ -162,6 +162,16 @@ function ReplyGoesElsewhere({ d, mine }: { d: Body; mine: ReadonlySet<string> })
   return <div className="rd-replyto" role="note"><Icon name="alert" /> {guardLine({ key: "redirect", ...r }).text}</div>;
 }
 
+// Mail that says it is from your own domain and that your mail server couldn't confirm, as one posing as a colleague is.
+function NotConfirmed({ d }: { d: Body }) {
+  if (d.own_domain !== "unconfirmed") return null;
+  return (
+    <div className="rd-replyto" role="note">
+      <Icon name="alert" /> This says it’s from your own domain, but your mail server couldn’t confirm it: anyone could have written that name. Ask them another way before you act on it.
+    </div>
+  );
+}
+
 // When the event is, on the clock Today & next reads: a series says its next time, as Today & next lists it for this
 // message, rather than its first.
 function InviteWhen({ invite, copy }: { invite: NonNullable<Body["invite"]>; copy: Copy }) {
@@ -250,6 +260,7 @@ function MailContent({ copy, gone: left = false, mine, minHeight, whole = false 
     <>
       {!whole && <Addressed d={d} mine={mine} />}
       <TrustLine d={d} remote={remote} shown={shown} always={always} sender={sender} load={left ? null : () => setImages(true)} />
+      <NotConfirmed d={d} />
       <ReplyGoesElsewhere d={d} mine={mine} />
       {left
         ? <div className="rd-gone" role="note"><Icon name="alert" /> Moved or deleted on another device: its pictures and files can’t be opened here</div>

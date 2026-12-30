@@ -29,6 +29,7 @@
     font-size:12px;color:var(--mute);background:var(--grain),var(--panel)}
   .rd-extbar .ext{display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
   .rd-extbar .ext .ico{color:var(--keep);font-size:14px}
+  .rd-extbar .ext[data-own="unconfirmed"] .ico{color:var(--err)}
   .rd-extbar b{font-weight:700;color:var(--soft)}
   .rd-imgbar{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px 12px;margin-left:auto}
   .rd-imgbar button,.rd-details{background:none;border:none;padding:3px 0;font:inherit;font-size:12px;font-weight:600;color:var(--primary-ink);cursor:pointer}

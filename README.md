@@ -198,7 +198,9 @@ and the AI provider you chose (Claude by default).
   (`mm_content::sanitize`), while scripts, remote fetches, trackers and viewport-curtain phishing are blocked. A line the mail can't
   forge, drawn *outside* its frame and kept in sight as it scrolls, says the sender's domain and how much came from them
   before, or that they are new to you, and what was blocked, with **Show images** beside it; and each link is checked
-  against the sender's domain.
+  against the sender's domain. On a webmail install, a colleague's message says **Internal** once the mail server
+  confirms it is from your own domain, and one that only claims to be is warned of
+  ([security](docs/security.md#who-a-message-is-from-on-a-webmail-install)).
 - **A letter reads as a page, not a box in a box.** Its words lie on the pane's own paper in the app's reading face, by day
   and by night. Over them stand who it is from, to whom and when, in your own time zone, and **Details** opens its headers
   as they came. In a conversation the messages already read are a line each, and the one you are on is laid out as a message

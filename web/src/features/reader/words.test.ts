@@ -43,9 +43,14 @@ describe("when a message came", () => {
 
 describe("where a mail is from", () => {
   it("is its domain, with how much came from them once more than one has", () => {
-    expect(originOf("Lin@Example.test", { count: 3, replied: 1, first_ago: "6d" })).toEqual({ domain: "example.test", known: "3 messages, the first 6d ago" });
-    expect(originOf("lin@example.test", { count: 1, replied: 0, first_ago: null })).toEqual({ domain: "example.test", known: null });
-    expect(originOf("lin@example.test", null)).toEqual({ domain: "example.test", known: null });
+    expect(originOf("Lin@Example.test", { count: 3, replied: 1, first_ago: "6d" })).toEqual({ domain: "example.test", place: null, known: "3 messages, the first 6d ago" });
+    expect(originOf("lin@example.test", { count: 1, replied: 0, first_ago: null })).toEqual({ domain: "example.test", place: "External", known: null });
+    expect(originOf("lin@example.test", null)).toEqual({ domain: "example.test", place: "External", known: null });
+  });
+  it("is internal once your mail server confirms your own domain, and a stranger's until then, whatever came before", () => {
+    const often = { count: 40, replied: 9, first_ago: "2y" };
+    expect(originOf("lin@example.test", often, "confirmed")).toEqual({ domain: "example.test", place: "Internal", known: null });
+    expect(originOf("lin@example.test", often, "unconfirmed")).toEqual({ domain: "example.test", place: "External", known: null });
   });
   it("is nowhere with no address", () => {
     expect(originOf("", null)).toBeNull();

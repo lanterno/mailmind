@@ -2,6 +2,7 @@
 import { isMine } from "../../lib/mine";
 import { calling } from "../../lib/text";
 import type { SenderFacts } from "../discovery";
+import type { Body } from "./MessageHead";
 
 // A header's list of people, a comma inside a quoted name kept in it.
 const people = (header: string) => header.match(/(?:"[^"]*"|[^,"])+/g)?.map((p) => p.trim()).filter(Boolean) ?? [];
@@ -41,12 +42,14 @@ export function saidWhen(header: string, now = new Date(), locale?: string): str
   return at.toLocaleString(locale, { weekday: "short", day: "numeric", month: "short", ...year, hour: "numeric", minute: "2-digit" });
 }
 
-// Where a mail is from: its sender's domain, and how much MailMind has had from them, or that they are new to it.
-export interface Origin { domain: string; known: string | null }
+// Where a mail is from: its sender's domain, and how much MailMind has had from them, or that they are new to it. One from your own
+// domain is internal once your mail server confirms it (`own_domain`); until then its past counts for nothing, as anyone can write that name.
+export interface Origin { domain: string; place: "Internal" | "External" | null; known: string | null }
 
-export function originOf(address: string | null | undefined, facts: SenderFacts | null | undefined): Origin | null {
+export function originOf(address: string | null | undefined, facts: SenderFacts | null | undefined, own: Body["own_domain"] = null): Origin | null {
   const domain = (address ?? "").split("@").at(-1)!.toLowerCase();
   if (!address?.includes("@") || !domain) return null;
-  if (!facts || facts.count < 2) return { domain, known: null };
-  return { domain, known: `${facts.count} messages${facts.first_ago ? `, the first ${facts.first_ago} ago` : ""}` };
+  if (own === "confirmed") return { domain, place: "Internal", known: null };
+  if (own === "unconfirmed" || !facts || facts.count < 2) return { domain, place: "External", known: null };
+  return { domain, place: null, known: `${facts.count} messages${facts.first_ago ? `, the first ${facts.first_ago} ago` : ""}` };
 }

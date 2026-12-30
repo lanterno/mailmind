@@ -11,7 +11,7 @@ import { originOf } from "./words";
 // `remote`: how many remote images it has. `sender` is null where there is none to say it of: your own mail, a draft.
 export function TrustLine({ d, remote, shown, always, sender, load }: { d: Body; remote: number; shown: boolean; always: boolean; sender: string | null; load: (() => void) | null }) {
   const qc = useQueryClient();
-  const origin = originOf(d.from_addr, sender === null ? null : d.sender);
+  const origin = originOf(d.from_addr, sender === null ? null : d.sender, d.own_domain);
   const say = (allow: boolean) => {
     if (sender === null) return;
     setImageSender(qc, sender, allow).catch((e: unknown) => toast(e instanceof ApiError && e.detail ? `Couldn’t keep that: ${e.detail}` : "Couldn’t keep that"));
@@ -19,9 +19,9 @@ export function TrustLine({ d, remote, shown, always, sender, load }: { d: Body;
   const images = remote <= 0 ? "none" : always ? "always" : shown ? "shown" : "held";
   return (
     <div className="rd-extbar">
-      <span className="ext">
-        <Icon name="shield" />{" "}
-        {!origin ? "No sender" : origin.known ? <><b>{origin.domain}</b> · {origin.known}</> : <>{sender === null ? "" : "External · "}<b>{origin.domain}</b></>}
+      <span className="ext" data-own={d.own_domain ?? undefined}>
+        <Icon name={d.own_domain === "unconfirmed" ? "alert" : "shield"} />{" "}
+        {!origin ? "No sender" : <>{origin.place && sender !== null && `${origin.place} · `}<b>{origin.domain}</b>{origin.known && ` · ${origin.known}`}</>}
       </span>
       <span className="rd-imgbar" data-images={images}>
         {images === "none" && "Sandboxed"}
