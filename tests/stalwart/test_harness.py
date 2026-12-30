@@ -1,7 +1,7 @@
 """What the webmail relies on Stalwart for, pinned against the real one `just test-stalwart` starts and provisions as an
 install does (deploy/stalwart/provision.sh): the issuer it names, how its tokens last and rotate, that they open IMAP
 and submission, what a disabled person can no longer do, how far the read-only API key reaches, and that no one can
-register an OAuth client of their own, and that provisioning it again sends nothing.
+register an OAuth client of their own, that provisioning it again sends nothing, and whose mail it takes only so much of.
 
 The tests share one Stalwart and change it (a person is disabled, mail is sent), so each makes the people it changes.
 """
@@ -9,6 +9,7 @@ import imaplib
 import os
 import re
 import secrets
+import smtplib
 import subprocess
 import time
 import urllib.parse
@@ -273,6 +274,33 @@ def test_provisioning_a_stalwart_that_holds_the_domain_again_is_refused_with_not
     assert went.returncode == 7, went.stderr
     assert f"already holds {sw.DOMAIN}, so nothing was sent" in went.stderr
     assert stalwart.admin_jmap([["x:Domain/get", {"properties": ["name"]}, "g"]])[0][1]["list"] == domains
+
+
+# ── how much mail it takes in ────────────────────────────────────────────────
+
+# Stalwart's own limits: this many connections in a second from one address, and messages in an hour from one domain to
+# one person. The webmail sends everyone's mail from one address, and gives up on a message after five minutes.
+IN_A_SECOND, IN_AN_HOUR = 5, 25
+
+
+def test_colleagues_may_write_to_someone_as_often_as_they_like(stalwart):
+    name, _ = new_person(stalwart, "busy")
+    for n in range(IN_AN_HOUR + IN_A_SECOND):       # each on a connection of its own, one after another
+        stalwart.deliver(("ada", "bob")[n % 2], name, f"Message {n}")
+
+
+def test_another_server_s_mail_to_someone_is_still_limited(stalwart):
+    name, _ = new_person(stalwart, "spared")
+    taken = 0
+    with pytest.raises(smtplib.SMTPRecipientsRefused) as refused:
+        for n in range(IN_AN_HOUR + 1):
+            time.sleep(1 / IN_A_SECOND)
+            with smtplib.SMTP("127.0.0.1", stalwart.mx_port, "mx.elsewhere.example.test", timeout=30) as s:
+                s.sendmail("x@limited.example.test", [sw.address(name)],
+                           f"From: x@limited.example.test\r\nSubject: Message {n}\r\n\r\nHello.\r\n")
+            taken += 1
+    (code, _), = refused.value.recipients.values()
+    assert (taken, code) == (IN_AN_HOUR, 452)
 
 
 # ── its admin page, and what a mailbox starts with ───────────────────────────
