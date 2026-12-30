@@ -83,7 +83,9 @@ A first install sets Stalwart up without its setup wizard:
    Admin role, an Archive folder in each mailbox, message headers in its search index (it leaves them out, and a
    message is looked up by its Message-ID), MailMind's OAuth client, a read-only API key for MailMind, and its
    listeners as the install runs them. Its admin page, which Stalwart downloads as it starts, is pinned to the one made
-   for the version `compose.yaml` pins (`ADMIN_PAGE`). With a relay in `.env`, it is set too.
+   for the version `compose.yaml` pins (`ADMIN_PAGE`). Its limits on what it takes in (5 connections a second from an
+   address, 25 messages an hour from a domain to a person) are kept to mail from other servers: the webmail sends
+   everyone's from one address, and colleagues may write to one person more often than that. With a relay in `.env`, it is set too.
    The addresses the webmail reaches IMAP and SMTP from (loopback, the server's own, and those `MAILMIND_MAIL_HOST`
    resolves to) go on Stalwart's allowed list: every person's mail comes from them, so Stalwart's ban on an address
    with too many failed logins must never fall on them.

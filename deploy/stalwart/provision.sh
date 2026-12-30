@@ -180,7 +180,7 @@ recovery_admin() {
 }
 
 identity() {
-  local domain mail_name webmail_name admin net from admin_password client_secret tmp page
+  local domain mail_name webmail_name admin net from admin_password client_secret tmp page id limits=''
   domain=$(setting MAIL_DOMAIN)
   mail_name=$(setting MAIL_NAME)
   webmail_name=$(setting WEBMAIL_NAME)
@@ -196,8 +196,9 @@ identity() {
 
   # Made once: a second run would make again what the first made, or be refused part-way through, so a Stalwart that
   # holds the domain is left as it is.
-  printf '{%s,"methodCalls":[["x:Domain/get",{"properties":["name"]},"domains"],%s]}' "$USING" \
+  printf '{%s,"methodCalls":[["x:Domain/get",{"properties":["name"]},"domains"],%s,%s]}' "$USING" \
     '["x:Application/get",{"properties":["resourceUrl"]},"pages"]' \
+    '["x:MtaInboundThrottle/get",{"properties":["rate"]},"limits"]' \
     | jmap "$tmp/recovery.curl" "$tmp/found.json"
   refused "$tmp/found.json"
   if [ -n "$(id_of "$domain" "$(named "$tmp/found.json" 'x:Domain/get')")" ]; then
@@ -209,10 +210,19 @@ identity() {
     | sed -n 's/.*"id":"\([A-Za-z0-9]*\)".*/\1/p' || true)
   [ -n "$page" ] || fail "$EXIT_REFUSED" "Stalwart has no admin page to pin"
 
+  # Stalwart limits what it takes in, 5 connections a second from an address and 25 messages an hour from a domain to a
+  # person, whoever brings it. Mail from other servers alone, on port 25, is held to that from here: the webmail sends
+  # everyone's from one address, and colleagues may well write to one of them more often. Each is a "rate" and an "id".
+  while IFS= read -r id; do
+    limits+="${limits:+,}$(json "$id"):{\"match\":{\"match\":{\"0\":{\"if\":\"local_port == 25\",\"then\":\"true\"}},\"else\":\"false\"}}"
+  done < <(tr -d ' \t\r\n' < "$tmp/found.json" | sed -n 's|.*\["x:MtaInboundThrottle/get",\(.*\),"limits"\].*|\1|p' \
+    | grep -o '"id":"[A-Za-z0-9]*"' | cut -d'"' -f4)
+  [ -n "$limits" ] || fail "$EXIT_REFUSED" "Stalwart has no limit on what it takes in to keep to other servers' mail"
+
   # One request: the domain and the server's name, an Archive in each mailbox, the headers searched too, the admin,
-  # MailMind's client, the OIDC provider's signature, the registration endpoint shut, the admin page pinned, the
-  # webmail's addresses never banned, the log to standard output, and a reload so all of it applies now, then the admin
-  # page downloaded again.
+  # MailMind's client, the OIDC provider's signature, the registration endpoint shut, the admin page pinned, the limits
+  # kept to other servers' mail, the webmail's addresses never banned, the log to standard output, and a reload so all
+  # of it applies now, then the admin page downloaded again.
   # Stalwart makes each person an Inbox, Sent, Drafts, Junk and Trash, and an Archive only where it is told to: without
   # one, Archive has nowhere to put a message, in the webmail and in their other mail apps.
   # indexEmailFields is Stalwart's own list with the headers added: it leaves them out, and a search by Message-ID, as
@@ -241,6 +251,7 @@ identity() {
     printf '["x:Http/set",{"update":{"singleton":{"allowedEndpoints":{"match":{"0":{"if":%s,"then":"403"}},"else":"200"}}}},"http"],' \
       "$(json "starts_with(to_lowercase(path), '/auth/register')")"
     printf '["x:Application/set",{"update":{%s:{"resourceUrl":%s}}},"pages"],' "$(json "$page")" "$(json "$ADMIN_PAGE")"
+    printf '["x:MtaInboundThrottle/set",{"update":{%s}},"limits"],' "$limits"
     printf '["x:AllowedIp/set",{"create":{%s}},"allowed"],' "$(allowed_ips "$from")"
     printf '["x:Tracer/set",{"create":{"stdout":{"@type":"Stdout","enable":true,"level":"info","ansi":false}}},"tracer"],'
     printf '["x:Action/set",{"create":{"reload":{"@type":"ReloadSettings"},"allowed":{"@type":"ReloadBlockedIps"}}},"reload"],'
