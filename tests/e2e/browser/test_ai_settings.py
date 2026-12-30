@@ -416,7 +416,7 @@ def test_with_ai_turned_off_nothing_only_ai_can_do_is_offered_and_nothing_says_w
     page.keyboard.press("Escape")
 
     page.goto("/")                                      # the brief: its tallies and cards, nothing of AI's
-    expect(page.locator(".bf-card")).to_be_visible()
+    expect(page.locator("#bfNeeds")).to_be_visible()
     for gone in ('[data-brief="refresh"]', '[data-brief="week"]', ".bf-aioff", ".bf-narr", '[data-brief="tidy"]'):
         expect(page.locator(gone)).to_have_count(0)
     search.fill("?when is lunch")                       # a question is words to search for
