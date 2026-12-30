@@ -379,7 +379,7 @@ fn mailbox_sending(imap: &Imap, smtp_port: u16) -> Mailbox {
         gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let settings = Settings { home: home.path().to_path_buf() };
-    let assembly = Assembly { own: Own::loopback(8721), mode: Mode::Person, limit: None };
+    let assembly = Assembly { own: Own::loopback(8721), mode: Mode::Person, limit: None, verdicts_by: None };
     let app = App::assemble_with(&Environment::from_pairs([]), &settings, home.path().join("dist"), &assembly, &seams)
         .map_err(|not| not.why)
         .unwrap();

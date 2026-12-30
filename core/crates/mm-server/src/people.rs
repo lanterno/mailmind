@@ -373,7 +373,8 @@ impl People {
         let environment = self.parts.environment.for_person().with_temporary(temporary);
         let settings = Settings { home: folder.clone() };
         let limit = Some(AdminLimit::new(self.install.clone(), id.clone()));
-        let assembly = Assembly { own: self.parts.own.clone(), mode: Mode::Person, limit };
+        let verdicts_by = self.parts.environment.sign_in().ok().flatten().map(|sign_in| sign_in.mail_name);
+        let assembly = Assembly { own: self.parts.own.clone(), mode: Mode::Person, limit, verdicts_by };
         let mut app = App::assemble_with(&environment, &settings, self.parts.dist.clone(), &assembly, &seams)
             .map_err(|not| Unopened::Failed(not.why))?;
         app.stalwart_admin_url = self.admin_url();

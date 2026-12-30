@@ -138,7 +138,7 @@ async fn serve(port: u16) -> Result<(), String> {
     if let Some(sign_in) = people_mode {
         return serve_people(server, port, &environment, sign_in, seams).await;
     }
-    let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop, limit: None };
+    let assembly = Assembly { own: Own { port, public }, mode: Mode::Desktop, limit: None, verdicts_by: None };
     let app = Arc::new(App::assemble_with(&environment, &settings, dist, &assembly, &seams)?);
     // The background work: the change queue's worker and the jobs, which the served suites never start.
     let workers =
@@ -167,7 +167,7 @@ async fn serve_programs(port: u16) -> Result<(), String> {
     let seams = real::seams_for(&environment, &settings)?;
     let server = Server::bind(port).await.map_err(|_| format!("can't listen on 127.0.0.1:{port}"))?;
     let port = server.port().map_err(|_| "can't tell which port it listens on")?;
-    let assembly = Assembly { own: Own::loopback(port), mode: Mode::Programs, limit: None };
+    let assembly = Assembly { own: Own::loopback(port), mode: Mode::Programs, limit: None, verdicts_by: None };
     // There is no page: no route reads the folder one would be in.
     let app = Arc::new(App::assemble_with(&environment, &settings, PathBuf::new(), &assembly, &seams)?);
     let workers = Workers::for_programs(&app, environment.reconcile_secs());

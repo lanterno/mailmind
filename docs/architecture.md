@@ -211,8 +211,9 @@ The app lives in `core/crates`: the server is `mm-server`, over a crate for each
 - `mm_store::export` writes the file an export downloads, in a folder made for it, its owner's alone.
 - `mm-content` is the library every context reads mail through, and it knows nothing of
   mailboxes or accounts: `mime` (a raw message as parts and header values, on mail-parser, and what a list shows and
-  search indexes of it), `sanitize` (the HTML sanitizer, on html5ever's tokenizer, and the CSS one under it) and
-  `frame` (a body as the document its frame loads). It depends on no other crate of the workspace.
+  search indexes of it), `verdict` (whether a message from the reader's own domain is, by its mail server's word),
+  `sanitize` (the HTML sanitizer, on html5ever's tokenizer, and the CSS one under it) and `frame` (a body as the document
+  its frame loads). It depends on no other crate of the workspace.
 - `mm-kernel` depends on no other crate of the workspace, and nothing in it reads the disk, the network or the clock. So
   far it holds `seams` (`Clock`, `Outside`, `Keychain` and `Secret`: how a program meets the world), `log`, `events`,
   `errors` (below), `identity` (what makes two rows copies of one message), `proposed` (what someone proposes for a

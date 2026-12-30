@@ -73,18 +73,21 @@ pub struct Seams {
 }
 
 /// How an app is assembled, beside its seams: the names it answers to, the mode it runs in, and in a webmail
-/// person's the most their admin lets them spend on AI in a day (none: no cap but their own).
+/// person's the most their admin lets them spend on AI in a day (none: no cap but their own), and the install's mail
+/// server, by the name it signs its verdicts with, whose word is taken on who sent a message
+/// (`mm_content::verdict`). None where the server isn't known to write one on every message from outside.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assembly {
     pub own: Own,
     pub mode: Mode,
     pub limit: Option<crate::install_config::AdminLimit>,
+    pub verdicts_by: Option<String>,
 }
 
 impl Assembly {
     /// A person's own app on this machine, served on loopback at `port`.
     pub fn desktop(port: u16) -> Assembly {
-        Assembly { own: Own::loopback(port), mode: Mode::Desktop, limit: None }
+        Assembly { own: Own::loopback(port), mode: Mode::Desktop, limit: None, verdicts_by: None }
     }
 }
 
@@ -283,7 +286,7 @@ impl App {
         assembly: &Assembly,
         seams: &Seams,
     ) -> Result<App, crate::database_version::NotStarted> {
-        let Assembly { own, mode, limit } = assembly;
+        let Assembly { own, mode, limit, verdicts_by } = assembly;
         // A person's App sees only what a person may of the install's environment, whatever it was handed.
         let for_person;
         let environment = match mode {
@@ -549,6 +552,7 @@ impl App {
                 zone: zone.clone(),
                 image_senders: image_senders.clone(),
                 snapshots: *mode != Mode::Person,
+                verdicts_by: verdicts_by.clone(),
             },
             environment,
             seams,

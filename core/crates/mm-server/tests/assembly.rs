@@ -117,7 +117,7 @@ fn assemble(mode: Mode) -> Assembled {
         gate_time: Arc::new(mm_server::gates::Monotonic),
     };
     let settings = Settings { home: home.path().to_path_buf() };
-    let assembly = Assembly { own: Own::loopback(8721), mode, limit: None };
+    let assembly = Assembly { own: Own::loopback(8721), mode, limit: None, verdicts_by: None };
     let app = App::assemble_with(&install_environment(), &settings, home.path().join("dist"), &assembly, &seams)
         .map_err(|not| not.why)
         .unwrap();

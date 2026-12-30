@@ -183,6 +183,8 @@ pub struct SignInSettings {
     pub via: String,
     /// The OAuth client id the provider knows the server by.
     pub client: String,
+    /// The mail server's own name, the issuer's host, which it signs its verdicts on mail from outside with.
+    pub mail_name: String,
     /// The host each person's IMAP and SMTP reach.
     pub mail_host: String,
     pub imap_port: u16,
@@ -367,7 +369,8 @@ impl Environment {
             issuer: issuer.to_owned(),
             via: given(SIGN_IN_VIA).unwrap_or(DEFAULT_SIGN_IN_VIA).to_owned(),
             client: given(SIGN_IN_CLIENT).unwrap_or(DEFAULT_SIGN_IN_CLIENT).to_owned(),
-            mail_host: given(MAIL_HOST).map_or(host, str::to_owned),
+            mail_host: given(MAIL_HOST).map_or_else(|| host.clone(), str::to_owned),
+            mail_name: host,
             imap_port: port(MAIL_IMAP_PORT, 993)?,
             smtp_port: port(MAIL_SMTP_PORT, 465)?,
         }))

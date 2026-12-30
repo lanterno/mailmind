@@ -7,6 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use mm_content::mime::{self, Attachment, Parsed};
+use mm_content::verdict::{self, OwnDomain};
 use mm_content::{frame, pdf};
 use mm_kernel::errors::{Failure, Fault, Kind, Problem};
 use mm_kernel::parsed::truthy;
@@ -104,6 +105,7 @@ pub struct Bodies {
     sanitizer: Arc<dyn Sanitizer>,
     image_senders: Arc<ImageSenders>,
     pdf_pages: Arc<dyn PdfPages>,
+    verdicts_by: Option<String>,
 }
 
 impl fmt::Debug for Bodies {
@@ -115,7 +117,8 @@ impl fmt::Debug for Bodies {
 impl Bodies {
     /// `sanitizer` makes a body's HTML safe for the reader and its frame: the sanitizer itself, which only the test
     /// launcher swaps for one it can take away. `image_senders` says whose images a person said to always show, and
-    /// `pdf_pages` draws a PDF's first pages for its preview.
+    /// `pdf_pages` draws a PDF's first pages for its preview. `verdicts_by` is the name of the mail server whose word is
+    /// taken on whether a message from a person's own domain is: one known to give it on every message from outside.
     pub fn new(
         stored: Arc<dyn StoredBodies>,
         fetch: Arc<dyn BodyFetch>,
@@ -123,8 +126,25 @@ impl Bodies {
         sanitizer: Arc<dyn Sanitizer>,
         image_senders: Arc<ImageSenders>,
         pdf_pages: Arc<dyn PdfPages>,
+        verdicts_by: Option<String>,
     ) -> Bodies {
-        Bodies { stored, fetch, opening, sanitizer, image_senders, pdf_pages }
+        Bodies { stored, fetch, opening, sanitizer, image_senders, pdf_pages, verdicts_by }
+    }
+
+    /// Whether a message that says it is from its account's own domain is, null where it says no such thing or no mail
+    /// server's word is taken.
+    fn own_domain(&self, row: &Row, raw: &[u8]) -> Value {
+        let (Some(server), Some(from), Some(account)) =
+            (&self.verdicts_by, col(row, "from_addr").as_str(), col(row, "account").as_str())
+        else {
+            return Value::Null;
+        };
+        let own = account.rsplit_once('@').map_or("", |(_, domain)| domain);
+        match verdict::own_domain(raw, from, own, server) {
+            Some(OwnDomain::Confirmed) => json!("confirmed"),
+            Some(OwnDomain::Unconfirmed) => json!("unconfirmed"),
+            None => Value::Null,
+        }
     }
 
     /// The row the copy names now, or `not found`.
@@ -217,6 +237,7 @@ impl Bodies {
             "from_name": col(&row, "from_name"),
             "from_addr": col(&row, "from_addr"),
             "sender": sender,
+            "own_domain": self.own_domain(&row, &raw),
             "subject": col(&row, "subject"),
             "account": col(&row, "account"),
             "thread_id": col(&row, "thread_id"),

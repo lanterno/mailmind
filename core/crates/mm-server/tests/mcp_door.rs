@@ -247,7 +247,7 @@ fn by_a_public_name_no_program_is_answered_and_a_persons_app_never_serves_it() {
     let environment = Environment::from_pairs([("MAILMIND_DB_KEY", hex.as_str()), ("MAILMIND_MCP", "1")]);
     assert!(environment.mcp() && !environment.for_person().mcp());
     let own = Own::with_public(1, PublicName::parse("mail.example.test").unwrap());
-    let assembly = Assembly { own, mode: Mode::Desktop, limit: None };
+    let assembly = Assembly { own, mode: Mode::Desktop, limit: None, verdicts_by: None };
     let seams = Seams {
         clock: world.clock.clone(),
         outside: Arc::new(Loopback),

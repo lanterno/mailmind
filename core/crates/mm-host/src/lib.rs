@@ -245,7 +245,7 @@ impl Host {
             .map_err(|_| "MailMind's core couldn't start")?;
         let (app, workers) = {
             let _inside = runtime.enter();
-            let assembly = Assembly { own: Own::loopback(PORT), mode, limit: None };
+            let assembly = Assembly { own: Own::loopback(PORT), mode, limit: None, verdicts_by: None };
             let page = home.folder.join(NO_PAGE);
             let app = Arc::new(App::assemble_with(&environment, &settings, page, &assembly, &seams)?);
             // In a test world nothing runs in the background: a job runs when the test pumps it.

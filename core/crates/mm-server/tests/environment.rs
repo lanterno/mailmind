@@ -157,6 +157,7 @@ fn without_an_issuer_there_is_no_sign_in_and_with_one_the_rest_have_defaults() {
             issuer: "https://mail.example.test".into(),
             via: "http://127.0.0.1:8080".into(),
             client: "mailmind-webmail".into(),
+            mail_name: "mail.example.test".into(),
             mail_host: "mail.example.test".into(),
             imap_port: 993,
             smtp_port: 465,

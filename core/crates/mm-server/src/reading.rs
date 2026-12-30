@@ -52,6 +52,8 @@ pub(crate) struct Adapters {
     pub(crate) image_senders: Arc<mm_mailbox::image_senders::ImageSenders>,
     /// Whether the database itself may be downloaded: not by a webmail person (`Exports::without_snapshots`).
     pub(crate) snapshots: bool,
+    /// The mail server whose word is taken on who sent a message (`Assembly::verdicts_by`).
+    pub(crate) verdicts_by: Option<String>,
 }
 
 impl Reading {
@@ -68,6 +70,7 @@ impl Reading {
             zone,
             image_senders,
             snapshots,
+            verdicts_by,
         } = made;
         let clock = seams.clock.clone();
         let opening = MessageOpening {
@@ -88,6 +91,7 @@ impl Reading {
                 seams.sanitizer.clone(),
                 image_senders,
                 crate::pdf_pages::renderer(),
+                verdicts_by,
             ),
             documents: DocumentHub::new(database.clone(), accounts.clone(), clock.clone(), zone.clone()),
             outbox: Outbox::new(database.clone(), clock.clone(), environment.profile() == "full"),

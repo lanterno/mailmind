@@ -191,7 +191,7 @@ fn running(
     };
     let person = PersonId::parse(&"ad".repeat(16)).unwrap();
     let limit = matches!(mode, Mode::Person).then(|| AdminLimit::new(install_config.clone(), person));
-    let assembly = Assembly { own: Own::loopback(port), mode, limit };
+    let assembly = Assembly { own: Own::loopback(port), mode, limit, verdicts_by: None };
     let settings = Settings { home: home.path().to_path_buf() };
     let app = App::assemble_with(&environment, &settings, home.path().join("dist"), &assembly, &seams)
         .map_err(|not| not.why)

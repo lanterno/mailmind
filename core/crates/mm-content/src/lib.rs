@@ -8,3 +8,5 @@ pub mod mime;
 // A PDF's first pages drawn for its preview; the drawing itself only under the `pdf` feature.
 pub mod pdf;
 pub mod sanitize;
+// Whether a message from the reader's own domain is, by its mail server's word.
+pub mod verdict;

@@ -855,7 +855,7 @@ fn assembled(
         sign_in: mm_server::account_tokens::SignInApps::default(),
         gate_time,
     };
-    let assembly = Assembly { own: Own::loopback(1), mode, limit: None };
+    let assembly = Assembly { own: Own::loopback(1), mode, limit: None, verdicts_by: None };
     Arc::new(App::assemble_with(&environment, &settings, home.join("dist"), &assembly, &seams).unwrap())
 }
 

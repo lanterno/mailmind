@@ -272,6 +272,28 @@ Each container runs read-only, with every capability dropped but `NET_BIND_SERVI
 with `no-new-privileges` on all but Stalwart, where it would void that capability. MailMind runs as a user of its own,
 with no capability at all. `tests/install/test_perimeter_install.py` holds an install to all of this, on Linux in CI.
 
+## Who a message is from, on a webmail install
+
+Anyone can write a colleague's address in a From. For a message from the reader's own domain, the reader says what the
+install's Stalwart found (`mm_content::verdict`, asked as a message is opened, `own_domain` in its answer):
+
+- **Confirmed**, shown as Internal: someone signed in to Stalwart sent it, or it came from outside and DMARC passed for
+  the domain.
+- **Unconfirmed**, shown as External with a warning above the mail, where the mail can't reach it: it came from outside
+  and DMARC didn't pass. What came from that sender before isn't said, as it speaks for the name and not for this message.
+- Nothing, for any other sender.
+
+Stalwart writes a Received and an Authentication-Results, signed with its name, above everything a message from another
+server (port 25) came with, and neither on what a person signed in sends. It leaves a forged verdict the sender wrote in
+the message, so only the first is read, right under the first Received. A verdict quotes the envelope's sender, whom the
+sender names, so quoted text and comments count for nothing, and every statement on DMARC in it must say pass.
+`tests/stalwart/test_gates.py` holds the pinned Stalwart to this: read it again before that version is raised, and never
+turn those two headers off in Stalwart.
+
+A person's own app shows no such thing: of a mail server not known to write its verdict on every message, the first
+verdict could be a forged one. That a message is from the domain says nothing of which colleague wrote it: Stalwart lets
+someone signed in put another's address in the From.
+
 ## People in one program
 
 A webmail install serves all of a customer's people from one `mailmind-server`, in people mode
