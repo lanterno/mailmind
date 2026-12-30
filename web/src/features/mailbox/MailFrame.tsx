@@ -171,7 +171,10 @@ export function MailFrame({ body, images, minHeight }: { body: MailBody; images:
     });
     return () => cancelAnimationFrame(tick);
   }, [src, look.css, look.inverted]);
-  // A narrower or wider column reflows the content, or draws it smaller or larger, so fit again whenever the box's width changes.
+  // A narrower or wider column reflows the content, or draws it smaller or larger, so fit again whenever the box's width changes. One
+  // observer for as long as the frame stands: a new one at each render took the width it found for the one that was fitted, and a column
+  // that narrowed just before kept its old height, the end of the mail cut off.
+  const fitAgain = useEffectEvent(fit);
   useEffect(() => {
     const b = box.current;
     if (!b || typeof ResizeObserver === "undefined") return;
@@ -180,12 +183,12 @@ export function MailFrame({ body, images, minHeight }: { body: MailBody; images:
       const now = Math.round(entry!.contentRect.width);
       if (now !== width) {
         width = now;
-        fit();
+        fitAgain();
       }
     });
     seen.observe(b);
     return () => seen.disconnect();
-  });
+  }, []);
   const { height, width, zoom } = fitted;
   // Drawn smaller, the frame still takes its own height in the layout, so it gives back what the drawing doesn't fill; its box hides
   // the width it was laid out at past the drawing.
