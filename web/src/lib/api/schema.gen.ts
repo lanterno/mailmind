@@ -4616,6 +4616,11 @@ export interface components {
              * @constant
              */
             ok: true;
+            /**
+             * Own Domain
+             * @description For a message that says it is from the person's own domain: confirmed when their mail server says it is (its sender signed in to it, or DMARC passed), unconfirmed when it came from outside and the server couldn't say so. Null for any other sender, and where no mail server's word is taken: only a webmail install's own is.
+             */
+            own_domain: ("confirmed" | "unconfirmed") | null;
             /** References */
             references: string | null;
             reply_draft?: components["schemas"]["ReplyDraft"] | null;

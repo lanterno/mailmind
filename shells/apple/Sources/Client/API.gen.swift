@@ -3078,6 +3078,8 @@ extension API {
         public var key: Int
         public var messageId: String?
         public var ok: Bool
+        /// For a message that says it is from the person's own domain: confirmed when their mail server says it is (its sender signed in to it, or DMARC passed), unconfirmed when it came from outside and the server couldn't say so. Null for any other sender, and where no mail server's word is taken: only a webmail install's own is.
+        public var ownDomain: String?
         public var references: String?
         public var replyDraft: ReplyDraft?
         public var replyTo: String
@@ -3088,7 +3090,7 @@ extension API {
         public var to: String
         public var uid: Int
 
-        public init(account: String, attachments: [AttachmentPart], blockedCssUrls: Int, blockedImages: Int, cc: String, date: String, designed: Bool, draftId: Int? = nil, draftMode: String? = nil, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasHtml: Bool, html: String? = nil, imagesAllowed: Bool, inReplyTo: String? = nil, invite: Invite? = nil, invitePart: String? = nil, isDraft: Bool? = nil, key: Int, messageId: String? = nil, ok: Bool, references: String? = nil, replyDraft: ReplyDraft? = nil, replyTo: String, sender: SenderFacts? = nil, subject: String? = nil, text: String? = nil, threadId: String? = nil, to: String, uid: Int) {
+        public init(account: String, attachments: [AttachmentPart], blockedCssUrls: Int, blockedImages: Int, cc: String, date: String, designed: Bool, draftId: Int? = nil, draftMode: String? = nil, folder: String, fromAddr: String? = nil, fromName: String? = nil, hasHtml: Bool, html: String? = nil, imagesAllowed: Bool, inReplyTo: String? = nil, invite: Invite? = nil, invitePart: String? = nil, isDraft: Bool? = nil, key: Int, messageId: String? = nil, ok: Bool, ownDomain: String? = nil, references: String? = nil, replyDraft: ReplyDraft? = nil, replyTo: String, sender: SenderFacts? = nil, subject: String? = nil, text: String? = nil, threadId: String? = nil, to: String, uid: Int) {
             self.account = account
             self.attachments = attachments
             self.blockedCssUrls = blockedCssUrls
@@ -3111,6 +3113,7 @@ extension API {
             self.key = key
             self.messageId = messageId
             self.ok = ok
+            self.ownDomain = ownDomain
             self.references = references
             self.replyDraft = replyDraft
             self.replyTo = replyTo
@@ -3145,6 +3148,7 @@ extension API {
             case key
             case messageId = "message_id"
             case ok
+            case ownDomain = "own_domain"
             case references
             case replyDraft = "reply_draft"
             case replyTo = "reply_to"
@@ -3157,8 +3161,8 @@ extension API {
         }
 
         /// The keys it names, and those it requires, which a union's decoding goes by.
-        static let named: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "designed", "draft_id", "draft_mode", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "is_draft", "key", "message_id", "ok", "references", "reply_draft", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
-        static let required: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "designed", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "key", "message_id", "ok", "references", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
+        static let named: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "designed", "draft_id", "draft_mode", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "is_draft", "key", "message_id", "ok", "own_domain", "references", "reply_draft", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
+        static let required: Set<String> = ["account", "attachments", "blocked_css_urls", "blocked_images", "cc", "date", "designed", "folder", "from_addr", "from_name", "has_html", "html", "images_allowed", "in_reply_to", "invite", "invite_part", "key", "message_id", "ok", "own_domain", "references", "reply_to", "sender", "subject", "text", "thread_id", "to", "uid"]
     }
 
     /// The models a provider lists that a person may choose, sorted, and the one it asks unless they choose (None where they
